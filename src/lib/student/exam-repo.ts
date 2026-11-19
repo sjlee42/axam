@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
+import { materialTitle } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
 import type { SubmitRepo } from "./submit-core";
 
@@ -88,15 +89,18 @@ export function createExamRepo(db: Db): ExamRepo {
     },
 
     async loadExamContent(examId, attemptId) {
-      const [exam, questions, answers] = await Promise.all([
+      const [exam, questions, answers, materials] = await Promise.all([
         db.from("exams").select("duration_minutes, rulebooks (rules)").eq("id", examId).single(),
         db
           .from("questions")
           .select("id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit)")
           .eq("exam_id", examId),
         db.from("answers").select("id, subquestion_id").eq("attempt_id", attemptId),
+        // 근거 자료는 이름만 (인용 쪽 표시용). 파일 경로·쪽 글은 읽지 않는다.
+        db.from("materials").select("id, file_name").eq("exam_id", examId),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
+      if (materials.error) fail("materials lookup", materials.error);
       if (questions.error) fail("questions lookup", questions.error);
       if (answers.error) fail("answers lookup", answers.error);
 
@@ -170,6 +174,7 @@ export function createExamRepo(db: Db): ExamRepo {
           latestBody: bodies[i],
           turns: turnsByAnswer.get(a.id) ?? [],
         })),
+        materials: materials.data.map((m) => ({ id: m.id, title: materialTitle(m.file_name) })),
       };
     },
   };

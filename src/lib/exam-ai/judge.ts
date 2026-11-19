@@ -34,8 +34,11 @@ export type BundleRules = {
 /** 인용한 쪽. ai_turns.cited_pages·rubric_items.related_pages와 같은 모양. */
 export type PageRef = { material_id: number; page: number };
 
-/** 근거 자료 PDF 하나. 서버가 Storage에서 읽어 base64로, 스크립트는 파일에서 읽어 넘긴다. 쪽 수를 알면 없는 쪽 인용을 거른다. */
-export type MaterialDoc = { materialId: number; title: string; pdfBase64: string; pageCount?: number };
+/**
+ * 근거 자료 PDF 하나. 서버가 Storage에서 읽어 base64로, 스크립트는 파일에서 읽어 넘긴다.
+ * pageCount로 없는 쪽 인용을 거른다. 쪽 수를 모르면(0) 그 자료의 쪽은 확인할 수 없으므로 모두 버린다.
+ */
+export type MaterialDoc = { materialId: number; title: string; pdfBase64: string; pageCount: number };
 
 export type PriorTurn = {
   question: string;
@@ -64,7 +67,18 @@ export type JudgeInput = {
 };
 
 export type JudgeResult =
-  | { outcome: "answered"; reason: string; reply: string; citedPages: PageRef[] }
+  | {
+      outcome: "answered";
+      reason: string;
+      reply: string;
+      citedPages: PageRef[];
+      /**
+       * 모델이 댔지만 넘긴 자료에 없어 버린 쪽 (없는 자료 번호, 쪽 수를 넘거나 1보다 작은 쪽). 겹친 쪽은 넣지 않는다.
+       * citedPages가 비었을 때 모델이 쪽을 지어냈는지 처음부터 안 댔는지 가르는 데 쓴다 (테스트 30개).
+       * 아직 DB(ai_turns)에는 남기지 않는다.
+       */
+      droppedPages: PageRef[];
+    }
   | { outcome: "refused"; reason: string; reply: string; citedPages: [] }
   | { outcome: "failed"; failure: AiFailure };
 
@@ -121,7 +135,8 @@ export async function judgeExamQuestion(input: JudgeInput, scope: JudgeScope, de
   if (parsed.decision === "refused") {
     return { outcome: "refused", reason: parsed.reason, reply: parsed.reply, citedPages: [] };
   }
-  return { outcome: "answered", reason: parsed.reason, reply: parsed.reply, citedPages: keepKnownPages(parsed.cited_pages, input.materials) };
+  const { kept, dropped } = splitKnownPages(parsed.cited_pages, input.materials);
+  return { outcome: "answered", reason: parsed.reason, reply: parsed.reply, citedPages: kept, droppedPages: dropped };
 }
 
 /**
@@ -199,18 +214,19 @@ function parseOutput(text: string): Output | null {
   return { decision: o.decision, reason: o.reason.trim(), reply: o.reply.trim(), cited_pages: pages };
 }
 
-/** 넘긴 자료의 쪽만, 처음 나온 순서대로, 겹치지 않게. */
-function keepKnownPages(pages: PageRef[], materials: MaterialDoc[]): PageRef[] {
+/** 넘긴 자료에 있는 쪽(kept)과 없는 쪽(dropped). 둘 다 처음 나온 순서대로, 겹치지 않게. */
+function splitKnownPages(pages: PageRef[], materials: MaterialDoc[]): { kept: PageRef[]; dropped: PageRef[] } {
   const byId = new Map(materials.map((m) => [m.materialId, m]));
   const seen = new Set<string>();
-  const out: PageRef[] = [];
+  const kept: PageRef[] = [];
+  const dropped: PageRef[] = [];
   for (const p of pages) {
-    const m = byId.get(p.material_id);
-    if (!m || p.page < 1 || (m.pageCount !== undefined && p.page > m.pageCount)) continue;
     const key = `${p.material_id}:${p.page}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ material_id: p.material_id, page: p.page });
+    const m = byId.get(p.material_id);
+    const known = m !== undefined && p.page >= 1 && p.page <= m.pageCount;
+    (known ? kept : dropped).push({ material_id: p.material_id, page: p.page });
   }
-  return out;
+  return { kept, dropped };
 }

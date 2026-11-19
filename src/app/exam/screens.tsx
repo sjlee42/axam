@@ -10,6 +10,7 @@ import type { StudentExamView } from "@/lib/student/exam";
 
 import { chooseLanguageAction, reportRefusalAction, saveAnswerAction, startExamAction, submitAction, type ActionResult } from "./actions";
 import type { AskResponse } from "./ask/route";
+import { citedLabel } from "./cited";
 import { dict, entryText, t, type Lang } from "./i18n";
 
 const LANGS: Lang[] = ["ko", "en", "zh"];
@@ -327,6 +328,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
                       subquestionId={s.subquestionId}
                       initialTurns={s.turns}
                       initialLeft={s.aiQuestionsLeft}
+                      materials={view.materials}
                       locked={locked || problem !== null}
                       text={text}
                       onSessionProblem={(p) => {
@@ -396,26 +398,16 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
 type Turn = StudentExamView["questions"][number]["subquestions"][number]["turns"][number];
 type Text = ReturnType<typeof t>;
 
-/** 인용 쪽: 자료가 하나면 쪽만, 여럿이면 자료 번호(시험 안의 순서)를 붙인다. */
-function citedLabel(pages: Turn["citedPages"], text: Text): string {
-  const ids = [...new Set(pages.map((p) => p.material_id))].sort((a, b) => a - b);
-  if (ids.length <= 1) return text.aiCited(pages.map((p) => text.aiPage(p.page)).join(", "));
-  return text.aiCited(
-    ids
-      .map((id, i) => `${text.aiMaterial(i + 1)} ${pages.filter((p) => p.material_id === id).map((p) => text.aiPage(p.page)).join(", ")}`)
-      .join(" · "),
-  );
-}
-
 function AiPanel(props: {
   subquestionId: number;
   initialTurns: Turn[];
   initialLeft: number;
+  materials: StudentExamView["materials"];
   locked: boolean;
   text: Text;
   onSessionProblem: (p: SessionProblem) => void;
 }) {
-  const { subquestionId, locked, text, onSessionProblem } = props;
+  const { subquestionId, materials, locked, text, onSessionProblem } = props;
   const [turns, setTurns] = useState(props.initialTurns);
   const [left, setLeft] = useState(props.initialLeft);
   const [question, setQuestion] = useState("");
@@ -525,7 +517,12 @@ function AiPanel(props: {
                 ) : (
                   <p className="whitespace-pre-wrap leading-6">{turn.reply}</p>
                 )}
-                {turn.citedPages.length > 0 && <p className="mt-2 text-xs text-zinc-500">{citedLabel(turn.citedPages, text)}</p>}
+                {turn.citedPages.length > 0 ? (
+                  <p className="mt-2 text-xs text-zinc-500">{citedLabel(turn.citedPages, materials, text)}</p>
+                ) : (
+                  // 쪽 없는 답: 제시문만으로 답했을 수도, 자료 밖 지식일 수도 있다. 가르지 못하니 사실만 적는다 (지시형 문구는 쓰지 않는다)
+                  turn.outcome === "answered" && <p className="mt-2 text-xs text-zinc-500">{text.aiNoPages}</p>
+                )}
                 {turn.outcome === "refused" && (
                   <div className="mt-2 flex flex-col gap-1">
                     {turn.reported ? (

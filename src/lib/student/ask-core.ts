@@ -6,6 +6,7 @@
 import type { BundleRules, Bundle, JudgeInput, JudgeResult, JudgeScope, PageRef, PriorTurn } from "../exam-ai/judge";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import { isPastDeadline } from "../rules";
+import { countAnswered } from "./common";
 import type { TurnView, WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
 
@@ -22,11 +23,9 @@ export type AskContext = {
   subquestionPrompt: string;
   examForbidden: JudgeInput["examForbidden"];
   /** 근거 자료 (PDF 본문 없이). 본문은 loadMaterialPdf로 받는다. */
-  materials: { materialId: number; title: string; pageCount?: number }[];
-  /** 같은 답안 칸의 앞선 대화, 오래된 것부터. */
+  materials: { materialId: number; title: string; pageCount: number }[];
+  /** 같은 답안 칸의 앞선 대화, 오래된 것부터. 남은 횟수도 여기서 센다. */
   history: PriorTurn[];
-  /** 답을 받은 질문 수 (횟수에 드는 것). */
-  answeredCount: number;
 };
 
 export type TurnRow = { question: string; outcome: JudgeResult["outcome"]; reason: string; reply: string | null; citedPages: PageRef[] };
@@ -38,8 +37,12 @@ export type AskRepo = {
   loadMaterialPdf(materialId: number): Promise<string>;
   /** 지금의 응시 마감 (기다리는 사이 연장됐을 수 있다). 응시 중이 아니면 null. */
   currentDeadline(attemptId: number): Promise<Date | null>;
-  /** 대화 줄 하나. DB가 막으면 그 이유 ('limit' = 질문 횟수 넘김). */
-  insertTurn(answerId: number, turn: TurnRow): Promise<"ok" | "limit" | "past_deadline" | "wrong_stage">;
+  /**
+   * 대화 줄 하나. 저장했으면 그 줄이 답안 칸에서 몇 번째인지(오래된 것부터 1, id 순).
+   * 질문 전에 읽은 기록으로 세면 두 탭에서 동시에 물었을 때 번호가 겹쳐 [AI 거절 신고]가 다른 대화를 가리킨다.
+   * DB가 막으면 그 이유 ('limit' = 질문 횟수 넘김).
+   */
+  insertTurn(answerId: number, turn: TurnRow): Promise<{ ok: true; turnNo: number } | { ok: false; reason: "limit" | "past_deadline" | "wrong_stage" }>;
 };
 
 export type AskDeps = {
@@ -76,7 +79,8 @@ export async function askExamAiCore(
   const ctx = await deps.repo.loadAskContext(session.attemptId, session.examId, input.subquestionId);
   if (!ctx) return { ok: false, reason: "unknown_subquestion" };
   if (ctx.bundle === null || ctx.bundle === "A" || ctx.rules === null) return { ok: false, reason: "ai_off" };
-  if (ctx.answeredCount >= ctx.aiQuestionLimit) return { ok: false, reason: "no_questions_left" };
+  const answeredBefore = countAnswered(ctx.history);
+  if (answeredBefore >= ctx.aiQuestionLimit) return { ok: false, reason: "no_questions_left" };
 
   // ② 판정
   const materials = await Promise.all(
@@ -109,16 +113,16 @@ export async function askExamAiCore(
       ? { question, outcome: "failed", reason: result.failure, reply: null, citedPages: [] }
       : { question, outcome: result.outcome, reason: result.reason, reply: result.reply, citedPages: result.citedPages };
   const inserted = await deps.repo.insertTurn(ctx.answerId, row);
-  if (inserted !== "ok") {
+  if (!inserted.ok) {
     if (result.outcome === "failed") return { ok: false, reason: "ai_unavailable" };
-    return { ok: false, reason: inserted === "limit" ? "no_questions_left" : inserted };
+    return { ok: false, reason: inserted.reason === "limit" ? "no_questions_left" : inserted.reason };
   }
 
-  const answered = ctx.answeredCount + (row.outcome === "answered" ? 1 : 0);
+  const answered = answeredBefore + (row.outcome === "answered" ? 1 : 0);
   return {
     ok: true,
     turn: {
-      turnNo: ctx.history.length + 1,
+      turnNo: inserted.turnNo,
       question,
       outcome: row.outcome,
       reply: row.reply,

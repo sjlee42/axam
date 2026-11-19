@@ -265,8 +265,19 @@ describe("화면 내용 만들기", () => {
       },
       { subquestionId: 102, latestBody: null, turns: [] },
     ],
+    materials: [
+      { id: 8, title: "보충 자료" },
+      { id: 7, title: "03-동기부여" },
+    ],
   };
   const now = new Date("2026-11-19T10:59:00Z");
+
+  it("근거 자료 이름을 자료 번호 순으로 넘긴다 (인용 쪽을 '파일 이름 · 쪽'으로 보이려고)", () => {
+    expect(buildExamView(inProgress(), content, now).materials).toEqual([
+      { materialId: 7, title: "03-동기부여" },
+      { materialId: 8, title: "보충 자료" },
+    ]);
+  });
 
   it("한국어 응시: 원문, 소문항은 순서대로, 남은 시간은 서버 시각 기준", () => {
     const view = buildExamView(inProgress(), content, now);

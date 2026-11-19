@@ -41,14 +41,17 @@ function context(over: Partial<AskContext> = {}): AskContext {
       { question: "앞 질문", outcome: "answered", reply: "앞 답" },
       { question: "거절된 질문", outcome: "refused", reply: "안 돼요" },
     ],
-    answeredCount: 1,
     ...over,
   };
 }
 
-const ANSWERED: JudgeResult = { outcome: "answered", reason: "개념", reply: "답변", citedPages: [{ material_id: 7, page: 29 }] };
+const ANSWERED: JudgeResult = { outcome: "answered", reason: "개념", reply: "답변", citedPages: [{ material_id: 7, page: 29 }], droppedPages: [] };
 
-function setup(opts: { ctx?: AskContext | null; judge?: JudgeResult; insert?: Awaited<ReturnType<AskRepo["insertTurn"]>>; deadlineAfter?: Date | null; now?: Date[] } = {}) {
+type InsertRefused = "limit" | "past_deadline" | "wrong_stage";
+
+function setup(
+  opts: { ctx?: AskContext | null; judge?: JudgeResult; insert?: InsertRefused; savedTurnNo?: number; deadlineAfter?: Date | null; now?: Date[] } = {},
+) {
   const log: string[] = [];
   const inserted: Parameters<AskRepo["insertTurn"]>[] = [];
   const judged: JudgeInput[] = [];
@@ -68,7 +71,7 @@ function setup(opts: { ctx?: AskContext | null; judge?: JudgeResult; insert?: Aw
     async insertTurn(...args) {
       log.push("insert");
       inserted.push(args);
-      return opts.insert ?? "ok";
+      return opts.insert ? { ok: false, reason: opts.insert } : { ok: true, turnNo: opts.savedTurnNo ?? 3 };
     },
   };
   const times = opts.now ?? [BEFORE, BEFORE];
@@ -102,6 +105,7 @@ describe("시험 AI 질문", () => {
       passage: "제시문",
       subquestionPrompt: "발문",
       language: "en",
+      examForbidden: context().examForbidden,
       materials: [{ materialId: 7, title: "03-동기부여", pdfBase64: "UERG", pageCount: 62 }],
       history: context().history,
       question: "What is equity theory?",
@@ -159,9 +163,29 @@ describe("시험 AI 질문", () => {
   });
 
   it("남은 횟수가 없으면 부르기 전에 막는다 (헛호출을 줄이려고)", async () => {
-    const { deps, log } = setup({ ctx: context({ answeredCount: 3 }) });
+    const history = [1, 2, 3].map((n) => ({ question: `질문 ${n}`, outcome: "answered" as const, reply: "답" }));
+    const { deps, log } = setup({ ctx: context({ history }) });
     expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "no_questions_left" });
     expect(log).not.toContain("judge");
+  });
+
+  it("거절·장애는 한도 이상 쌓여도 횟수에 들지 않아 질문이 통과한다 (FRD: 답을 받은 질문만 센다)", async () => {
+    const history = [
+      { question: "q1", outcome: "refused" as const, reply: "안 돼요" },
+      { question: "q2", outcome: "failed" as const, reply: null },
+      { question: "q3", outcome: "refused" as const, reply: "안 돼요" },
+      { question: "q4", outcome: "answered" as const, reply: "답" },
+      { question: "q5", outcome: "failed" as const, reply: null },
+    ];
+    const { deps, log } = setup({ ctx: context({ history }), savedTurnNo: 6 });
+    expect(await askExamAiCore(session(), ask, deps)).toMatchObject({ ok: true, turn: { turnNo: 6 }, aiQuestionsLeft: 1 });
+    expect(log).toContain("judge");
+  });
+
+  it("대화 번호는 질문 전에 읽은 기록이 아니라 저장한 줄의 실제 순번이다 (두 탭에서 동시에 물어도 겹치지 않는다)", async () => {
+    // 질문 전에 읽은 대화는 2개지만, 그사이 다른 탭의 질문이 먼저 저장되어 이 줄은 4번째다
+    const { deps } = setup({ savedTurnNo: 4 });
+    expect(await askExamAiCore(session(), ask, deps)).toMatchObject({ ok: true, turn: { turnNo: 4 } });
   });
 
   it("동시에 온 질문을 DB가 막았으면(횟수 넘김) 그 답은 학생에게 보내지 않는다", async () => {

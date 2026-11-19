@@ -7,6 +7,7 @@ import type { Bundle, BundleRules } from "../exam-ai/judge";
 import { attemptDeadline } from "../rules";
 import type { Database, TablesInsert } from "../supabase/database.types";
 import type { AskContext, AskRepo, RefusalRepo } from "./ask-core";
+import { byPosition, materialTitle } from "./common";
 
 type Db = SupabaseClient<Database>;
 
@@ -32,7 +33,7 @@ export function createAskRepo(db: Db): AskRepo {
 
       const [exam, questions, materials, turns] = await Promise.all([
         db.from("exams").select("rulebooks (rules)").eq("id", examId).single(),
-        db.from("questions").select("position, subquestions (position, prompt, bundle)").eq("exam_id", examId),
+        db.from("questions").select("id, position, subquestions (id, position, prompt, bundle)").eq("exam_id", examId),
         db.from("materials").select("id, file_name, material_pages (count)").eq("exam_id", examId).order("id"),
         db.from("ai_turns").select("question, outcome, reply").eq("answer_id", answer.id).order("id"),
       ]);
@@ -44,13 +45,13 @@ export function createAskRepo(db: Db): AskRepo {
       const rules = (exam.data.rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules;
       const forbiddenOf = (b: Bundle | null) => (b ? (rules[b]?.forbidden ?? []) : []);
 
-      const examForbidden = questions.data
-        .flatMap((q) =>
-          q.subquestions
-            .filter((s) => s.bundle !== null)
-            .map((s) => ({ questionPosition: q.position, position: s.position, prompt: s.prompt, bundle: s.bundle as Bundle, forbidden: forbiddenOf(s.bundle) })),
-        )
-        .sort((a, b) => a.questionPosition - b.questionPosition || a.position - b.position);
+      // (순서 값, id) 순으로 정렬한다. 질의 결과 순서는 정해져 있지 않아, 순서 값이 같을 때 매번 바뀌면 캐시가 깨진다.
+      const examForbidden = [...questions.data].sort(byPosition).flatMap((q) =>
+        [...q.subquestions]
+          .sort(byPosition)
+          .filter((s) => s.bundle !== null)
+          .map((s) => ({ questionPosition: q.position, position: s.position, prompt: s.prompt, bundle: s.bundle as Bundle, forbidden: forbiddenOf(s.bundle) })),
+      );
 
       return {
         answerId: answer.id,
@@ -61,11 +62,13 @@ export function createAskRepo(db: Db): AskRepo {
         subquestionPrompt: sub.prompt,
         examForbidden,
         materials: materials.data.map((m) => {
-          const count = (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0;
-          return { materialId: m.id, title: m.file_name.replace(/\.pdf$/i, ""), pageCount: count > 0 ? count : undefined };
+          // 쪽 정보가 없으면 0을 넘긴다. 판정 함수는 확인할 수 없는 쪽을 모두 버린다 (예전에는 검사를 건너뛰어 가짜 쪽이 그대로 나갔다).
+          // 열린 시험에 쪽 정보 없는 자료가 있는 것은 설정 잘못이라 크게 남긴다.
+          const pageCount = (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0;
+          if (pageCount === 0) console.error(`material ${m.id} has no material_pages; cited pages cannot be checked`);
+          return { materialId: m.id, title: materialTitle(m.file_name), pageCount };
         }),
         history: turns.data.map((t) => ({ question: t.question, outcome: t.outcome as AskContext["history"][number]["outcome"], reply: t.reply })),
-        answeredCount: turns.data.filter((t) => t.outcome === "answered").length,
       };
     },
 
@@ -89,19 +92,34 @@ export function createAskRepo(db: Db): AskRepo {
     },
 
     async insertTurn(answerId, turn) {
-      const { error } = await db.from("ai_turns").insert({
-        answer_id: answerId,
-        question: turn.question,
-        outcome: turn.outcome,
-        reason: turn.reason,
-        reply: turn.reply,
-        cited_pages: turn.citedPages,
-      });
-      if (!error) return "ok";
-      if (error.message.includes("ai question limit reached")) return "limit";
-      if (error.message.includes("past deadline")) return "past_deadline";
-      if (error.message.includes("wrong stage")) return "wrong_stage";
-      fail("ai_turns insert", error);
+      const { data, error } = await db
+        .from("ai_turns")
+        .insert({
+          answer_id: answerId,
+          question: turn.question,
+          outcome: turn.outcome,
+          reason: turn.reason,
+          reply: turn.reply,
+          cited_pages: turn.citedPages,
+        })
+        .select("id")
+        .single();
+      if (error) {
+        if (error.message.includes("ai question limit reached")) return { ok: false, reason: "limit" };
+        if (error.message.includes("past deadline")) return { ok: false, reason: "past_deadline" };
+        if (error.message.includes("wrong stage")) return { ok: false, reason: "wrong_stage" };
+        fail("ai_turns insert", error);
+      }
+      // 실제 순번 = 저장한 뒤 같은 답안 칸에서 이 줄까지의 줄 수 (findTurn·화면의 대화 번호와 같은 id 순).
+      // 남는 틈: id는 저장이 끝나기 전에 정해진다. 같은 칸에 거의 같은 순간 두 줄이 들어와 앞 id가 늦게 끝나면
+      // 그 줄을 빼고 세어 번호가 하나 작게 나갈 수 있다. 화면을 다시 열면 DB 순서로 맞춰진다.
+      const { count, error: countError } = await db
+        .from("ai_turns")
+        .select("id", { count: "exact", head: true })
+        .eq("answer_id", answerId)
+        .lte("id", data.id);
+      if (countError) fail("ai_turns count", countError);
+      return { ok: true, turnNo: count ?? 1 };
     },
   };
 }

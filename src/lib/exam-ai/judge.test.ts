@@ -22,7 +22,7 @@ const input = (over: Partial<JudgeInput> = {}): JudgeInput => ({
   language: "en",
   materials: [
     { materialId: 7, title: "03-동기부여", pdfBase64: "UERGLTE=", pageCount: 62 },
-    { materialId: 8, title: "보충 자료", pdfBase64: "UERGLTI=" },
+    { materialId: 8, title: "보충 자료", pdfBase64: "UERGLTI=", pageCount: 5 },
   ],
   history: [
     { question: "기대이론이 뭐예요?", outcome: "answered", reply: "기대이론은 …" },
@@ -145,7 +145,7 @@ describe("시험 AI 판정 함수: 요청", () => {
 });
 
 describe("시험 AI 판정 함수: 답 검사", () => {
-  it("답함: 이유·답변을 돌려주고, 인용 쪽은 있는 자료·있는 쪽만 겹치지 않게 남긴다", async () => {
+  it("답함: 이유·답변을 돌려주고, 인용 쪽은 있는 자료·있는 쪽만 겹치지 않게 남긴다. 버린 쪽은 따로 돌려준다", async () => {
     const { call } = fake(reply(ANSWERED));
     const r = await judgeExamQuestion(input(), SCOPE, { call });
     expect(r).toEqual({
@@ -156,6 +156,55 @@ describe("시험 AI 판정 함수: 답 검사", () => {
         { material_id: 7, page: 21 },
         { material_id: 8, page: 2 },
       ],
+      // 겹친 쪽은 지어낸 것이 아니므로 버린 쪽에 넣지 않는다
+      droppedPages: [
+        { material_id: 7, page: 99 },
+        { material_id: 99, page: 3 },
+      ],
+    });
+  });
+
+  it("버린 쪽: 0쪽·음수 쪽도 버리고, 같은 쪽을 여러 번 버려도 한 번만 남긴다", async () => {
+    const pages = [{ material_id: 7, page: 0 }, { material_id: 8, page: 6 }, { material_id: 8, page: 6 }, { material_id: 7, page: -1 }];
+    const { call } = fake(reply({ ...ANSWERED, cited_pages: pages }));
+    expect(await judgeExamQuestion(input(), SCOPE, { call })).toMatchObject({
+      citedPages: [],
+      droppedPages: [{ material_id: 7, page: 0 }, { material_id: 8, page: 6 }, { material_id: 7, page: -1 }],
+    });
+  });
+
+  // 현재 동작, FRD 214줄("답변마다 근거 자료 쪽 번호가 붙는다") 기준 미충족.
+  // 제시문만으로 답한 정당한 답과 자료 밖 지식·지어낸 쪽을 아직 가르지 못해 막지 않는다 (11.19 네 관점 토론).
+  // 테스트 30개에서 버린 쪽(droppedPages)으로 빈도를 잰 뒤 바꿀지 정한다. 바꾸면 이 테스트를 고친다.
+  it("현재 동작: 남은 쪽이 하나도 없어도 'answered'로 내보낸다 (모델이 쪽을 안 댄 경우)", async () => {
+    const { call } = fake(reply({ ...ANSWERED, cited_pages: [] }));
+    expect(await judgeExamQuestion(input(), SCOPE, { call })).toEqual({
+      outcome: "answered",
+      reason: "개념 설명 요청",
+      reply: "Equity theory says …",
+      citedPages: [],
+      droppedPages: [],
+    });
+  });
+
+  it("현재 동작: 모델이 댄 쪽을 모두 버려도 'answered'로 내보낸다 (버린 쪽으로 지어낸 쪽과 안 댄 경우를 가른다)", async () => {
+    const { call } = fake(reply({ ...ANSWERED, cited_pages: [{ material_id: 7, page: 63 }, { material_id: 42, page: 1 }] }));
+    expect(await judgeExamQuestion(input(), SCOPE, { call })).toEqual({
+      outcome: "answered",
+      reason: "개념 설명 요청",
+      reply: "Equity theory says …",
+      citedPages: [],
+      droppedPages: [{ material_id: 7, page: 63 }, { material_id: 42, page: 1 }],
+    });
+  });
+
+  it("쪽 수를 모르는 자료(쪽 정보 0개)의 쪽은 확인할 수 없으므로 모두 버린다", async () => {
+    const materials = [{ materialId: 7, title: "03-동기부여", pdfBase64: "UERGLTE=", pageCount: 0 }];
+    const { call } = fake(reply({ ...ANSWERED, cited_pages: [{ material_id: 7, page: 21 }] }));
+    expect(await judgeExamQuestion(input({ materials }), SCOPE, { call })).toMatchObject({
+      outcome: "answered",
+      citedPages: [],
+      droppedPages: [{ material_id: 7, page: 21 }],
     });
   });
 
