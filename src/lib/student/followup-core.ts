@@ -4,7 +4,8 @@
 //   ① 답안 문장 나누기를 마저 한다 (제출이 거기서 멈췄을 수 있다)
 //   ② 확인 질문이 없는 답안 칸마다 동시에 만든다. 사람의 몫 표시를 문장에 적고, 인용 문장 번호와 질문을 남긴다
 //   ③ 만들기가 실패하거나 인용할 사람의 몫 문장이 없으면 교수가 골라 둔 공통 질문을 낸다
-//   ④ 모든 칸이 정해지면 10분을 시작한다. 공통 질문도 없어 못 정한 칸이 있으면 시작하지 않고, 다시 부르면 그 칸만 다시 만든다
+//   ④ 모든 칸이 정해지면 10분을 시작한다. 생성이 실패했고 공통 질문도 없는 칸이 있으면 시작하지 않고, 다시 부르면 그 칸만 다시 만든다
+//      (인용할 사람의 몫 문장이 없는데 공통 질문도 없는 칸은 넘어간다)
 // 빈 답안은 부르지 않고 공통 질문, 없으면 그 칸은 확인 질문 없이 넘어간다 (데이터구조 "빈 답안", 정하지 않은 것 15번의 제안).
 // 낼 질문이 하나도 없으면 10분을 시작하고 바로 끝낸다.
 import type { AiCallScope } from "../ai/claude";
@@ -75,12 +76,14 @@ export async function prepareFollowupCore(session: StudentSession, deps: Prepare
   const resolved = await Promise.all(
     answers.map(async (a): Promise<Resolved> => {
       if (a.hasQuestion) return "question";
-      const useCommon = async (): Promise<Resolved> => {
-        if (!a.common) return a.sentences.length === 0 ? "skipped" : "pending";
+      // 공통 질문이 없을 때: 생성 실패(장애)만 다시 시도한다(FRD 8절). 빈 답안·인용할 문장 없음·표시 경쟁은
+      // 다시 불러도 결과가 같으므로(표시는 한 번 적히면 고정) 그 칸은 넘어간다. 아니면 학생이 준비 화면에 멈춘다.
+      const useCommon = async (retry: boolean): Promise<Resolved> => {
+        if (!a.common) return retry ? "pending" : "skipped";
         await deps.repo.insertQuestion({ answerId: a.answerId, kind: a.common.kind, body: a.common.body, sentenceId: null, sampleId: a.common.sampleId });
         return "question"; // "duplicate"여도 이 칸에는 질문이 있다
       };
-      if (a.sentences.length === 0) return useCommon();
+      if (a.sentences.length === 0) return useCommon(false);
 
       const rule = a.bundle ? rules[a.bundle] : undefined;
       const result = await deps.generate(
@@ -97,7 +100,7 @@ export async function prepareFollowupCore(session: StudentSession, deps: Prepare
         },
         scope,
       );
-      if (result.outcome === "failed") return useCommon();
+      if (result.outcome === "failed") return useCommon(true);
 
       const byPosition = new Map(a.sentences.map((s) => [s.position, s]));
       const unmarked = result.humanPart
@@ -105,11 +108,11 @@ export async function prepareFollowupCore(session: StudentSession, deps: Prepare
         .filter((m) => m.sentence.isHumanPart === null)
         .map((m) => ({ sentenceId: m.sentence.id, isHumanPart: m.isHumanPart }));
       const stored = unmarked.length > 0 ? await deps.repo.markHumanParts(unmarked) : new Map<number, boolean>();
-      if (result.outcome === "no_quote") return useCommon();
+      if (result.outcome === "no_quote") return useCommon(false);
 
       // 인용 문장은 DB에 적힌 표시로도 사람의 몫이어야 한다 (같은 순간 다른 요청이 다르게 적었으면 공통 질문으로)
       const quote = byPosition.get(result.quotePosition)!;
-      if ((stored.get(quote.id) ?? quote.isHumanPart) !== true) return useCommon();
+      if ((stored.get(quote.id) ?? quote.isHumanPart) !== true) return useCommon(false);
       await deps.repo.insertQuestion({ answerId: a.answerId, kind: result.kind, body: result.question, sentenceId: quote.id, sampleId: null });
       return "question";
     }),

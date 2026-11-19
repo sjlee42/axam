@@ -168,6 +168,22 @@ describe("확인 질문 준비", () => {
     ]);
   });
 
+  it("인용할 문장이 없다는 정상 응답 + 공통 질문 없음: 그 칸은 넘어가고 10분을 시작한다", async () => {
+    const humanPart = [{ position: 1, isHumanPart: false }, { position: 2, isHumanPart: false }];
+    const { deps, log, questions } = setup({ answers: [answer({ common: null })], generate: () => ({ outcome: "no_quote", humanPart }) });
+    expect(await prepareFollowupCore(session(), deps)).toEqual({ ok: true, ready: true });
+    expect(questions).toEqual([]);
+    expect(log.slice(-2)).toEqual(["start:1", "finish"]); // 낼 질문이 하나도 없으니 바로 끝낸다
+  });
+
+  it("같은 순간 다른 요청이 표시를 다르게 적었고 공통 질문도 없으면 그 칸은 넘어간다 (표시는 고정이라 다시 불러도 같다)", async () => {
+    const { deps, log, questions } = setup({ answers: [answer({ common: null }), answer({ answerId: 22 })], stored: (id, v) => (id === 302 ? false : v) });
+    // 21은 공통 질문이 없어 넘어가고, 22는 공통 질문을 낸다
+    expect(await prepareFollowupCore(session(), deps)).toEqual({ ok: true, ready: true });
+    expect(questions.map((q) => [q.answerId, q.sampleId])).toEqual([[22, 9]]);
+    expect(log).toContain("start:1");
+  });
+
   it("생성이 실패했는데 공통 질문도 없으면 10분을 시작하지 않는다 (다시 부르면 다시 만든다, FRD 8절)", async () => {
     const { deps, log } = setup({ answers: [answer({ common: null })], generate: () => ({ outcome: "failed", failure: "overloaded" }) });
     expect(await prepareFollowupCore(session(), deps)).toEqual({ ok: true, ready: false });
