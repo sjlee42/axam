@@ -3,7 +3,7 @@
 // 요청 값은 브라우저에서 온 것이라 모양부터 확인한다 (Server Action은 누구나 보낼 수 있는 POST다).
 import type { Database } from "../supabase/database.types";
 import type { BundleRules, PageRef } from "../exam-ai/judge";
-import { DEADLINE_GRACE_SECONDS, isPastDeadline, remainingSeconds } from "../rules";
+import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline, remainingSeconds } from "../rules";
 import { byPosition, countAnswered } from "./common";
 import type { StudentSession } from "./session-core";
 
@@ -56,6 +56,8 @@ export type ExamContent = {
   answers: { subquestionId: number; latestBody: string | null; turns: TurnView[] }[];
   /** 근거 자료의 이름 (인용 쪽 표시용). PDF·쪽 글은 학생 화면으로 보내지 않는다. */
   materials: { id: number; title: string }[];
+  /** 확인 질문이 있는 답안 칸마다: 질문(응시 언어), 인용한 답안 문장의 글(공통 질문이면 null), 최근 확인 답. */
+  followups: { subquestionId: number; question: string; quote: string | null; latestBody: string | null }[];
 };
 
 export type ExamRepo = {
@@ -95,6 +97,23 @@ export type StudentExamView = {
   }[];
   /** 근거 자료 이름, 자료 번호 순. 인용 쪽(citedPages)의 material_id를 "파일 이름 · 쪽"으로 보이는 데 쓴다. */
   materials: { materialId: number; title: string }[];
+  /**
+   * 확인 질문 중일 때만 있다. 10분이 시작되기 전(준비 중)에는 질문을 보내지 않는다: 먼저 만들어진 질문을 미리 읽으면 시간 밖에서 생각하게 된다.
+   * 인용 문장은 답안 원문 그대로 (FRD 7절). 질문은 응시 언어다.
+   */
+  followup: {
+    ready: boolean;
+    remainingSeconds: number | null;
+    items: {
+      subquestionId: number;
+      questionPosition: number;
+      position: number;
+      prompt: string;
+      quote: string | null;
+      question: string;
+      latestBody: string;
+    }[];
+  } | null;
 };
 
 const isLanguage = (v: unknown): v is ExamLanguage => typeof v === "string" && (LANGUAGES as string[]).includes(v);
@@ -143,6 +162,34 @@ export async function saveAnswerCore(
   return result === "ok" ? { ok: true } : { ok: false, reason: result };
 }
 
+function buildFollowup(
+  session: StudentSession,
+  content: ExamContent,
+  now: Date,
+  pick: (ko: string, tr: Translated) => string,
+): StudentExamView["followup"] {
+  if (session.followupStartedAt === null) return { ready: false, remainingSeconds: null, items: [] };
+  const bySub = new Map(content.followups.map((f) => [f.subquestionId, f]));
+  const items = [...content.questions].sort(byPosition).flatMap((q) =>
+    [...q.subquestions].sort(byPosition).flatMap((s) => {
+      const f = bySub.get(s.id);
+      if (!f) return [];
+      return [
+        {
+          subquestionId: s.id,
+          questionPosition: q.position,
+          position: s.position,
+          prompt: pick(s.prompt, s.promptTr),
+          quote: f.quote,
+          question: f.question,
+          latestBody: f.latestBody ?? "",
+        },
+      ];
+    }),
+  );
+  return { ready: true, remainingSeconds: remainingSeconds(now, followupDeadline(session.followupStartedAt)), items };
+}
+
 export function buildExamView(session: StudentSession, content: ExamContent, now: Date): StudentExamView {
   const lang = session.language;
   const pick = (original: string, tr: Translated) => (lang && lang !== "ko" ? (tr[lang] ?? original) : original);
@@ -182,5 +229,6 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
           }),
       })),
     materials: [...content.materials].sort((a, b) => a.id - b.id).map((m) => ({ materialId: m.id, title: m.title })),
+    followup: session.status === "followup" ? buildFollowup(session, content, now, pick) : null,
   };
 }

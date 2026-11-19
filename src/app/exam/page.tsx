@@ -5,7 +5,7 @@ import { getExamView } from "@/lib/student/exam";
 import { StudentSessionError } from "@/lib/student/session";
 
 import { entryText, t } from "./i18n";
-import { AnswerSheet, LanguageChooser, StartButton } from "./screens";
+import { AnswerSheet, FollowupPreparing, FollowupSheet, LanguageChooser, StartButton } from "./screens";
 
 // 응시 화면 (S3). 쿠키를 읽으므로 Suspense 안에서 그린다 (cacheComponents). 남은 시간은 서버 시각으로 센 값을 내려보낸다.
 export default function ExamPage() {
@@ -59,7 +59,14 @@ async function ExamScreen() {
 
   if (view.status === "in_progress") return <AnswerSheet view={view} />;
 
-  return <p className="mx-auto max-w-3xl px-4 py-10">{text.submitted}</p>;
+  // 확인 질문 (S4): 준비 중이면 화면이 준비를 부르고, 다 되면 10분이 시작된 화면을 다시 그린다.
+  if (view.status === "followup") {
+    return view.followup?.ready ? <FollowupSheet view={view} /> : <FollowupPreparing language={view.language} />;
+  }
+
+  // 번역 확인(B-7)은 아직 없다.
+  if (view.status === "translation_check") return <p className="mx-auto max-w-3xl px-4 py-10">{text.translationCheckPending}</p>;
+  return <p className="mx-auto max-w-3xl px-4 py-10">{text.finished}</p>;
 }
 
 function AiScope(props: {

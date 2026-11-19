@@ -1,5 +1,6 @@
 // exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
-// 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns.
+// 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_questions,
+// sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름 칸.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PageRef } from "../exam-ai/judge";
@@ -15,12 +16,13 @@ function fail(what: string, error: { message: string }): never {
   throw new Error(`${what} failed: ${error.message}`);
 }
 
-async function latestBody(db: Db, answerId: number): Promise<string | null> {
+/** 그 답안 칸의 가장 최근 줄 (isFollowup이면 확인 답변). 없으면 null. */
+export async function latestBody(db: Db, answerId: number, isFollowup = false): Promise<string | null> {
   const { data, error } = await db
     .from("answer_revisions")
     .select("body")
     .eq("answer_id", answerId)
-    .eq("is_followup", false)
+    .eq("is_followup", isFollowup)
     .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -108,7 +110,7 @@ export function createExamRepo(db: Db): ExamRepo {
       const subquestionIds = questions.data.flatMap((q) => q.subquestions.map((s) => s.id));
       const answerIds = answers.data.map((a) => a.id);
 
-      const [translations, turns, bodies] = await Promise.all([
+      const [translations, turns, bodies, followups] = await Promise.all([
         db
           .from("content_translations")
           .select("question_id, subquestion_id, part, language, body")
@@ -122,9 +124,19 @@ export function createExamRepo(db: Db): ExamRepo {
               .order("id")
           : Promise.resolve({ data: [], error: null }),
         Promise.all(answerIds.map((id) => latestBody(db, id))),
+        // 확인 질문과 인용한 답안 문장의 글 (같은 답안 칸의 문장만 인용된다: DB가 막는다)
+        answerIds.length
+          ? db
+              .from("followup_questions")
+              .select("answer_id, body, sentences!followup_questions_sentence_id_answer_id_fkey (body)")
+              .in("answer_id", answerIds)
+          : Promise.resolve({ data: [], error: null }),
       ]);
       if (translations.error) fail("content_translations lookup", translations.error);
       if (turns.error) fail("ai_turns lookup", turns.error);
+      if (followups.error) fail("followup_questions lookup", followups.error);
+      const followupBodies = await Promise.all((followups.data ?? []).map((f) => latestBody(db, f.answer_id, true)));
+      const subOfAnswer = new Map(answers.data.map((a) => [a.id, a.subquestion_id]));
 
       const tr = (part: string, key: "question_id" | "subquestion_id", id: number) => {
         const out: ExamContent["questions"][number]["passageTr"] = {};
@@ -175,6 +187,12 @@ export function createExamRepo(db: Db): ExamRepo {
           turns: turnsByAnswer.get(a.id) ?? [],
         })),
         materials: materials.data.map((m) => ({ id: m.id, title: materialTitle(m.file_name) })),
+        followups: (followups.data ?? []).map((f, i) => ({
+          subquestionId: subOfAnswer.get(f.answer_id)!,
+          question: f.body,
+          quote: (f.sentences as { body: string } | null)?.body ?? null,
+          latestBody: followupBodies[i],
+        })),
       };
     },
   };
@@ -193,27 +211,27 @@ export function createSubmitRepo(db: Db): SubmitRepo {
       return data === true;
     },
 
-    async hasAnswerSentences(attemptId) {
+    async hasAnswerSentences(attemptId, isFollowup) {
       const { data, error } = await db
         .from("sentences")
         .select("id, answers!inner (attempt_id)")
         .eq("answers.attempt_id", attemptId)
-        .eq("is_followup", false)
+        .eq("is_followup", isFollowup)
         .limit(1);
       if (error) fail("sentences lookup", error);
       return data.length > 0;
     },
 
-    async latestBodies(attemptId) {
+    async latestBodies(attemptId, isFollowup) {
       const { data, error } = await db.from("answers").select("id").eq("attempt_id", attemptId).order("id");
       if (error) fail("answers lookup", error);
-      return Promise.all(data.map(async (a) => ({ answerId: a.id, body: await latestBody(db, a.id) })));
+      return Promise.all(data.map(async (a) => ({ answerId: a.id, body: await latestBody(db, a.id, isFollowup) })));
     },
 
     async insertSentences(rows) {
       const { error } = await db
         .from("sentences")
-        .insert(rows.map((r) => ({ answer_id: r.answerId, position: r.position, body: r.body })));
+        .insert(rows.map((r) => ({ answer_id: r.answerId, is_followup: r.isFollowup, position: r.position, body: r.body })));
       if (!error) return "ok";
       if (error.code === "23505") return "duplicate";
       fail("sentences insert", error);

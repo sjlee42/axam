@@ -1,0 +1,187 @@
+// 시간이 정해진 글쓰기 화면의 공통 동작: 자동 저장, 서버 시각 기준 타이머, 시간 끝 제출, 버튼 제출.
+// 응시 화면(답안)과 확인 질문 화면(확인 답)이 같이 쓴다. 따로 가지면 한쪽만 고쳐진다 (마지막 저장·제출 순서가 가장 까다롭다).
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { ActionResult } from "./actions";
+import { entryText } from "./i18n";
+
+/** 마지막으로 친 뒤 이만큼 멈추면 저장한다. 칸을 떠날 때도 저장한다. */
+const AUTOSAVE_DELAY_MS = 2000;
+const RETRY_DELAY_MS = 5000;
+/** 시간 끝 제출이 서버 시각보다 조금 일렀거나 실패했으면 이만큼 뒤 다시 보낸다. */
+const TIMEUP_RETRY_MS = 2000;
+
+export type SessionProblem = keyof typeof entryText.session;
+export const isSessionProblem = (r: { ok: boolean; reason?: string }): r is { ok: false; reason: SessionProblem } =>
+  !r.ok && r.reason !== undefined && r.reason in entryText.session;
+
+export type SaveState = "saved" | "unsaved" | "saving" | "failed";
+export type Field = { body: string; pasted: boolean; state: SaveState };
+export type SubmitState = "idle" | "confirm" | "submitting" | "failed" | "saveFailed";
+
+export function useTimedSheet(opts: {
+  /** 칸 번호(소문항) → 이어서 보여 줄 글. */
+  initial: Record<number, string>;
+  /** 서버가 센 남은 초. */
+  remainingSeconds: number;
+  save: (input: { subquestionId: number; body: string; pasted: boolean }) => Promise<ActionResult>;
+  submit: (kind: "button" | "timeup") => Promise<ActionResult>;
+}) {
+  const router = useRouter();
+  const saveAction = useRef(opts.save);
+  const submitAction = useRef(opts.submit);
+  useEffect(() => {
+    saveAction.current = opts.save;
+    submitAction.current = opts.submit;
+  });
+
+  const [fields, setFields] = useState<Record<number, Field>>(() =>
+    Object.fromEntries(Object.entries(opts.initial).map(([id, body]) => [id, { body, pasted: false, state: "saved" }])),
+  );
+  const fieldsRef = useRef(fields);
+  useEffect(() => {
+    fieldsRef.current = fields;
+  }, [fields]);
+
+  const [left, setLeft] = useState(opts.remainingSeconds);
+  const [locked, setLocked] = useState(opts.remainingSeconds <= 0);
+  const [problem, setProblem] = useState<SessionProblem | null>(null);
+  const [timeUp, setTimeUp] = useState(opts.remainingSeconds <= 0);
+  const [submitState, setSubmitState] = useState<SubmitState>("idle");
+
+  // 남은 시간: 서버가 센 초에서 브라우저 시계로 줄여 간다 (브라우저 시각 자체는 믿지 않는다).
+  useEffect(() => {
+    const endAt = performance.now() + opts.remainingSeconds * 1000;
+    const id = setInterval(() => {
+      const s = Math.max(0, Math.ceil((endAt - performance.now()) / 1000));
+      setLeft(s);
+      if (s === 0) {
+        setLocked(true);
+        setTimeUp(true);
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [opts.remainingSeconds]);
+
+  // 저장은 한 번에 하나씩 (서버 액션도 차례로 간다).
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const retry = useRef<(id: number) => void>(() => {});
+  /** 마지막 저장이 실패한 칸. 화면 상태(setFields)는 다음 그리기 뒤에야 보이므로 제출 판단은 이것으로 한다. */
+  const saveFailed = useRef(new Set<number>());
+
+  const save = useCallback(
+    (id: number) => {
+      clearTimeout(timers.current[id]);
+      chain.current = chain.current.then(async () => {
+        const f = fieldsRef.current[id];
+        if (!f || f.state === "saved") return;
+        const sent = { body: f.body, pasted: f.pasted };
+        setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "saving" } }));
+        let r: ActionResult;
+        try {
+          r = await saveAction.current({ subquestionId: id, body: sent.body, pasted: sent.pasted });
+        } catch {
+          saveFailed.current.add(id);
+          setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
+          timers.current[id] = setTimeout(() => retry.current(id), RETRY_DELAY_MS);
+          return;
+        }
+        if (r.ok) {
+          saveFailed.current.delete(id);
+          setFields((prev) => {
+            const cur = prev[id];
+            const changed = cur.body !== sent.body;
+            // 저장하는 동안 더 쳤으면 그 글은 아직 저장 전이다.
+            return { ...prev, [id]: { body: cur.body, pasted: changed ? cur.pasted : false, state: changed ? "unsaved" : "saved" } };
+          });
+          return;
+        }
+        if (isSessionProblem(r)) {
+          setProblem(r.reason);
+          setLocked(true);
+          return;
+        }
+        if (r.reason === "past_deadline" || r.reason === "wrong_stage") {
+          setLocked(true);
+          router.refresh();
+          return;
+        }
+        saveFailed.current.add(id);
+        setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
+      });
+    },
+    [router],
+  );
+  useEffect(() => {
+    retry.current = save;
+  }, [save]);
+
+  // 시간이 끝나는 순간 저장 전 글을 마지막으로 보낸다 (DB가 15초 여유 안에서 받는다).
+  useEffect(() => {
+    if (!locked) return;
+    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
+  }, [locked, save]);
+
+  // 제출: 저장 전 글을 먼저 보내고(같은 줄에 차례로), 그 뒤에 제출한다. 성공하면 서버가 화면을 다시 그린다.
+  const submitRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const submitTimeUp = useRef<() => void>(() => {});
+  function submit(kind: "button" | "timeup") {
+    clearTimeout(submitRetry.current);
+    setLocked(true);
+    setSubmitState("submitting");
+    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
+    chain.current = chain.current.then(async () => {
+      // 버튼 제출인데 저장하지 못한 칸이 있으면 멈춘다. 제출하면 DB가 줄을 더 받지 않아 그 글이 사라진다.
+      // 시간 끝 제출은 멈추지 않는다 (마감은 지켜야 하고, 마지막 저장은 DB가 15초 여유 안에서 받는다).
+      if (kind === "button" && saveFailed.current.size > 0) {
+        setSubmitState("saveFailed");
+        setLocked(false);
+        return;
+      }
+      let r: ActionResult | null = null;
+      try {
+        r = await submitAction.current(kind);
+      } catch {
+        r = null;
+      }
+      if (r?.ok) return;
+      if (r && isSessionProblem(r)) {
+        setProblem(r.reason);
+        return;
+      }
+      if (kind === "timeup") {
+        // 서버 시각으로 아직 마감 전이었거나 네트워크 실패: 잠시 뒤 다시 보낸다.
+        submitRetry.current = setTimeout(() => submitTimeUp.current(), TIMEUP_RETRY_MS);
+        return;
+      }
+      setSubmitState("failed");
+      setLocked(false);
+    });
+  }
+  useEffect(() => {
+    submitTimeUp.current = () => submit("timeup");
+  });
+
+  useEffect(() => {
+    if (timeUp) submitTimeUp.current();
+  }, [timeUp]);
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => Object.values(pending).forEach(clearTimeout);
+  }, []);
+
+  function edit(id: number, body: string, pasted: boolean) {
+    setFields((prev) => ({ ...prev, [id]: { body, pasted: prev[id].pasted || pasted, state: "unsaved" } }));
+    clearTimeout(timers.current[id]);
+    timers.current[id] = setTimeout(() => save(id), AUTOSAVE_DELAY_MS);
+  }
+
+  function markPasted(id: number) {
+    setFields((prev) => ({ ...prev, [id]: { ...prev[id], pasted: true } }));
+  }
+
+  return { fields, edit, markPasted, save, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState };
+}

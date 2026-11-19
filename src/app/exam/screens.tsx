@@ -2,27 +2,30 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { MAX_QUESTION_CHARS } from "@/lib/student/ask-core";
 import { MAX_ANSWER_CHARS } from "@/lib/student/exam-core";
+import { MAX_FOLLOWUP_CHARS } from "@/lib/student/followup-core";
 import type { StudentExamView } from "@/lib/student/exam";
 
-import { chooseLanguageAction, reportRefusalAction, saveAnswerAction, startExamAction, submitAction, type ActionResult } from "./actions";
+import {
+  chooseLanguageAction,
+  reportRefusalAction,
+  saveAnswerAction,
+  saveFollowupAnswerAction,
+  startExamAction,
+  submitAction,
+  submitFollowupAction,
+  type ActionResult,
+} from "./actions";
+import type { PrepareResponse } from "./followup/route";
 import type { AskResponse } from "./ask/route";
 import { citedLabel } from "./cited";
 import { dict, entryText, t, type Lang } from "./i18n";
+import { isSessionProblem, useTimedSheet, type SaveState, type SessionProblem, type SubmitState } from "./use-timed-sheet";
 
 const LANGS: Lang[] = ["ko", "en", "zh"];
-/** 마지막으로 친 뒤 이만큼 멈추면 저장한다. 칸을 떠날 때도 저장한다. */
-const AUTOSAVE_DELAY_MS = 2000;
-const RETRY_DELAY_MS = 5000;
-/** 시간 끝 제출이 서버 시각보다 조금 일렀거나 실패했으면 이만큼 뒤 다시 보낸다. */
-const TIMEUP_RETRY_MS = 2000;
-
-type SessionProblem = keyof typeof entryText.session;
-const isSessionProblem = (r: { ok: boolean; reason?: string }): r is { ok: false; reason: SessionProblem } =>
-  !r.ok && r.reason !== undefined && r.reason in entryText.session;
 
 function SessionBanner({ problem }: { problem: SessionProblem }) {
   return (
@@ -105,178 +108,94 @@ export function StartButton({ language }: { language: Lang }) {
 
 // ---------- 답안 작성 ----------
 
-type SaveState = "saved" | "unsaved" | "saving" | "failed";
-type Field = { body: string; pasted: boolean; state: SaveState };
-
 function formatTime(seconds: number) {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+type Text = ReturnType<typeof t>;
+
+function TimerHeader({ text, left }: { text: Text; left: number }) {
+  return (
+    <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-3">
+      <span className="font-semibold">{text.appName}</span>
+      <span className={`font-mono text-lg tabular-nums ${left <= 300 ? "text-red-700" : ""}`} aria-live="off">
+        {text.remaining} {formatTime(left)}
+      </span>
+    </header>
+  );
+}
+
+function saveStateLabel(text: Text): Record<SaveState, string> {
+  return { saved: text.saved, unsaved: text.unsaved, saving: text.saving, failed: text.saveFailed };
+}
+
+/** 제출 버튼 (확인 한 번 더). 응시 화면과 확인 질문 화면이 문구만 바꿔 쓴다. */
+function SubmitFooter(props: {
+  state: SubmitState;
+  setState: (s: SubmitState) => void;
+  onSubmit: () => void;
+  labels: { button: string; confirm: string; yes: string; no: string };
+  text: Text;
+}) {
+  const { state, setState, onSubmit, labels, text } = props;
+  return (
+    <div className="flex flex-col gap-3 border-t border-zinc-200 pt-6">
+      {state === "confirm" ? (
+        <>
+          <p className="font-medium">{labels.confirm}</p>
+          <div className="flex gap-3">
+            <button type="button" autoFocus onClick={onSubmit} className="rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700">
+              {labels.yes}
+            </button>
+            <button
+              type="button"
+              onClick={() => setState("idle")}
+              className="rounded-md border border-zinc-300 bg-white px-5 py-2 font-medium hover:border-zinc-900"
+            >
+              {labels.no}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          disabled={state === "submitting"}
+          onClick={() => setState("confirm")}
+          className="self-start rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+        >
+          {state === "submitting" ? text.submitting : labels.button}
+        </button>
+      )}
+      {state === "failed" && (
+        <p role="alert" className="text-sm text-red-700">
+          {text.submitFailed}
+        </p>
+      )}
+      {state === "saveFailed" && (
+        <p role="alert" className="text-sm text-red-700">
+          {text.submitSaveFailed}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AnswerSheet({ view }: { view: StudentExamView }) {
   const text = t(view.language);
-  const router = useRouter();
   const subs = view.questions.flatMap((q) => q.subquestions);
-
-  const [fields, setFields] = useState<Record<number, Field>>(() =>
-    Object.fromEntries(subs.map((s) => [s.subquestionId, { body: s.latestBody, pasted: false, state: "saved" }])),
-  );
-  const fieldsRef = useRef(fields);
-  useEffect(() => {
-    fieldsRef.current = fields;
-  }, [fields]);
-
-  const [left, setLeft] = useState(view.remainingSeconds ?? 0);
-  const [locked, setLocked] = useState((view.remainingSeconds ?? 0) <= 0);
-  const [problem, setProblem] = useState<SessionProblem | null>(null);
-  const [timeUp, setTimeUp] = useState((view.remainingSeconds ?? 0) <= 0);
-  const [submitState, setSubmitState] = useState<"idle" | "confirm" | "submitting" | "failed" | "saveFailed">("idle");
-
-  // 남은 시간: 서버가 센 초에서 브라우저 시계로 줄여 간다 (브라우저 시각 자체는 믿지 않는다).
-  useEffect(() => {
-    const endAt = performance.now() + (view.remainingSeconds ?? 0) * 1000;
-    const id = setInterval(() => {
-      const s = Math.max(0, Math.ceil((endAt - performance.now()) / 1000));
-      setLeft(s);
-      if (s === 0) {
-        setLocked(true);
-        setTimeUp(true);
-      }
-    }, 500);
-    return () => clearInterval(id);
-  }, [view.remainingSeconds]);
-
-  // 저장은 한 번에 하나씩 (서버 액션도 차례로 간다).
-  const chain = useRef<Promise<void>>(Promise.resolve());
-  const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
-  const retry = useRef<(id: number) => void>(() => {});
-  /** 마지막 저장이 실패한 칸. 화면 상태(setFields)는 다음 그리기 뒤에야 보이므로 제출 판단은 이것으로 한다. */
-  const saveFailed = useRef(new Set<number>());
-
-  const save = useCallback(
-    (id: number) => {
-      clearTimeout(timers.current[id]);
-      chain.current = chain.current.then(async () => {
-        const f = fieldsRef.current[id];
-        if (!f || f.state === "saved") return;
-        const sent = { body: f.body, pasted: f.pasted };
-        setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "saving" } }));
-        let r: ActionResult;
-        try {
-          r = await saveAnswerAction({ subquestionId: id, body: sent.body, pasted: sent.pasted });
-        } catch {
-          saveFailed.current.add(id);
-          setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
-          timers.current[id] = setTimeout(() => retry.current(id), RETRY_DELAY_MS);
-          return;
-        }
-        if (r.ok) {
-          saveFailed.current.delete(id);
-          setFields((prev) => {
-            const cur = prev[id];
-            const changed = cur.body !== sent.body;
-            // 저장하는 동안 더 쳤으면 그 글은 아직 저장 전이다.
-            return { ...prev, [id]: { body: cur.body, pasted: changed ? cur.pasted : false, state: changed ? "unsaved" : "saved" } };
-          });
-          return;
-        }
-        if (isSessionProblem(r)) {
-          setProblem(r.reason);
-          setLocked(true);
-          return;
-        }
-        if (r.reason === "past_deadline" || r.reason === "wrong_stage") {
-          setLocked(true);
-          router.refresh();
-          return;
-        }
-        saveFailed.current.add(id);
-        setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
-      });
-    },
-    [router],
-  );
-  useEffect(() => {
-    retry.current = save;
-  }, [save]);
-
-  // 시간이 끝나는 순간 저장 전 글을 마지막으로 보낸다 (DB가 15초 여유 안에서 받는다).
-  useEffect(() => {
-    if (!locked) return;
-    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
-  }, [locked, save]);
-
-  // 제출: 저장 전 글을 먼저 보내고(같은 줄에 차례로), 그 뒤에 제출한다. 성공하면 서버가 화면을 다시 그린다.
-  const submitRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const submitTimeUp = useRef<() => void>(() => {});
-  function submit(kind: "button" | "timeup") {
-    clearTimeout(submitRetry.current);
-    setLocked(true);
-    setSubmitState("submitting");
-    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
-    chain.current = chain.current.then(async () => {
-      // 버튼 제출인데 저장하지 못한 칸이 있으면 멈춘다. 제출하면 DB가 답안 줄을 더 받지 않아 그 글이 사라진다.
-      // 시간 끝 제출은 멈추지 않는다 (마감은 지켜야 하고, 마지막 저장은 DB가 15초 여유 안에서 받는다).
-      if (kind === "button" && saveFailed.current.size > 0) {
-        setSubmitState("saveFailed");
-        setLocked(false);
-        return;
-      }
-      let r: ActionResult | null = null;
-      try {
-        r = await submitAction(kind);
-      } catch {
-        r = null;
-      }
-      if (r?.ok) return;
-      if (r && isSessionProblem(r)) {
-        setProblem(r.reason);
-        return;
-      }
-      if (kind === "timeup") {
-        // 서버 시각으로 아직 마감 전이었거나 네트워크 실패: 잠시 뒤 다시 보낸다.
-        submitRetry.current = setTimeout(() => submitTimeUp.current(), TIMEUP_RETRY_MS);
-        return;
-      }
-      setSubmitState("failed");
-      setLocked(false);
-    });
-  }
-  useEffect(() => {
-    submitTimeUp.current = () => submit("timeup");
+  const { fields, edit, markPasted, save, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState } = useTimedSheet({
+    initial: Object.fromEntries(subs.map((s) => [s.subquestionId, s.latestBody])),
+    remainingSeconds: view.remainingSeconds ?? 0,
+    save: saveAnswerAction,
+    submit: submitAction,
   });
-
-  useEffect(() => {
-    if (timeUp) submitTimeUp.current();
-  }, [timeUp]);
-
-  useEffect(() => {
-    const pending = timers.current;
-    return () => Object.values(pending).forEach(clearTimeout);
-  }, []);
-
-  function edit(id: number, body: string, pasted: boolean) {
-    setFields((prev) => ({ ...prev, [id]: { body, pasted: prev[id].pasted || pasted, state: "unsaved" } }));
-    clearTimeout(timers.current[id]);
-    timers.current[id] = setTimeout(() => save(id), AUTOSAVE_DELAY_MS);
-  }
-
-  const stateLabel: Record<SaveState, string> = {
-    saved: text.saved,
-    unsaved: text.unsaved,
-    saving: text.saving,
-    failed: text.saveFailed,
-  };
+  const stateLabel = saveStateLabel(text);
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-3">
-        <span className="font-semibold">{text.appName}</span>
-        <span className={`font-mono text-lg tabular-nums ${left <= 300 ? "text-red-700" : ""}`} aria-live="off">
-          {text.remaining} {formatTime(left)}
-        </span>
-      </header>
+      <TimerHeader text={text} left={left} />
 
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8">
         {problem && <SessionBanner problem={problem} />}
@@ -309,7 +228,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
                     value={f.body}
                     readOnly={locked}
                     onChange={(e) => edit(s.subquestionId, e.target.value, false)}
-                    onPaste={() => setFields((prev) => ({ ...prev, [s.subquestionId]: { ...prev[s.subquestionId], pasted: true } }))}
+                    onPaste={() => markPasted(s.subquestionId)}
                     onBlur={() => save(s.subquestionId)}
                     rows={10}
                     className="w-full rounded-md border border-zinc-300 bg-white p-3 leading-7 outline-none read-only:bg-zinc-100 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
@@ -344,49 +263,152 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
         ))}
 
         {!timeUp && !problem && (
-          <div className="flex flex-col gap-3 border-t border-zinc-200 pt-6">
-            {submitState === "confirm" ? (
-              <>
-                <p className="font-medium">{text.submitConfirm}</p>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={() => submit("button")}
-                    className="rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700"
-                  >
-                    {text.submitYes}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSubmitState("idle")}
-                    className="rounded-md border border-zinc-300 bg-white px-5 py-2 font-medium hover:border-zinc-900"
-                  >
-                    {text.submitNo}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={submitState === "submitting"}
-                onClick={() => setSubmitState("confirm")}
-                className="self-start rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
-              >
-                {submitState === "submitting" ? text.submitting : text.submitButton}
-              </button>
-            )}
-            {submitState === "failed" && (
-              <p role="alert" className="text-sm text-red-700">
-                {text.submitFailed}
-              </p>
-            )}
-            {submitState === "saveFailed" && (
-              <p role="alert" className="text-sm text-red-700">
-                {text.submitSaveFailed}
-              </p>
-            )}
-          </div>
+          <SubmitFooter
+            state={submitState}
+            setState={setSubmitState}
+            onSubmit={() => submit("button")}
+            labels={{ button: text.submitButton, confirm: text.submitConfirm, yes: text.submitYes, no: text.submitNo }}
+            text={text}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- 확인 질문 ----------
+
+/** 확인 질문 준비가 안 됐을 때 다시 부르는 간격. 서버가 못 만든 칸만 다시 만든다. */
+const PREPARE_RETRY_MS = 5000;
+
+/** 제출 직후: 확인 질문을 준비한다 (소문항마다 동시에 만든다). 준비되면 서버가 10분을 시작하고 화면을 다시 그린다. */
+export function FollowupPreparing({ language }: { language: Lang | null }) {
+  const text = t(language);
+  const router = useRouter();
+  const [problem, setProblem] = useState<SessionProblem | null>(null);
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function run() {
+      let r: PrepareResponse | null = null;
+      try {
+        const res = await fetch("/exam/followup", { method: "POST" });
+        r = (await res.json()) as PrepareResponse;
+      } catch {
+        r = null;
+      }
+      if (stopped) return;
+      if (r?.ok && r.ready) {
+        router.refresh();
+        return;
+      }
+      if (r && isSessionProblem(r)) {
+        setProblem(r.reason);
+        return;
+      }
+      if (r && !r.ok && r.reason === "wrong_stage") {
+        router.refresh();
+        return;
+      }
+      // 아직 못 만든 칸이 있다(AI 장애, 공통 질문 없음) 또는 네트워크 실패: 잠시 뒤 다시
+      setSlow(true);
+      timer = setTimeout(run, PREPARE_RETRY_MS);
+    }
+    run();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [router]);
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+      {problem ? (
+        <SessionBanner problem={problem} />
+      ) : (
+        <>
+          <p aria-live="polite">{text.followupPreparing}</p>
+          {slow && <p className="text-sm text-zinc-600">{text.followupPreparingSlow}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 확인 질문 10분 (AI 꺼짐). 인용한 답안 문장은 원문 그대로, 질문은 응시 언어로 보인다. */
+export function FollowupSheet({ view }: { view: StudentExamView }) {
+  const text = t(view.language);
+  const items = view.followup?.items ?? [];
+  const { fields, edit, markPasted, save, submit, left, locked, problem, timeUp, submitState, setSubmitState } = useTimedSheet({
+    initial: Object.fromEntries(items.map((i) => [i.subquestionId, i.latestBody])),
+    remainingSeconds: view.followup?.remainingSeconds ?? 0,
+    save: saveFollowupAnswerAction,
+    submit: submitFollowupAction,
+  });
+  const stateLabel = saveStateLabel(text);
+  const manyQuestions = new Set(items.map((i) => i.questionPosition)).size > 1;
+
+  return (
+    <div className="flex flex-col">
+      <TimerHeader text={text} left={left} />
+
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold">{text.followupTitle}</h1>
+          <p className="text-sm text-zinc-600">{text.followupIntro}</p>
+        </div>
+        {problem && <SessionBanner problem={problem} />}
+        {timeUp && !problem && (
+          <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+            {text.timeUp} {text.timeUpSubmitting}
+          </p>
+        )}
+
+        {items.map((item) => {
+          const f = fields[item.subquestionId];
+          return (
+            <section key={item.subquestionId} className="flex flex-col gap-3">
+              <h2 className="font-semibold">
+                {manyQuestions && `${text.question(item.questionPosition)} · `}
+                {text.subquestion(item.position)}. <span className="font-normal text-zinc-600">{item.prompt}</span>
+              </h2>
+              {item.quote !== null && (
+                <blockquote className="rounded-md border-l-4 border-zinc-400 bg-zinc-50 p-3 leading-7">
+                  <p className="mb-1 text-xs font-semibold text-zinc-500">{text.followupQuoteLabel}</p>
+                  {item.quote}
+                </blockquote>
+              )}
+              <label htmlFor={`followup-${item.subquestionId}`} className="leading-7 font-medium">
+                {item.question}
+              </label>
+              <textarea
+                id={`followup-${item.subquestionId}`}
+                maxLength={MAX_FOLLOWUP_CHARS}
+                value={f.body}
+                readOnly={locked}
+                onChange={(e) => edit(item.subquestionId, e.target.value, false)}
+                onPaste={() => markPasted(item.subquestionId)}
+                onBlur={() => save(item.subquestionId)}
+                rows={6}
+                className="w-full rounded-md border border-zinc-300 bg-white p-3 leading-7 outline-none read-only:bg-zinc-100 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
+              />
+              <span className={`self-end text-sm ${f.state === "failed" ? "text-red-700" : "text-zinc-500"}`} aria-live="polite">
+                {stateLabel[f.state]}
+              </span>
+            </section>
+          );
+        })}
+
+        {!timeUp && !problem && (
+          <SubmitFooter
+            state={submitState}
+            setState={setSubmitState}
+            onSubmit={() => submit("button")}
+            labels={{ button: text.followupSubmitButton, confirm: text.followupSubmitConfirm, yes: text.submitYes, no: text.followupSubmitNo }}
+            text={text}
+          />
         )}
       </div>
     </div>
@@ -396,7 +418,6 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
 // ---------- 시험 AI ----------
 
 type Turn = StudentExamView["questions"][number]["subquestions"][number]["turns"][number];
-type Text = ReturnType<typeof t>;
 
 function AiPanel(props: {
   subquestionId: number;

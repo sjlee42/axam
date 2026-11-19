@@ -269,8 +269,38 @@ describe("화면 내용 만들기", () => {
       { id: 8, title: "보충 자료" },
       { id: 7, title: "03-동기부여" },
     ],
+    followups: [
+      { subquestionId: 102, question: "Common question for 2", quote: null, latestBody: null },
+      { subquestionId: 101, question: "Why did you write this?", quote: "적용한 문장.", latestBody: "쓰던 확인 답" },
+    ],
   };
   const now = new Date("2026-11-19T10:59:00Z");
+
+  describe("확인 질문 화면", () => {
+    const FOLLOWUP_START = new Date("2026-11-19T11:01:00Z");
+    const followup = (over: Partial<StudentSession> = {}) =>
+      session({ status: "followup", language: "en", startedAt: STARTED, followupStartedAt: FOLLOWUP_START, ...over });
+
+    it("응시 중에는 확인 질문을 보내지 않는다", () => {
+      expect(buildExamView(inProgress(), content, now).followup).toBeNull();
+    });
+
+    it("10분이 시작됐으면 소문항 순서대로 인용 문장(원문 그대로)·질문·쓰던 확인 답, 남은 시간은 서버 시각 기준", () => {
+      const view = buildExamView(followup(), content, new Date(FOLLOWUP_START.getTime() + 60_000));
+      expect(view.followup).toEqual({
+        ready: true,
+        remainingSeconds: 540,
+        items: [
+          { subquestionId: 101, questionPosition: 1, position: 1, prompt: "Subquestion 1", quote: "적용한 문장.", question: "Why did you write this?", latestBody: "쓰던 확인 답" },
+          { subquestionId: 102, questionPosition: 1, position: 2, prompt: "소문항 2", quote: null, question: "Common question for 2", latestBody: "" },
+        ],
+      });
+    });
+
+    it("준비 중(10분 시작 전)이면 질문을 보내지 않는다 (먼저 만들어진 질문을 미리 읽고 시간 밖에서 생각하지 않게)", () => {
+      expect(buildExamView(followup({ followupStartedAt: null }), content, now).followup).toEqual({ ready: false, remainingSeconds: null, items: [] });
+    });
+  });
 
   it("근거 자료 이름을 자료 번호 순으로 넘긴다 (인용 쪽을 '파일 이름 · 쪽'으로 보이려고)", () => {
     expect(buildExamView(inProgress(), content, now).materials).toEqual([

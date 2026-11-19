@@ -5,7 +5,18 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { chooseLanguage, reportRefusal, saveAnswer, startExam, submitAnswers, submitOnTimeUp, type WriteResult } from "@/lib/student/exam";
+import {
+  chooseLanguage,
+  reportRefusal,
+  saveAnswer,
+  saveFollowupAnswer,
+  startExam,
+  submitAnswers,
+  submitFollowup,
+  submitFollowupOnTimeUp,
+  submitOnTimeUp,
+  type WriteResult,
+} from "@/lib/student/exam";
 import { enterWithCode, StudentSessionError, type SessionProblem } from "@/lib/student/session";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -57,4 +68,16 @@ export async function submitAction(kind: "button" | "timeup"): Promise<ActionRes
 /** [AI 거절 신고]: 기록만 남긴다. 화면을 다시 그리지 않는다. */
 export async function reportRefusalAction(input: { subquestionId: number; turnNo: number }): Promise<ActionResult> {
   return withSession(() => reportRefusal(input));
+}
+
+/** 확인 답 자동 저장. 화면을 다시 그리지 않는다. */
+export async function saveFollowupAnswerAction(input: { subquestionId: number; body: string; pasted: boolean }): Promise<ActionResult> {
+  return withSession(() => saveFollowupAnswer(input));
+}
+
+/** 확인 답 제출: 학생이 누른 제출(button) 또는 10분 타이머가 0이 된 시간 끝(timeup). 화면을 다시 그린다. */
+export async function submitFollowupAction(kind: "button" | "timeup"): Promise<ActionResult> {
+  const result = await withSession(() => (kind === "timeup" ? submitFollowupOnTimeUp() : submitFollowup()));
+  if (result.ok) refresh();
+  return result;
 }

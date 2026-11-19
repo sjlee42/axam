@@ -2,11 +2,20 @@
 // ②에서 멈춰도 다시 돌리면 끝까지 간다. 시간이 끝나면 서버가 자동 제출한다.
 import { describe, expect, it } from "vitest";
 
-import { DEADLINE_GRACE_SECONDS } from "../rules";
+import { DEADLINE_GRACE_SECONDS, FOLLOWUP_MINUTES } from "../rules";
 import type { StudentSession } from "./session-core";
-import { catchUpSubmission, submitCore, submitOnTimeUpCore, type SubmitRepo } from "./submit-core";
+import {
+  catchUpSubmission,
+  submitCore,
+  submitFollowupCore,
+  submitFollowupOnTimeUpCore,
+  submitOnTimeUpCore,
+  type SubmitRepo,
+} from "./submit-core";
 
 const DEADLINE = new Date("2026-11-19T11:00:00Z");
+const FOLLOWUP_START = new Date("2026-11-19T11:01:00Z");
+const FOLLOWUP_END = new Date(FOLLOWUP_START.getTime() + FOLLOWUP_MINUTES * 60_000);
 
 function session(over: Partial<StudentSession> = {}): StudentSession {
   return {
@@ -23,11 +32,15 @@ function session(over: Partial<StudentSession> = {}): StudentSession {
   };
 }
 
-function fakeRepo(opts: { status?: string; already?: boolean; duplicate?: boolean } = {}) {
+/** 확인 질문이 준비되어 10분이 시작된 응시. */
+const followupSession = (over: Partial<StudentSession> = {}) =>
+  session({ status: "followup", deadline: null, followupStartedAt: FOLLOWUP_START, ...over });
+
+function fakeRepo(opts: { status?: string; already?: boolean; followupAlready?: boolean; duplicate?: boolean } = {}) {
   const log: string[] = [];
   let status = opts.status ?? "in_progress";
-  let split = opts.already ?? false;
-  const inserted: { answerId: number; position: number; body: string }[][] = [];
+  const split = { answer: opts.already ?? false, followup: opts.followupAlready ?? false };
+  const inserted: { answerId: number; isFollowup: boolean; position: number; body: string }[][] = [];
   const repo: SubmitRepo = {
     async changeStatus(id, from, to, actor) {
       log.push(`changeStatus#${id}:${from}->${to}:${actor}`);
@@ -35,12 +48,13 @@ function fakeRepo(opts: { status?: string; already?: boolean; duplicate?: boolea
       status = to;
       return true;
     },
-    async hasAnswerSentences(id) {
-      log.push(`hasAnswerSentences#${id}`);
-      return split;
+    async hasAnswerSentences(id, isFollowup) {
+      log.push(`hasAnswerSentences#${id}${isFollowup ? ":followup" : ""}`);
+      return isFollowup ? split.followup : split.answer;
     },
-    async latestBodies(id) {
-      log.push(`latestBodies#${id}`);
+    async latestBodies(id, isFollowup) {
+      log.push(`latestBodies#${id}${isFollowup ? ":followup" : ""}`);
+      if (isFollowup) return [{ answerId: 11, body: "확인 답. 둘째." }, { answerId: 12, body: null }];
       return [
         { answerId: 11, body: "첫 문장. 둘째 문장." },
         { answerId: 12, body: null }, // 빈 답안
@@ -52,7 +66,8 @@ function fakeRepo(opts: { status?: string; already?: boolean; duplicate?: boolea
       log.push("insertSentences");
       if (opts.duplicate) return "duplicate";
       inserted.push(rows);
-      split = true;
+      if (rows[0].isFollowup) split.followup = true;
+      else split.answer = true;
       return "ok";
     },
   };
@@ -67,9 +82,9 @@ describe("제출", () => {
     // 문장 순서는 칸마다 1부터 센다.
     expect(inserted).toEqual([
       [
-        { answerId: 11, position: 1, body: "첫 문장." },
-        { answerId: 11, position: 2, body: "둘째 문장." },
-        { answerId: 14, position: 1, body: "다른 칸의 문장." },
+        { answerId: 11, isFollowup: false, position: 1, body: "첫 문장." },
+        { answerId: 11, isFollowup: false, position: 2, body: "둘째 문장." },
+        { answerId: 14, isFollowup: false, position: 1, body: "다른 칸의 문장." },
       ],
     ]);
   });
@@ -145,10 +160,41 @@ describe("다시 들어올 때 제출 마저 하기", () => {
     expect(log).toEqual(["hasAnswerSentences#1"]);
   });
 
-  it.each([["entered"], ["translation_check"], ["completed"]] as const)("%s에서는 아무것도 하지 않는다", async (status) => {
-    const { repo, log } = fakeRepo({ status });
-    expect(await catchUpSubmission(session({ status }), new Date("2026-11-19T12:00:00Z"), repo)).toBe(false);
+  it("입장 단계에서는 아무것도 하지 않는다", async () => {
+    const { repo, log } = fakeRepo({ status: "entered" });
+    expect(await catchUpSubmission(session({ status: "entered" }), new Date("2026-11-19T12:00:00Z"), repo)).toBe(false);
     expect(log).toEqual([]);
+  });
+
+  it("확인 질문 시작 + 10분 + 여유 15초가 지나 아직 확인 질문 중이면 서버(system)가 확인 답을 제출한다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup", already: true });
+    const late = new Date(FOLLOWUP_START.getTime() + FOLLOWUP_MINUTES * 60_000 + (DEADLINE_GRACE_SECONDS + 1) * 1000);
+    expect(await catchUpSubmission(followupSession(), late, repo)).toBe(true);
+    expect(log).toContain("changeStatus#1:followup->completed:system");
+  });
+
+  it("확인 질문 마감 + 여유 안이면 확인 답을 제출하지 않는다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup", already: true });
+    const inGrace = new Date(FOLLOWUP_START.getTime() + FOLLOWUP_MINUTES * 60_000 + DEADLINE_GRACE_SECONDS * 1000);
+    expect(await catchUpSubmission(followupSession(), inGrace, repo)).toBe(false);
+    expect(log).not.toContainEqual(expect.stringContaining("changeStatus"));
+  });
+
+  it("확인 질문이 아직 준비되지 않았으면(10분 시작 전) 시간으로 제출하지 않는다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup", already: true });
+    expect(await catchUpSubmission(session({ status: "followup" }), new Date("2026-11-20T12:00:00Z"), repo)).toBe(false);
+    expect(log).not.toContainEqual(expect.stringContaining("changeStatus"));
+  });
+
+  it.each([["translation_check"], ["completed"]] as const)("%s인데 확인 답 문장 나누기에서 멈췄으면 마저 한다", async (status) => {
+    const { repo, inserted } = fakeRepo({ status });
+    expect(await catchUpSubmission(followupSession({ status }), new Date("2026-11-19T12:00:00Z"), repo)).toBe(false);
+    expect(inserted).toEqual([
+      [
+        { answerId: 11, isFollowup: true, position: 1, body: "확인 답." },
+        { answerId: 11, isFollowup: true, position: 2, body: "둘째." },
+      ],
+    ]);
   });
 });
 
@@ -173,5 +219,57 @@ describe("시간 끝 제출 (화면 타이머가 0)", () => {
     const { repo, log } = fakeRepo({ status: "followup" });
     expect(await submitOnTimeUpCore(session({ status: "followup", deadline: null }), DEADLINE, repo)).toEqual({ ok: true });
     expect(log[0]).toBe("hasAnswerSentences#1");
+  });
+});
+
+describe("확인 답 제출 (버튼)", () => {
+  it("상태를 먼저 바꾸고(확인 답 잠금), 그 뒤 최근 확인 답을 문장으로 나눈다. 한국어 응시는 완료로", async () => {
+    const { repo, log, inserted } = fakeRepo({ status: "followup" });
+    expect(await submitFollowupCore(followupSession(), "student", repo)).toEqual({ ok: true });
+    expect(log).toEqual([
+      "changeStatus#1:followup->completed:student",
+      "hasAnswerSentences#1:followup",
+      "latestBodies#1:followup",
+      "insertSentences",
+    ]);
+    expect(inserted[0].every((r) => r.isFollowup)).toBe(true);
+  });
+
+  it.each([["en"], ["zh"]] as const)("외국어(%s) 응시는 번역 확인으로 간다 (FRD 3절)", async (language) => {
+    const { repo, log } = fakeRepo({ status: "followup" });
+    expect(await submitFollowupCore(followupSession({ language }), "student", repo)).toEqual({ ok: true });
+    expect(log[0]).toBe("changeStatus#1:followup->translation_check:student");
+  });
+
+  it("확인 질문이 아직 준비되지 않았으면(10분 시작 전) 제출할 수 없다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup" });
+    expect(await submitFollowupCore(session({ status: "followup" }), "student", repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+
+  it.each([["translation_check"], ["completed"]] as const)("이미 끝났으면(%s) 문장 나누기만 이어서 하고 ok", async (status) => {
+    const { repo, log } = fakeRepo({ status, followupAlready: true });
+    expect(await submitFollowupCore(followupSession({ status }), "student", repo)).toEqual({ ok: true });
+    expect(log).toEqual(["hasAnswerSentences#1:followup"]);
+  });
+
+  it.each([["issued"], ["entered"], ["in_progress"]] as const)("%s에서는 확인 답을 제출할 수 없다", async (status) => {
+    const { repo, log } = fakeRepo({ status });
+    expect(await submitFollowupCore(session({ status }), "student", repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+});
+
+describe("확인 답 시간 끝 제출 (화면 타이머가 0)", () => {
+  it("서버 시각으로 아직 10분 전이면 거부한다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup" });
+    expect(await submitFollowupOnTimeUpCore(followupSession(), new Date(FOLLOWUP_END.getTime() - 1), repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+
+  it("10분이 지났으면 서버(system)가 제출한다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup" });
+    expect(await submitFollowupOnTimeUpCore(followupSession(), FOLLOWUP_END, repo)).toEqual({ ok: true });
+    expect(log[0]).toBe("changeStatus#1:followup->completed:system");
   });
 });

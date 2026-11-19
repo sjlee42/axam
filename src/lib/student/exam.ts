@@ -2,6 +2,8 @@ import "server-only";
 
 import { callClaude } from "../ai/claude";
 import { getAnthropicClient } from "../ai/server";
+import { generateFollowupQuestion } from "../exam-ai/followup";
+import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
 import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
 import { createAdminClient } from "../supabase/admin";
@@ -17,7 +19,16 @@ import {
 import { askExamAiCore, reportRefusalCore, type AskRepo, type AskResult } from "./ask-core";
 import { createAiCallLogger, createAskRepo, createRefusalRepo } from "./ask-repo";
 import { createExamRepo, createSubmitRepo } from "./exam-repo";
-import { catchUpSubmission, submitCore, submitOnTimeUpCore } from "./submit-core";
+import { prepareFollowupCore, saveFollowupAnswerCore, type PrepareResult } from "./followup-core";
+import { createFollowupRepo, createFollowupWriteRepo } from "./followup-repo";
+import {
+  catchUpSubmission,
+  splitIntoSentences,
+  submitCore,
+  submitFollowupCore,
+  submitFollowupOnTimeUpCore,
+  submitOnTimeUpCore,
+} from "./submit-core";
 import { requireStudentSession } from "./session";
 
 // 학생이 하는 일 전부 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5). 판단은 exam-core.ts, DB는 exam-repo.ts.
@@ -32,6 +43,8 @@ type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 export type { StudentExamView, WriteResult } from "./exam-core";
 
 export type { AskResult } from "./ask-core";
+
+export type { PrepareResult } from "./followup-core";
 
 const repo = () => createExamRepo(createAdminClient());
 
@@ -111,13 +124,39 @@ export async function submitOnTimeUp(): Promise<WriteResult> {
   return submitOnTimeUpCore(await requireStudentSession(), new Date(), createSubmitRepo(createAdminClient()));
 }
 
-/** 확인 답변 자동 저장. 확인 질문 시작 + 10분 + 15초를 넘기면 DB도 막는다. */
-export async function saveFollowupAnswer(input: { subquestionId: number; body: string; pasted: boolean }): Promise<WriteResult> {
-  void input;
-  throw new Error("not implemented: saveFollowupAnswer (구현순서 B-5)");
+/**
+ * 확인 질문 준비: 소문항마다 동시에 만들기 → 실패하면 공통 질문 → 다 되면 10분 시작 (followup-core.ts).
+ * AI를 기다리므로 서버 액션이 아니라 route(app/exam/followup/route.ts)에서 부른다. 준비가 안 됐으면 화면이 잠시 뒤 다시 부른다.
+ */
+export async function prepareFollowup(): Promise<PrepareResult> {
+  const session = await requireStudentSession();
+  const db = createAdminClient();
+  const submitRepo = createSubmitRepo(db);
+  const log = createAiCallLogger(db);
+  const client = getAnthropicClient();
+  return prepareFollowupCore(session, {
+    repo: createFollowupRepo(db),
+    generate: (input, scope) => generateFollowupQuestion(input, scope, { call: (req) => callClaude(req, { client, log }) }),
+    prompt: CURRENT_FOLLOWUP_PROMPT,
+    splitAnswers: () => splitIntoSentences(session.attemptId, false, submitRepo),
+    // 10분을 막 시작했으므로 세션을 다시 읽어 그 시각이 든 세션으로 끝낸다
+    finish: async () => {
+      await submitFollowupCore(await requireStudentSession(), "system", submitRepo);
+    },
+  });
 }
 
-/** 확인 질문 끝 (버튼 또는 10분 끝): 상태 함수 → 확인 답변 문장 나누기 → (외국어 응시자는) 번역 확인으로. */
+/** 확인 답변 자동 저장. 확인 질문 시작 + 10분 + 15초를 넘기면 DB도 막는다. */
+export async function saveFollowupAnswer(input: { subquestionId: number; body: string; pasted: boolean }): Promise<WriteResult> {
+  return saveFollowupAnswerCore(await requireStudentSession(), input, new Date(), createFollowupWriteRepo(createAdminClient()));
+}
+
+/** 확인 질문 끝 (버튼): 상태 함수 → 확인 답변 문장 나누기. 외국어 응시자는 번역 확인으로 간다. */
 export async function submitFollowup(): Promise<WriteResult> {
-  throw new Error("not implemented: submitFollowup (구현순서 B-5)");
+  return submitFollowupCore(await requireStudentSession(), "student", createSubmitRepo(createAdminClient()));
+}
+
+/** 확인 질문 시간 끝: 화면 타이머가 0이 되면 부른다. 서버 시각으로 10분이 지났을 때만 서버(system) 제출로 처리한다. */
+export async function submitFollowupOnTimeUp(): Promise<WriteResult> {
+  return submitFollowupOnTimeUpCore(await requireStudentSession(), new Date(), createSubmitRepo(createAdminClient()));
 }
