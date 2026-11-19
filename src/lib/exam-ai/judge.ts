@@ -47,6 +47,11 @@ export type JudgeInput = {
   rules: BundleRules;
   passage: string;
   subquestionPrompt: string;
+  /**
+   * 시험 전체 소문항의 금지 목록 (FRD 8절 허용 판별 2단계). 이 소문항도 포함한다.
+   * 다른 문항 창에서 그 문항의 답을 묻는 우회를 막는다. 묶음이 섞인 시험에서 특히 필요하다.
+   */
+  examForbidden: { position: number; prompt: string; bundle: Bundle; forbidden: string[] }[];
   language: ExamLanguage;
   materials: MaterialDoc[];
   /** 같은 답안 칸의 앞선 대화, 오래된 것부터. */

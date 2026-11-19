@@ -178,6 +178,22 @@ insert into public.time_extensions (attempt_id, seconds, reason) values
   (pg_temp.att('T-EXTFIX-01'), -60, '검사: 바로잡음'),
   (pg_temp.att('T-FU-LATE-1'), 120, '검사: 응시 시간 연장');
 
+-- 교수 2의 시험 E3에도 하위 줄(응시·답안 줄·문장)을 둔다. 교수 1이 교수 2의 줄을 못 보는 쪽과,
+-- "모두에게 숨기는" 잘못된 정책(자기 것도 0건)을 함께 잡으려고.
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-E3'), 1, '검사 제시문 2');
+insert into public.subquestions (question_id, position, prompt, bundle, ai_question_limit)
+select q.id, 1, '검사 소문항 2', 'B', 2 from public.questions q where q.exam_id = pg_temp.exam('T-E3');
+select pg_temp.check_value('준비: E3 draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E3'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_value('준비: E3 checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E3'), 'checking', 'ready', 'professor'), 'true');
+select pg_temp.check_value('준비: E3 ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E3'), 'ready', 'open', 'professor'), 'true');
+insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
+values (pg_temp.exam('T-E3'), 'T-P2-SUB-01', 'T-P2-SUB-01', 'ko', 'in_progress', now() - interval '10 min');
+insert into public.answers (attempt_id, subquestion_id) values (pg_temp.att('T-P2-SUB-01'), pg_temp.sub('T-E3'));
+select pg_temp.check_ok('준비: E3 답안 줄', pg_temp.rev('T-P2-SUB-01'));
+select pg_temp.check_value('준비: E3 제출', format('select public.change_attempt_status(%s, %L, %L, %L)', pg_temp.att('T-P2-SUB-01'), 'in_progress', 'followup', 'student'), 'true');
+select pg_temp.check_ok('준비: E3 답안 문장',
+  format('insert into public.sentences (answer_id, position, body) values (%s, 1, %L)', pg_temp.ans('T-P2-SUB-01'), '교수 2 시험의 문장'));
+
 -- ============================================================
 -- ① 단계에 안 맞는 줄: 발급 상태에서 답안 저장·AI 대화
 -- ============================================================
@@ -277,9 +293,36 @@ select pg_temp.check_value('11b 교수 2는 자기 시험 1개', 'select count(*
 select pg_temp.check_value('11c 교수 1은 자기 시험의 응시 전부', 'select count(*) from public.attempts',
   (select count(*)::text from public.attempts a join public.exams e on e.id = a.exam_id
     where e.professor_id = '11111111-1111-1111-1111-111111111111'), 'authenticated', '11111111-1111-1111-1111-111111111111');
-select pg_temp.check_value('11d 교수 2에게 교수 1의 응시는 0건', 'select count(*) from public.attempts', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
-select pg_temp.check_value('11e 교수 2에게 교수 1의 답안 줄은 0건', 'select count(*) from public.answer_revisions', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
-select pg_temp.check_value('11f 교수 2에게 교수 1의 문장은 0건', 'select count(*) from public.sentences', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
+-- 기대값은 "그 교수 시험의 줄 수"다. 0이면 모두 숨기는 정책도 통과하므로, 먼저 양쪽 다 줄이 있는지 본다.
+select pg_temp.check_value('11d0 검사 데이터: 교수 1·2 시험 모두 응시·답안 줄·문장이 있다',
+  $q$select bool_and(n > 0) from (
+       select count(*) as n from public.attempts a join public.exams e on e.id = a.exam_id group by e.professor_id
+       union all
+       select count(*) from public.answer_revisions r join public.answers w on w.id = r.answer_id
+         join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id group by e.professor_id
+       union all
+       select count(*) from public.sentences s join public.answers w on w.id = s.answer_id
+         join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id group by e.professor_id) as t
+     having count(*) = 6$q$, 'true');
+select pg_temp.check_value('11d 교수 2는 자기 시험의 응시만', 'select count(*) from public.attempts',
+  (select count(*)::text from public.attempts a join public.exams e on e.id = a.exam_id
+    where e.professor_id = '22222222-2222-2222-2222-222222222222'), 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.check_value('11e1 교수 1은 자기 시험의 답안 줄만, 전부', 'select count(*) from public.answer_revisions',
+  (select count(*)::text from public.answer_revisions r join public.answers w on w.id = r.answer_id
+    join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id
+    where e.professor_id = '11111111-1111-1111-1111-111111111111'), 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('11e2 교수 2는 자기 시험의 답안 줄만, 전부', 'select count(*) from public.answer_revisions',
+  (select count(*)::text from public.answer_revisions r join public.answers w on w.id = r.answer_id
+    join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id
+    where e.professor_id = '22222222-2222-2222-2222-222222222222'), 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.check_value('11f1 교수 1은 자기 시험의 문장만, 전부', 'select count(*) from public.sentences',
+  (select count(*)::text from public.sentences s join public.answers w on w.id = s.answer_id
+    join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id
+    where e.professor_id = '11111111-1111-1111-1111-111111111111'), 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('11f2 교수 2는 자기 시험의 문장만, 전부', 'select count(*) from public.sentences',
+  (select count(*)::text from public.sentences s join public.answers w on w.id = s.answer_id
+    join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id
+    where e.professor_id = '22222222-2222-2222-2222-222222222222'), 'authenticated', '22222222-2222-2222-2222-222222222222');
 select pg_temp.check_value('11g 로그인 id 없으면 시험 0건', 'select count(*) from public.exams', '0', 'authenticated', null);
 select pg_temp.check_error('11h 교수가 실명 대응표 읽기', 'select count(*) from public.attempt_identities', 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 select pg_temp.check_error('11i 교수가 AI 호출 로그 읽기', 'select count(*) from public.ai_calls', 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
@@ -357,6 +400,36 @@ select pg_temp.check_error('17b 처음 한 번 드는 시간을 응시에 붙이
   format($q$insert into public.work_sessions (attempt_id, stage) values (%s, 'setup_once')$q$, pg_temp.att('T-INPROG-01')), 'violates check constraint');
 select pg_temp.check_error('17c 없는 단계',
   format($q$insert into public.work_sessions (exam_id, stage) values (%s, 'other')$q$, pg_temp.exam('T-E1')), 'work_sessions_stage_check');
+
+-- ============================================================
+-- ⑱ 확인 질문의 인용: 같은 답안 칸의 문장만 (다른 학생의 문장이 학생 화면에 나가지 않게)
+-- ============================================================
+select pg_temp.check_ok('18a 준비: 다른 학생(T-FU-GRACE1)의 답안 문장',
+  format('insert into public.sentences (answer_id, position, body) values (%s, 1, %L)', pg_temp.ans('T-FU-GRACE1'), '다른 학생 문장'));
+select pg_temp.check_error('18b 다른 답안 칸의 문장을 인용',
+  format($q$insert into public.followup_questions (answer_id, kind, body, sentence_id)
+            select %s, 'reason', '검사 질문', s.id from public.sentences s where s.answer_id = %s and not s.is_followup$q$,
+         pg_temp.ans('T-FU-OK-001'), pg_temp.ans('T-FU-GRACE1')), 'foreign key');
+select pg_temp.check_ok('18c 같은 답안 칸의 문장을 인용',
+  format($q$insert into public.followup_questions (answer_id, kind, body, sentence_id)
+            select %s, 'reason', '검사 질문', s.id from public.sentences s where s.answer_id = %s and not s.is_followup$q$,
+         pg_temp.ans('T-FU-OK-001'), pg_temp.ans('T-FU-OK-001')));
+select pg_temp.check_value('18d 인용한 질문이 실제로 한 줄 들어감',
+  format('select count(*) from public.followup_questions where answer_id = %s', pg_temp.ans('T-FU-OK-001')), '1');
+
+-- ============================================================
+-- ⑲ 실명 대응표: 적힌 학번·이름은 못 바꾸고, 지울 수 없다
+-- ============================================================
+select pg_temp.check_ok('19a 실명 대응표 넣기 (서버)',
+  format($q$insert into public.attempt_identities (attempt_id, student_no, name) values (%s, '20260001', '검사 학생')$q$, pg_temp.att('T-FU-OK-001')));
+select pg_temp.check_error('19b 학번 바꾸기',
+  format($q$update public.attempt_identities set student_no = '20269999' where attempt_id = %s$q$, pg_temp.att('T-FU-OK-001')), 'already written');
+select pg_temp.check_error('19c 이름 바꾸기',
+  format($q$update public.attempt_identities set name = '다른 학생' where attempt_id = %s$q$, pg_temp.att('T-FU-OK-001')), 'already written');
+select pg_temp.check_error('19d 실명 대응표 지우기',
+  format('delete from public.attempt_identities where attempt_id = %s', pg_temp.att('T-FU-OK-001')), 'DELETE on public.attempt_identities is not allowed');
+select pg_temp.check_error('19e 같은 응시에 두 번째 대응표',
+  format($q$insert into public.attempt_identities (attempt_id, student_no) values (%s, '20260002')$q$, pg_temp.att('T-FU-OK-001')), 'duplicate key');
 
 -- ============================================================
 -- 끝

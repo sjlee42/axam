@@ -29,3 +29,9 @@ export function isPastDeadline(now: Date, deadline: Date | null, graceSeconds: n
   if (deadline === null) return true;
   return now.getTime() > deadline.getTime() + graceSeconds * 1000;
 }
+
+/** 화면에 보여 줄 남은 초 (서버 시각 기준, 올림, 0 아래로 내려가지 않음). 여유 15초는 보여 주지 않는다. */
+export function remainingSeconds(now: Date, deadline: Date | null): number | null {
+  if (deadline === null) return null;
+  return Math.max(0, Math.ceil((deadline.getTime() - now.getTime()) / 1000));
+}
