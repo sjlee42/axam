@@ -1,0 +1,61 @@
+// 교수용 답안지 모양 만들기 (구현순서 C-5 1). next/*·server-only에 기대지 않는다. DB 읽기는 read.ts.
+
+export type SheetSource = {
+  questions: {
+    id: number;
+    position: number;
+    passage: string;
+    subquestions: {
+      id: number;
+      position: number;
+      prompt: string;
+      charLimit: number;
+      rubric: { id: number; position: number; name: string; description: string; points: number }[];
+    }[];
+  }[];
+  /** 소문항 번호 → 그 응시의 답안 칸. body는 제출한 글(확인 답변 말고 가장 최근 줄), 없으면 "". scores는 쌓인 순서. */
+  answers: Map<number, { answerId: number; body: string; scores: { id: number; points: number; memo: string | null; createdAt: string }[] }>;
+};
+
+export type SheetScore = { id: number; points: number; memo: string | null; createdAt: string };
+
+/** 채점 기준 배점의 합 (소수 한 자리로 맞춘다: 0.7 + 0.1이 0.7999…가 되지 않게). 화면과 서버가 같이 쓴다. */
+export const sumPoints = (points: readonly number[]) => Math.round(points.reduce((sum, p) => sum + p, 0) * 10) / 10;
+
+export type SheetSubquestion = {
+  subquestionId: number;
+  position: number;
+  prompt: string;
+  charLimit: number;
+  overLimit: boolean;
+  maxPoints: number;
+  rubric: { name: string; description: string; points: number }[];
+  /** 답안 칸이 없으면 null. current는 지금 점수(가장 최근 줄), history는 그 앞 줄들(오래된 것부터). */
+  answer: { answerId: number; body: string; current: SheetScore | null; history: SheetScore[] } | null;
+};
+
+export type SheetQuestion = { position: number; passage: string; subquestions: SheetSubquestion[] };
+
+const byPosition = (a: { position: number; id: number }, b: { position: number; id: number }) => a.position - b.position || a.id - b.id;
+
+export function buildSheetQuestions(source: SheetSource): SheetQuestion[] {
+  return [...source.questions].sort(byPosition).map((q) => ({
+    position: q.position,
+    passage: q.passage,
+    subquestions: [...q.subquestions].sort(byPosition).map((s): SheetSubquestion => {
+      const rubric = [...s.rubric].sort(byPosition);
+      const a = source.answers.get(s.id);
+      const scores = a ? [...a.scores].sort((x, y) => x.id - y.id).map(({ id, points, memo, createdAt }) => ({ id, points, memo, createdAt })) : [];
+      return {
+        subquestionId: s.id,
+        position: s.position,
+        prompt: s.prompt,
+        charLimit: s.charLimit,
+        overLimit: a ? [...a.body].length > s.charLimit : false,
+        maxPoints: sumPoints(rubric.map((r) => r.points)),
+        rubric: rubric.map(({ name, description, points }) => ({ name, description, points })),
+        answer: a ? { answerId: a.answerId, body: a.body, current: scores.at(-1) ?? null, history: scores.slice(0, -1) } : null,
+      };
+    }),
+  }));
+}

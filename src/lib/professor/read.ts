@@ -1,25 +1,165 @@
 import "server-only";
 
+import { connection } from "next/server";
+
+import type { Database } from "../supabase/database.types";
 import { createProfessorClient, type ProfessorClient } from "../supabase/professor";
+import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
+import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
-// 서버 열쇠를 여기서 쓰지 않는다.
+// 서버 열쇠를 여기서 쓰지 않는다. 로그인 세션 갱신은 src/proxy.ts가 한다.
 
 export type Professor = { professorId: string; name: string; client: ProfessorClient };
 
 export class ProfessorAuthError extends Error {
-  constructor(readonly problem: "not_logged_in" | "not_professor") {
+  constructor(readonly problem: ProfessorAuthProblem) {
     super(`professor auth: ${problem}`);
   }
 }
 
 /** 로그인한 교수를 돌려준다. 로그인은 됐지만 professors에 없으면 'not_professor'. 사용자 id는 auth.getClaims()의 sub. */
 export async function requireProfessor(): Promise<Professor> {
-  void createProfessorClient;
-  throw new Error("not implemented: requireProfessor (구현순서 C-1)");
+  // 교수 화면은 응시·점수가 바뀌는 대로 보여야 하므로 미리 그리거나 캐시하지 않는다. 로그인 확인이 토큰 만료를 지금 시각과
+  // 비교하는데, 이것을 미리 그리기(partialPrefetching)에서 돌리면 Next가 막는다.
+  await connection();
+  const client = await createProfessorClient();
+  const result = await resolveProfessor({
+    async getUserId() {
+      const { data, error } = await client.auth.getClaims();
+      if (error || !data?.claims?.sub) return null;
+      return data.claims.sub;
+    },
+    async findProfessor(userId) {
+      const { data, error } = await client.from("professors").select("name").eq("id", userId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  if (!result.ok) throw new ProfessorAuthError(result.problem);
+  return { professorId: result.professorId, name: result.name, client };
 }
 
-/** 자기 시험 목록. */
-export async function listMyExams(): Promise<{ id: number; title: string; status: string; createdAt: string }[]> {
-  throw new Error("not implemented: listMyExams (구현순서 C-1)");
+export type ExamSummary = { id: number; title: string; status: Database["public"]["Enums"]["exam_status"]; createdAt: string };
+
+/** 자기 시험 목록 (새 시험이 위). RLS가 자기 시험만 보여 주지만, 교수 번호로도 거른다. */
+export async function listMyExams(professor: Professor): Promise<ExamSummary[]> {
+  const { data, error } = await professor.client
+    .from("exams")
+    .select("id, title, status, created_at")
+    .eq("professor_id", professor.professorId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
+  if (error) throw error;
+  return data.map((e) => ({ id: e.id, title: e.title, status: e.status, createdAt: e.created_at }));
+}
+
+type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
+type ExamLanguage = Database["public"]["Enums"]["exam_language"];
+
+export type RosterRow = { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; scored: number; answers: number };
+
+/** 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 기본 정렬은 하지 않는다: 코드를 발급한 순서. 안 보이는 시험이면 null. */
+export async function getExamRoster(
+  professor: Professor,
+  examId: number,
+): Promise<{ exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; attempts: RosterRow[] } | null> {
+  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  const { data: exam, error } = await professor.client.from("exams").select("id, title, status").eq("id", examId).maybeSingle();
+  if (error) throw error;
+  if (!exam) return null;
+  const { data: attempts, error: attemptsError } = await professor.client
+    .from("attempts")
+    .select("id, pseudonym, status, language, answers (id, scores (id))")
+    .eq("exam_id", examId)
+    .order("id");
+  if (attemptsError) throw attemptsError;
+  return {
+    exam,
+    attempts: attempts.map((a) => ({
+      attemptId: a.id,
+      pseudonym: a.pseudonym,
+      status: a.status,
+      language: a.language,
+      answers: a.answers.length,
+      scored: a.answers.filter((x) => x.scores.length > 0).length,
+    })),
+  };
+}
+
+export type AnswerSheet = {
+  exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };
+  attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null };
+  questions: SheetQuestion[];
+};
+
+/** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
+export async function getAnswerSheet(professor: Professor, examId: number, attemptId: number): Promise<AnswerSheet | null> {
+  if (![examId, attemptId].every((n) => Number.isSafeInteger(n) && n > 0)) return null;
+  const db = professor.client;
+  const { data: attempt, error } = await db
+    .from("attempts")
+    .select("id, pseudonym, status, language, exams!inner (id, title, status)")
+    .eq("id", attemptId)
+    .eq("exam_id", examId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!attempt) return null;
+
+  const [questionsRes, answersRes] = await Promise.all([
+    db
+      .from("questions")
+      .select("id, position, passage, subquestions (id, position, prompt, char_limit, rubric_items (id, position, name, description, points))")
+      .eq("exam_id", examId),
+    db.from("answers").select("id, subquestion_id, scores (id, points, memo, created_at)").eq("attempt_id", attemptId),
+  ]);
+  if (questionsRes.error) throw questionsRes.error;
+  if (answersRes.error) throw answersRes.error;
+
+  // 제출한 글 = 확인 답변이 아닌 가장 최근 줄. 수정 이력은 자동 저장마다 쌓여 길어지므로 칸마다 한 줄만 받는다.
+  const bodies = await Promise.all(
+    answersRes.data.map(async (a) => {
+      const { data, error: revError } = await db
+        .from("answer_revisions")
+        .select("body")
+        .eq("answer_id", a.id)
+        .eq("is_followup", false)
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (revError) throw revError;
+      return data?.body ?? "";
+    }),
+  );
+
+  const questions = buildSheetQuestions({
+    questions: questionsRes.data.map((q) => ({
+      id: q.id,
+      position: q.position,
+      passage: q.passage,
+      subquestions: q.subquestions.map((s) => ({
+        id: s.id,
+        position: s.position,
+        prompt: s.prompt,
+        charLimit: s.char_limit,
+        rubric: s.rubric_items.map((r) => ({ id: r.id, position: r.position, name: r.name, description: r.description, points: Number(r.points) })),
+      })),
+    })),
+    answers: new Map(
+      answersRes.data.map((a, i) => [
+        a.subquestion_id,
+        {
+          answerId: a.id,
+          body: bodies[i],
+          scores: a.scores.map((s) => ({ id: s.id, points: Number(s.points), memo: s.memo, createdAt: s.created_at })),
+        },
+      ]),
+    ),
+  });
+
+  return {
+    exam: attempt.exams,
+    attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language },
+    questions,
+  };
 }

@@ -1,6 +1,10 @@
 import "server-only";
 
+import { createAdminClient } from "../supabase/admin";
 import type { Database } from "../supabase/database.types";
+import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
+import { sumPoints } from "./sheet-core";
+import { requireProfessor, type Professor } from "./read";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
@@ -33,8 +37,76 @@ export async function addTimeExtension(input: { attemptId: number; seconds: numb
   throw new Error("not implemented: addTimeExtension (구현순서 B-8)");
 }
 
-/** 점수 넣기 (넣을 때마다 한 줄, 가장 최근 줄이 지금 점수). */
-export async function saveScore(input: { answerId: number; points: number; memo?: string }): Promise<ProfessorWriteResult> {
-  void input;
-  throw new Error("not implemented: saveScore (구현순서 C-5)");
+/** 점수 넣기 (넣을 때마다 한 줄, 가장 최근 줄이 지금 점수). workSessionId를 주면 그 응시의 점수가 다 찼을 때 채점 시간을 끝낸다. */
+export async function saveScore(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<ProfessorWriteResult> {
+  return saveScoreCore(input, gradingRepo(await requireProfessor()));
+}
+
+/** 답안지를 열었을 때 채점 시간 시작 (FRD 9절 "시간 기록"). 채점할 수 없는 응시면 열지 않는다. */
+export async function startGrading(input: { attemptId: number }): Promise<{ ok: true; workSessionId: number } | ProfessorWriteResultError> {
+  return startGradingCore(input, gradingRepo(await requireProfessor()));
+}
+
+type ProfessorWriteResultError = Extract<ProfessorWriteResult, { ok: false }>;
+
+/** 확인(find·all)은 교수의 로그인 정보로, 쓰기(insert·end)는 서버 열쇠로 (서버 규칙 4). */
+function gradingRepo(professor: Professor): GradingRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findAnswer(answerId) {
+      const { data, error } = await db
+        .from("answers")
+        .select("id, attempt_id, attempts!inner (status, exams!inner (status)), subquestions!inner (rubric_items (points))")
+        .eq("id", answerId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      return {
+        answerId: data.id,
+        attemptId: data.attempt_id,
+        examStatus: data.attempts.exams.status,
+        attemptStatus: data.attempts.status,
+        maxPoints: sumPoints(data.subquestions.rubric_items.map((r) => Number(r.points))),
+      };
+    },
+    async insertScore(row) {
+      const { error } = await admin.from("scores").insert({ answer_id: row.answerId, points: row.points, memo: row.memo });
+      if (error) throw error;
+    },
+    async allScored(attemptId) {
+      const { data, error } = await db.from("answers").select("id, scores (id)").eq("attempt_id", attemptId);
+      if (error) throw error;
+      return data.length > 0 && data.every((a) => a.scores.length > 0);
+    },
+    async findSession(sessionId) {
+      const { data, error } = await db
+        .from("work_sessions")
+        .select("attempt_id, ended_at")
+        .eq("id", sessionId)
+        .eq("stage", "grading")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data || data.attempt_id === null) return null;
+      return { attemptId: data.attempt_id, ended: data.ended_at !== null };
+    },
+    async endSession(sessionId) {
+      // 한 번 적으면 고정(DB). 시작 시각은 DB 시각이라, 서버 시계가 조금 늦어도 끝이 시작보다 앞서지 않게 지금 시각과 시작 시각 중 늦은 쪽.
+      const { data, error: readError } = await admin.from("work_sessions").select("started_at").eq("id", sessionId).single();
+      if (readError) throw readError;
+      const ended = new Date(Math.max(Date.now(), new Date(data.started_at).getTime())).toISOString();
+      const { error } = await admin.from("work_sessions").update({ ended_at: ended }).eq("id", sessionId).is("ended_at", null);
+      if (error) throw error;
+    },
+    async findAttempt(attemptId) {
+      const { data, error } = await db.from("attempts").select("status, exams!inner (status)").eq("id", attemptId).maybeSingle();
+      if (error) throw error;
+      return data ? { examStatus: data.exams.status, attemptStatus: data.status } : null;
+    },
+    async insertSession(attemptId) {
+      const { data, error } = await admin.from("work_sessions").insert({ attempt_id: attemptId, stage: "grading" }).select("id").single();
+      if (error) throw error;
+      return data.id;
+    },
+  };
 }

@@ -184,6 +184,7 @@ insert into public.time_extensions (attempt_id, seconds, reason) values
 insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-E3'), 1, '검사 제시문 2');
 insert into public.subquestions (question_id, position, prompt, bundle, ai_question_limit)
 select q.id, 1, '검사 소문항 2', 'B', 2 from public.questions q where q.exam_id = pg_temp.exam('T-E3');
+insert into public.rubric_items (subquestion_id, position, name, description, points) values (pg_temp.sub('T-E3'), 1, '검사 기준', '', 5); -- ⑪ 교수 읽기 가림용 (열기 전에 넣는다)
 select pg_temp.check_value('준비: E3 draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E3'), 'draft', 'checking', 'professor'), 'true');
 select pg_temp.check_value('준비: E3 checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E3'), 'checking', 'ready', 'professor'), 'true');
 select pg_temp.check_value('준비: E3 ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E3'), 'ready', 'open', 'professor'), 'true');
@@ -324,6 +325,51 @@ select pg_temp.check_value('11f2 교수 2는 자기 시험의 문장만, 전부'
   (select count(*)::text from public.sentences s join public.answers w on w.id = s.answer_id
     join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id
     where e.professor_id = '22222222-2222-2222-2222-222222222222'), 'authenticated', '22222222-2222-2222-2222-222222222222');
+-- 교수 화면 코드가 교수 로그인 정보로 읽는 나머지 표 (C-1·C-5). answers는 점수 쓰기 전 "이 교수의 답안인가" 확인에도 쓰인다
+-- (확인을 통과하면 서버 열쇠로 scores를 넣으므로, answers 가림이 틀리면 다른 교수의 답안에 점수가 써진다).
+-- 검사 줄: 양쪽 교수 시험에 채점 기준·점수·채점 기록을 하나씩 둔다 (서버 열쇠로).
+insert into public.rubric_items (subquestion_id, position, name, description, points) values (pg_temp.sub('T-E1'), 1, '검사 기준', '', 5); -- E3 것은 열기 전에 넣었다
+insert into public.scores (answer_id, points) values (pg_temp.ans('T-FU-OK-001'), 3), (pg_temp.ans('T-P2-SUB-01'), 4);
+insert into public.work_sessions (attempt_id, stage) values (pg_temp.att('T-FU-OK-001'), 'grading'), (pg_temp.att('T-P2-SUB-01'), 'grading');
+
+-- 표 하나: 교수 1·2가 각자 자기 시험의 줄만, 빠짐없이 본다. 개수가 아니라 줄 번호 모음으로 비교한다
+-- (개수만 보면 "자기 줄은 숨기고 남의 줄을 보여 주는" 정책도 양쪽 1건씩이면 통과한다).
+-- p_owner는 그 표의 줄마다 (줄 번호, 주인 교수 id)를 내는 select다.
+create function pg_temp.check_own(p_label text, p_table text, p_owner text) returns void language plpgsql as $$
+declare
+  v_p1 text := '11111111-1111-1111-1111-111111111111';
+  v_p2 text := '22222222-2222-2222-2222-222222222222';
+  v_ids1 text;
+  v_ids2 text;
+begin
+  execute format(
+    'select coalesce(array_agg(id order by id) filter (where o = %L), ''{}'')::text, coalesce(array_agg(id order by id) filter (where o = %L), ''{}'')::text from (%s) as t(id, o)',
+    v_p1, v_p2, p_owner) into v_ids1, v_ids2;
+  -- 비어 있으면 모두 숨기는 정책도 통과하므로 양쪽 다 줄이 있어야 한다
+  perform pg_temp.check_value(p_label || '0 검사 데이터: 교수 1·2 모두 줄이 있다', format('select %L <> ''{}'' and %L <> ''{}''', v_ids1, v_ids2), 'true');
+  perform pg_temp.check_value(p_label || '1 교수 1은 자기 시험의 줄만, 전부',
+    format('select coalesce(array_agg(id order by id), ''{}'')::text from public.%I', p_table), v_ids1, 'authenticated', v_p1);
+  perform pg_temp.check_value(p_label || '2 교수 2는 자기 시험의 줄만, 전부',
+    format('select coalesce(array_agg(id order by id), ''{}'')::text from public.%I', p_table), v_ids2, 'authenticated', v_p2);
+end;
+$$;
+select pg_temp.check_own('11j professors', 'professors', 'select id, id::text from public.professors where id in (''11111111-1111-1111-1111-111111111111'', ''22222222-2222-2222-2222-222222222222'')');
+select pg_temp.check_own('11k questions', 'questions', 'select q.id, e.professor_id::text from public.questions q join public.exams e on e.id = q.exam_id');
+select pg_temp.check_own('11l subquestions', 'subquestions',
+  'select s.id, e.professor_id::text from public.subquestions s join public.questions q on q.id = s.question_id join public.exams e on e.id = q.exam_id');
+select pg_temp.check_own('11m rubric_items', 'rubric_items',
+  'select r.id, e.professor_id::text from public.rubric_items r join public.subquestions s on s.id = r.subquestion_id join public.questions q on q.id = s.question_id join public.exams e on e.id = q.exam_id');
+select pg_temp.check_own('11n answers', 'answers',
+  'select w.id, e.professor_id::text from public.answers w join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id');
+select pg_temp.check_own('11o scores', 'scores',
+  'select c.id, e.professor_id::text from public.scores c join public.answers w on w.id = c.answer_id join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id');
+select pg_temp.check_own('11p work_sessions', 'work_sessions',
+  'select ws.id, e.professor_id::text from public.work_sessions ws left join public.attempts a on a.id = ws.attempt_id join public.exams e on e.id = coalesce(ws.exam_id, a.exam_id)');
+-- 점수 넣기 전 확인(write.ts findAnswer)과 같은 읽기: 교수 2는 교수 1의 답안 칸을 번호로 찾아도 못 본다 → not_found
+select pg_temp.check_value('11q 교수 2가 교수 1의 답안 칸을 번호로 찾기',
+  format('select count(*) from public.answers where id = %s', pg_temp.ans('T-FU-OK-001')), '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.check_value('11r 교수 2가 교수 1의 채점 기록을 번호로 찾기',
+  format('select count(*) from public.work_sessions where attempt_id = %s', pg_temp.att('T-FU-OK-001')), '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
 select pg_temp.check_value('11g 로그인 id 없으면 시험 0건', 'select count(*) from public.exams', '0', 'authenticated', null);
 select pg_temp.check_error('11h 교수가 실명 대응표 읽기', 'select count(*) from public.attempt_identities', 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 select pg_temp.check_error('11i 교수가 AI 호출 로그 읽기', 'select count(*) from public.ai_calls', 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');

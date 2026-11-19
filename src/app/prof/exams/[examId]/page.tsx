@@ -1,0 +1,68 @@
+import Link from "next/link";
+import { Suspense } from "react";
+
+import { getExamRoster } from "@/lib/professor/read";
+
+import { NotFound, professorOrProblem } from "../../parts";
+import { profText } from "../../text";
+
+// S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서). 신호 개수(확인 답 일치·거절·신고)는 C-5 4에서 더한다.
+export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
+  return (
+    <main className="flex flex-1 flex-col bg-zinc-50">
+      <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
+        <Roster params={params} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Roster({ params }: { params: Promise<{ examId: string }> }) {
+  const { professor, problem } = await professorOrProblem();
+  if (!professor) return problem;
+  const examId = Number((await params).examId);
+  const roster = await getExamRoster(professor, examId);
+  if (!roster) return <NotFound />;
+  const { exam, attempts } = roster;
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
+      <Link href="/prof" className="text-sm text-zinc-600 hover:underline">
+        {profText.backToExams}
+      </Link>
+      <header className="flex items-baseline justify-between gap-4">
+        <h1 className="text-2xl font-semibold">{exam.title}</h1>
+        <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>
+      </header>
+      <h2 className="text-lg font-semibold">{profText.rosterTitle}</h2>
+      {attempts.length === 0 ? (
+        <p className="text-zinc-500">{profText.noAttempts}</p>
+      ) : (
+        <table className="w-full border-collapse overflow-hidden rounded-lg border border-zinc-200 bg-white text-left text-sm">
+          <thead className="bg-zinc-100 text-zinc-600">
+            <tr>
+              <th className="px-4 py-2 font-medium">{profText.pseudonym}</th>
+              <th className="px-4 py-2 font-medium">{profText.attemptStatusLabel}</th>
+              <th className="px-4 py-2 font-medium">{profText.languageLabel}</th>
+              <th className="px-4 py-2 font-medium">{profText.scoredLabel}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {attempts.map((a) => (
+              <tr key={a.attemptId} className="border-t border-zinc-200 hover:bg-zinc-50">
+                <td className="px-4 py-2">
+                  <Link href={`/prof/exams/${exam.id}/attempts/${a.attemptId}`} className="font-mono font-medium hover:underline">
+                    {a.pseudonym}
+                  </Link>
+                </td>
+                <td className="px-4 py-2">{profText.attemptStatus[a.status]}</td>
+                <td className="px-4 py-2">{a.language ? profText.language[a.language] : "—"}</td>
+                <td className="px-4 py-2">{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
