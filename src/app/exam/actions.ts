@@ -5,7 +5,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { chooseLanguage, saveAnswer, startExam, submitAnswers, submitOnTimeUp, type WriteResult } from "@/lib/student/exam";
+import { chooseLanguage, reportRefusal, saveAnswer, startExam, submitAnswers, submitOnTimeUp, type WriteResult } from "@/lib/student/exam";
 import { enterWithCode, StudentSessionError, type SessionProblem } from "@/lib/student/session";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -52,4 +52,9 @@ export async function submitAction(kind: "button" | "timeup"): Promise<ActionRes
   const result = await withSession(() => (kind === "timeup" ? submitOnTimeUp() : submitAnswers()));
   if (result.ok) refresh();
   return result;
+}
+
+/** [AI 거절 신고]: 기록만 남긴다. 화면을 다시 그리지 않는다. */
+export async function reportRefusalAction(input: { subquestionId: number; turnNo: number }): Promise<ActionResult> {
+  return withSession(() => reportRefusal(input));
 }

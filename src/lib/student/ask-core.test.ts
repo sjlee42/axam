@@ -1,0 +1,253 @@
+// B-4 시험 AI 질문·거절 신고 (FRD 6절 "시험 AI", 데이터구조 서버 규칙 9·10, "응답을 기다리던 AI 질문")
+import { describe, expect, it, vi } from "vitest";
+
+import type { JudgeInput, JudgeResult } from "../exam-ai/judge";
+import type { ExamAiPrompt } from "../exam-ai/prompt";
+import { askExamAiCore, MAX_QUESTION_CHARS, reportRefusalCore, type AskContext, type AskRepo, type RefusalRepo } from "./ask-core";
+import type { StudentSession } from "./session-core";
+
+const DEADLINE = new Date("2026-11-19T11:00:00Z");
+const BEFORE = new Date("2026-11-19T10:30:00Z");
+const PROMPT: ExamAiPrompt = { version: "t-1", text: "지시문", effort: "low", maxTokens: 100 };
+
+function session(over: Partial<StudentSession> = {}): StudentSession {
+  return {
+    attemptId: 1,
+    examId: 10,
+    sessionNo: 1,
+    pseudonym: "DEV-01",
+    status: "in_progress",
+    language: "en",
+    startedAt: new Date("2026-11-19T10:00:00Z"),
+    followupStartedAt: null,
+    deadline: DEADLINE,
+    ...over,
+  };
+}
+
+const RULES = { allowed: ["개념 설명"], forbidden: ["사례 적용"], followup_kinds: ["reason" as const] };
+
+function context(over: Partial<AskContext> = {}): AskContext {
+  return {
+    answerId: 21,
+    bundle: "B",
+    aiQuestionLimit: 3,
+    rules: RULES,
+    passage: "제시문",
+    subquestionPrompt: "발문",
+    examForbidden: [{ questionPosition: 1, position: 1, prompt: "발문", bundle: "B", forbidden: ["사례 적용"] }],
+    materials: [{ materialId: 7, title: "03-동기부여", pageCount: 62 }],
+    history: [
+      { question: "앞 질문", outcome: "answered", reply: "앞 답" },
+      { question: "거절된 질문", outcome: "refused", reply: "안 돼요" },
+    ],
+    answeredCount: 1,
+    ...over,
+  };
+}
+
+const ANSWERED: JudgeResult = { outcome: "answered", reason: "개념", reply: "답변", citedPages: [{ material_id: 7, page: 29 }] };
+
+function setup(opts: { ctx?: AskContext | null; judge?: JudgeResult; insert?: Awaited<ReturnType<AskRepo["insertTurn"]>>; deadlineAfter?: Date | null; now?: Date[] } = {}) {
+  const log: string[] = [];
+  const inserted: Parameters<AskRepo["insertTurn"]>[] = [];
+  const judged: JudgeInput[] = [];
+  const repo: AskRepo = {
+    async loadAskContext(attemptId, examId, subquestionId) {
+      log.push(`load:${attemptId}:${examId}:${subquestionId}`);
+      return opts.ctx === undefined ? context() : opts.ctx;
+    },
+    async loadMaterialPdf(materialId) {
+      log.push(`pdf:${materialId}`);
+      return "UERG";
+    },
+    async currentDeadline(attemptId) {
+      log.push(`deadline:${attemptId}`);
+      return opts.deadlineAfter === undefined ? DEADLINE : opts.deadlineAfter;
+    },
+    async insertTurn(...args) {
+      log.push("insert");
+      inserted.push(args);
+      return opts.insert ?? "ok";
+    },
+  };
+  const times = opts.now ?? [BEFORE, BEFORE];
+  let i = 0;
+  const judge = vi.fn(async (input: JudgeInput, scope: unknown) => {
+    void scope;
+    log.push("judge");
+    judged.push(input);
+    return opts.judge ?? ANSWERED;
+  });
+  const deps = { repo, judge, prompt: PROMPT, now: () => times[Math.min(i++, times.length - 1)] };
+  return { deps, log, inserted, judged, judge };
+}
+
+const ask = { subquestionId: 5, question: "  What is equity theory?  " };
+
+describe("시험 AI 질문", () => {
+  it("답함: 판정 함수에 소문항 내용·규칙·앞선 대화·자료를 넘기고, 대화 줄을 남기고, 남은 횟수를 돌려준다", async () => {
+    const { deps, log, inserted, judged, judge } = setup();
+    const r = await askExamAiCore(session(), ask, deps);
+    expect(r).toEqual({
+      ok: true,
+      turn: { turnNo: 3, question: "What is equity theory?", outcome: "answered", reply: "답변", citedPages: [{ material_id: 7, page: 29 }], reported: false },
+      aiQuestionsLeft: 1,
+    });
+    expect(log).toEqual(["load:1:10:5", "pdf:7", "judge", "deadline:1", "insert"]);
+    expect(judged[0]).toMatchObject({
+      prompt: PROMPT,
+      bundle: "B",
+      rules: RULES,
+      passage: "제시문",
+      subquestionPrompt: "발문",
+      language: "en",
+      materials: [{ materialId: 7, title: "03-동기부여", pdfBase64: "UERG", pageCount: 62 }],
+      history: context().history,
+      question: "What is equity theory?",
+    });
+    expect(judge.mock.calls[0][1]).toEqual({ purpose: "exam_ai", examId: 10, attemptId: 1 });
+    expect(inserted[0]).toEqual([21, { question: "What is equity theory?", outcome: "answered", reason: "개념", reply: "답변", citedPages: [{ material_id: 7, page: 29 }] }]);
+  });
+
+  it("거절: 대화 줄을 남기고 남은 횟수는 그대로다", async () => {
+    const { deps } = setup({ judge: { outcome: "refused", reason: "적용 요청", reply: "개념만 물어보세요", citedPages: [] } });
+    const r = await askExamAiCore(session(), ask, deps);
+    expect(r).toMatchObject({ ok: true, turn: { outcome: "refused", reply: "개념만 물어보세요", citedPages: [] }, aiQuestionsLeft: 2 });
+  });
+
+  it("AI 장애: 'failed' 줄(이유에 분류)을 남기고 횟수에서 뺀다", async () => {
+    const { deps, inserted } = setup({ judge: { outcome: "failed", failure: "timeout" } });
+    const r = await askExamAiCore(session(), ask, deps);
+    expect(r).toMatchObject({ ok: true, turn: { outcome: "failed", reply: null }, aiQuestionsLeft: 2 });
+    expect(inserted[0][1]).toEqual({ question: "What is equity theory?", outcome: "failed", reason: "timeout", reply: null, citedPages: [] });
+  });
+
+  it.each([
+    ["빈 질문", { subquestionId: 5, question: "   " }],
+    ["너무 긴 질문", { subquestionId: 5, question: "가".repeat(MAX_QUESTION_CHARS + 1) }],
+    ["소문항 번호가 이상함", { subquestionId: 0, question: "q" }],
+    ["모양이 틀림", null],
+  ])("%s은 부르지 않고 invalid_input", async (_name, input) => {
+    const { deps, log } = setup();
+    expect(await askExamAiCore(session(), input as typeof ask, deps)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(log).toEqual([]);
+  });
+
+  it("응시 중이 아니면 wrong_stage (확인 질문 중 시험 AI 요청은 서버가 거부)", async () => {
+    const { deps, log } = setup();
+    expect(await askExamAiCore(session({ status: "followup", deadline: null }), ask, deps)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+
+  it("마감이 지났으면(여유 없이) 부르지 않는다", async () => {
+    const { deps, log } = setup({ now: [new Date(DEADLINE.getTime() + 1000)] });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "past_deadline" });
+    expect(log).toEqual([]);
+  });
+
+  it("이 응시의 소문항이 아니면 unknown_subquestion", async () => {
+    const { deps, log } = setup({ ctx: null });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "unknown_subquestion" });
+    expect(log).toEqual(["load:1:10:5"]);
+  });
+
+  it.each([["A", "A" as const], ["묶음 없음", null]])("%s 소문항은 Claude를 부르지 않는다 (AI 꺼짐)", async (_name, bundle) => {
+    const { deps, log } = setup({ ctx: context({ bundle }) });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "ai_off" });
+    expect(log).not.toContain("judge");
+  });
+
+  it("남은 횟수가 없으면 부르기 전에 막는다 (헛호출을 줄이려고)", async () => {
+    const { deps, log } = setup({ ctx: context({ answeredCount: 3 }) });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "no_questions_left" });
+    expect(log).not.toContain("judge");
+  });
+
+  it("동시에 온 질문을 DB가 막았으면(횟수 넘김) 그 답은 학생에게 보내지 않는다", async () => {
+    const { deps } = setup({ insert: "limit" });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "no_questions_left" });
+  });
+
+  it("응답을 기다리는 사이 마감이 지났으면 대화 줄을 남기지 않고 보여 주지도 않는다", async () => {
+    const { deps, log } = setup({ now: [BEFORE, new Date(DEADLINE.getTime() + 1)] });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "past_deadline" });
+    expect(log).not.toContain("insert");
+  });
+
+  it("기다리는 사이 시간이 연장됐으면 새 마감으로 본다", async () => {
+    const later = new Date(DEADLINE.getTime() + 60_000);
+    const { deps } = setup({ now: [BEFORE, new Date(DEADLINE.getTime() + 1)], deadlineAfter: later });
+    expect(await askExamAiCore(session(), ask, deps)).toMatchObject({ ok: true });
+  });
+
+  it("기다리는 사이 제출됐으면(마감 없음) wrong_stage, 줄을 남기지 않는다", async () => {
+    const { deps, log } = setup({ deadlineAfter: null });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).not.toContain("insert");
+  });
+
+  it.each([["past_deadline"], ["wrong_stage"]] as const)("DB가 %s로 막으면 그대로 돌려준다", async (reason) => {
+    const { deps } = setup({ insert: reason });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason });
+  });
+
+  it("AI 장애 줄을 DB가 막아도 학생에게는 장애로만 알린다", async () => {
+    const { deps } = setup({ judge: { outcome: "failed", failure: "overloaded" }, insert: "limit" });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "ai_unavailable" });
+  });
+});
+
+function refusalRepo(turn: { id: number; outcome: string } | null, insert: "ok" | "duplicate" = "ok") {
+  const log: string[] = [];
+  const repo: RefusalRepo = {
+    async findTurn(attemptId, subquestionId, turnNo) {
+      log.push(`find:${attemptId}:${subquestionId}:${turnNo}`);
+      return turn;
+    },
+    async insertRefusalReport(turnId) {
+      log.push(`report:${turnId}`);
+      return insert;
+    },
+  };
+  return { repo, log };
+}
+
+describe("AI 거절 신고", () => {
+  it("이 응시의 그 소문항 n번째 대화가 거절이면 신고를 남긴다", async () => {
+    const { repo, log } = refusalRepo({ id: 99, outcome: "refused" });
+    expect(await reportRefusalCore(session(), { subquestionId: 5, turnNo: 2 }, repo)).toEqual({ ok: true });
+    expect(log).toEqual(["find:1:5:2", "report:99"]);
+  });
+
+  it("같은 대화를 두 번 신고해도 ok (하나만 남는다)", async () => {
+    const { repo } = refusalRepo({ id: 99, outcome: "refused" }, "duplicate");
+    expect(await reportRefusalCore(session(), { subquestionId: 5, turnNo: 2 }, repo)).toEqual({ ok: true });
+  });
+
+  it.each([["answered"], ["failed"]])("거절이 아닌 대화(%s)는 받지 않는다 (서버 규칙 10)", async (outcome) => {
+    const { repo, log } = refusalRepo({ id: 99, outcome });
+    expect(await reportRefusalCore(session(), { subquestionId: 5, turnNo: 1 }, repo)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(log).not.toContainEqual(expect.stringContaining("report"));
+  });
+
+  it("없는 대화는 받지 않는다", async () => {
+    const { repo } = refusalRepo(null);
+    expect(await reportRefusalCore(session(), { subquestionId: 5, turnNo: 9 }, repo)).toEqual({ ok: false, reason: "invalid_input" });
+  });
+
+  it.each([
+    [{ subquestionId: 5, turnNo: 0 }],
+    [{ subquestionId: -1, turnNo: 1 }],
+    [{ subquestionId: 5, turnNo: 1.5 }],
+  ])("번호가 이상하면 찾지도 않는다 %o", async (input) => {
+    const { repo, log } = refusalRepo({ id: 99, outcome: "refused" });
+    expect(await reportRefusalCore(session(), input, repo)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(log).toEqual([]);
+  });
+
+  it("응시 중이 아니면 받지 않는다", async () => {
+    const { repo } = refusalRepo({ id: 99, outcome: "refused" });
+    expect(await reportRefusalCore(session({ status: "followup" }), { subquestionId: 5, turnNo: 2 }, repo)).toEqual({ ok: false, reason: "wrong_stage" });
+  });
+});

@@ -79,6 +79,7 @@ describe("Claude 호출", () => {
       output_config: { effort: "medium" },
       cache_control: { type: "ephemeral" },
       fallbacks: "default",
+      betas: ["server-side-fallback-2026-07-01"],
     });
     expect(params).not.toHaveProperty("temperature");
     expect(options).toMatchObject({ timeout: AI_TIMEOUT_MS, maxRetries: 0 });

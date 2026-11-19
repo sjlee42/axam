@@ -113,7 +113,7 @@ export function createExamRepo(db: Db): ExamRepo {
         answerIds.length
           ? db
               .from("ai_turns")
-              .select("id, answer_id, question, outcome, reply, cited_pages")
+              .select("id, answer_id, question, outcome, reply, cited_pages, ai_refusal_reports (ai_turn_id)")
               .in("answer_id", answerIds)
               .order("id")
           : Promise.resolve({ data: [], error: null }),
@@ -139,6 +139,7 @@ export function createExamRepo(db: Db): ExamRepo {
           outcome: t.outcome as TurnView["outcome"],
           reply: t.reply,
           citedPages: t.cited_pages as PageRef[],
+          reported: t.ai_refusal_reports !== null,
         });
         turnsByAnswer.set(t.answer_id, list);
       }

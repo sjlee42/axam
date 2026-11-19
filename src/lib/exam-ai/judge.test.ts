@@ -126,6 +126,17 @@ describe("시험 AI 판정 함수: 요청", () => {
     expect(text.match(/<\/학생_질문>/g)).toHaveLength(1);
   });
 
+  it("시험 전체 금지 목록의 A 묶음(AI 꺼짐) 소문항은 '답이 되는 것은 전부'로 보낸다", async () => {
+    const { call, req } = fake(reply(ANSWERED));
+    const examForbidden = [
+      ...input().examForbidden,
+      { questionPosition: 3, position: 1, prompt: "용어를 정의하시오.", bundle: "A" as const, forbidden: [] },
+    ];
+    await judgeExamQuestion(input({ examForbidden }), SCOPE, { call });
+    const blocks = req().messages[0].content as { type: string; text?: string }[];
+    expect(blocks[2].text).toContain("문항 3 · 소문항 1 (묶음 A): 용어를 정의하시오.\n  - AI 꺼짐: 이 소문항의 답이 되는 것은 전부");
+  });
+
   it("앞선 대화가 없으면 '없음'으로 보낸다", async () => {
     const { call, req } = fake(reply(ANSWERED));
     await judgeExamQuestion(input({ history: [] }), SCOPE, { call });
@@ -146,6 +157,13 @@ describe("시험 AI 판정 함수: 답 검사", () => {
         { material_id: 8, page: 2 },
       ],
     });
+  });
+
+  it("생각(thinking) 블록이 글보다 먼저 와도 글 블록의 JSON을 읽는다", async () => {
+    const r = reply(ANSWERED);
+    if (r.ok) r.message.content = [{ type: "thinking", thinking: "…", signature: "s" }, ...r.message.content] as typeof r.message.content;
+    const { call } = fake(r);
+    expect(await judgeExamQuestion(input(), SCOPE, { call })).toMatchObject({ outcome: "answered", reply: "Equity theory says …" });
   });
 
   it("거절: 모델이 쪽을 적었어도 인용 쪽은 비운다", async () => {

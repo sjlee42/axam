@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { PageRef } from "../exam-ai/judge";
+import { callClaude } from "../ai/claude";
+import { getAnthropicClient } from "../ai/server";
+import { judgeExamQuestion } from "../exam-ai/judge";
+import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
 import { createAdminClient } from "../supabase/admin";
 import type { Database } from "../supabase/database.types";
 import {
@@ -11,6 +14,8 @@ import {
   type StudentExamView,
   type WriteResult,
 } from "./exam-core";
+import { askExamAiCore, reportRefusalCore, type AskRepo, type AskResult } from "./ask-core";
+import { createAiCallLogger, createAskRepo, createRefusalRepo } from "./ask-repo";
 import { createExamRepo, createSubmitRepo } from "./exam-repo";
 import { catchUpSubmission, submitCore, submitOnTimeUpCore } from "./submit-core";
 import { requireStudentSession } from "./session";
@@ -26,9 +31,7 @@ type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export type { StudentExamView, WriteResult } from "./exam-core";
 
-export type AskResult =
-  | { ok: true; outcome: "answered" | "refused"; reply: string; citedPages: PageRef[]; aiQuestionsLeft: number }
-  | { ok: false; reason: "ai_off" | "no_questions_left" | "ai_unavailable" | "past_deadline" | "wrong_stage" | "unknown_subquestion" };
+export type { AskResult } from "./ask-core";
 
 const repo = () => createExamRepo(createAdminClient());
 
@@ -60,14 +63,42 @@ export async function saveAnswer(input: { subquestionId: number; body: string; p
 
 /** 시험 AI에 묻기: 남은 횟수 먼저 보기 → 판정 함수 → 마감 확인(여유 없음) → ai_turns 한 줄 (서버 규칙 9). */
 export async function askExamAi(input: { subquestionId: number; question: string }): Promise<AskResult> {
-  void input;
-  throw new Error("not implemented: askExamAi (구현순서 B-4)");
+  const session = await requireStudentSession();
+  const db = createAdminClient();
+  const repo = withPdfCache(createAskRepo(db));
+  const log = createAiCallLogger(db);
+  const client = getAnthropicClient();
+  return askExamAiCore(session, input, {
+    repo,
+    judge: (judgeInput, scope) => judgeExamQuestion(judgeInput, scope, { call: (req) => callClaude(req, { client, log }) }),
+    prompt: CURRENT_EXAM_AI_PROMPT,
+    now: () => new Date(),
+  });
+}
+
+/**
+ * 근거 자료 PDF는 시험 중에 바뀌지 않으므로(시험 내용 잠금) 서버 메모리에 둔다. 질문마다 Storage에서 받으면 느리다.
+ * 실패한 받기는 남기지 않는다 (다음 질문이 다시 받는다).
+ */
+const pdfCache = new Map<number, Promise<string>>();
+function withPdfCache(repo: AskRepo): AskRepo {
+  return {
+    ...repo,
+    loadMaterialPdf(materialId) {
+      let p = pdfCache.get(materialId);
+      if (!p) {
+        p = repo.loadMaterialPdf(materialId);
+        pdfCache.set(materialId, p);
+        p.catch(() => pdfCache.delete(materialId));
+      }
+      return p;
+    },
+  };
 }
 
 /** [AI 거절 신고]: 그 소문항의 몇 번째 대화인지로 가리킨다 (대화 번호를 요청에서 받지 않는다). 거절된 대화만 받는다 (서버 규칙 10). */
 export async function reportRefusal(input: { subquestionId: number; turnNo: number }): Promise<WriteResult> {
-  void input;
-  throw new Error("not implemented: reportRefusal (구현순서 B-4)");
+  return reportRefusalCore(await requireStudentSession(), input, createRefusalRepo(createAdminClient()));
 }
 
 /** 제출 버튼: 상태 함수 → 문장 나누기 (데이터구조 "제출 처리 순서"). 확인 질문 만들기는 B-5. */

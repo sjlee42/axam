@@ -26,6 +26,8 @@ export type TurnView = {
   outcome: "answered" | "refused" | "failed";
   reply: string | null;
   citedPages: PageRef[];
+  /** [AI 거절 신고]를 이미 눌렀는지 (거절된 대화만). */
+  reported: boolean;
 };
 
 /** 화면을 만드는 데 필요한 시험 내용 + 이 응시의 답안 칸들. */

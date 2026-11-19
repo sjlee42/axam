@@ -227,6 +227,7 @@ const turn = (turnNo: number, outcome: "answered" | "refused" | "failed") => ({
   outcome,
   reply: outcome === "failed" ? null : "답",
   citedPages: [],
+  reported: false,
 });
 
 describe("화면 내용 만들기", () => {

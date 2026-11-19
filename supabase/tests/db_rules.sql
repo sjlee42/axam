@@ -10,6 +10,7 @@
 --   p -f supabase/tests/00_local_base.sql
 --   for f in supabase/migrations/*.sql; do p -f $f; done
 --   p -f supabase/tests/db_rules.sql                          # 끝에 "ALL PASSED (n)"이 나오면 통과
+--   zsh supabase/tests/ai_limit_concurrency.sh 55432           # 질문 횟수 동시성 (연결 두 개가 필요해 따로 둔다)
 --   $B/pg_ctl -D $D stop; rm -rf ${D:h}
 --
 -- 읽는 법

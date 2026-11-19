@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 
+import { MAX_QUESTION_CHARS } from "@/lib/student/ask-core";
+import { MAX_ANSWER_CHARS } from "@/lib/student/exam-core";
 import type { StudentExamView } from "@/lib/student/exam";
 
-import { chooseLanguageAction, saveAnswerAction, startExamAction, submitAction, type ActionResult } from "./actions";
+import { chooseLanguageAction, reportRefusalAction, saveAnswerAction, startExamAction, submitAction, type ActionResult } from "./actions";
+import type { AskResponse } from "./ask/route";
 import { dict, entryText, t, type Lang } from "./i18n";
 
 const LANGS: Lang[] = ["ko", "en", "zh"];
@@ -17,8 +20,8 @@ const RETRY_DELAY_MS = 5000;
 const TIMEUP_RETRY_MS = 2000;
 
 type SessionProblem = keyof typeof entryText.session;
-const isSessionProblem = (r: ActionResult): r is { ok: false; reason: SessionProblem } =>
-  !r.ok && r.reason in entryText.session;
+const isSessionProblem = (r: { ok: boolean; reason?: string }): r is { ok: false; reason: SessionProblem } =>
+  !r.ok && r.reason !== undefined && r.reason in entryText.session;
 
 function SessionBanner({ problem }: { problem: SessionProblem }) {
   return (
@@ -300,6 +303,8 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
                   </label>
                   <textarea
                     id={`answer-${s.subquestionId}`}
+                    // 서버가 받는 최대 길이. 넘기면 저장이 계속 실패하고 버튼 제출이 막힌다 (분량 제한 경고는 따로 보여 준다).
+                    maxLength={MAX_ANSWER_CHARS}
                     value={f.body}
                     readOnly={locked}
                     onChange={(e) => edit(s.subquestionId, e.target.value, false)}
@@ -317,7 +322,19 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
                       {stateLabel[f.state]}
                     </span>
                   </div>
-                  {s.aiScope.enabled && <p className="text-sm text-zinc-500">{text.aiComing}</p>}
+                  {s.aiScope.enabled && (
+                    <AiPanel
+                      subquestionId={s.subquestionId}
+                      initialTurns={s.turns}
+                      initialLeft={s.aiQuestionsLeft}
+                      locked={locked || problem !== null}
+                      text={text}
+                      onSessionProblem={(p) => {
+                        setProblem(p);
+                        setLocked(true);
+                      }}
+                    />
+                  )}
                 </section>
               );
             })}
@@ -370,6 +387,204 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ---------- 시험 AI ----------
+
+type Turn = StudentExamView["questions"][number]["subquestions"][number]["turns"][number];
+type Text = ReturnType<typeof t>;
+
+/** 인용 쪽: 자료가 하나면 쪽만, 여럿이면 자료 번호(시험 안의 순서)를 붙인다. */
+function citedLabel(pages: Turn["citedPages"], text: Text): string {
+  const ids = [...new Set(pages.map((p) => p.material_id))].sort((a, b) => a - b);
+  if (ids.length <= 1) return text.aiCited(pages.map((p) => text.aiPage(p.page)).join(", "));
+  return text.aiCited(
+    ids
+      .map((id, i) => `${text.aiMaterial(i + 1)} ${pages.filter((p) => p.material_id === id).map((p) => text.aiPage(p.page)).join(", ")}`)
+      .join(" · "),
+  );
+}
+
+function AiPanel(props: {
+  subquestionId: number;
+  initialTurns: Turn[];
+  initialLeft: number;
+  locked: boolean;
+  text: Text;
+  onSessionProblem: (p: SessionProblem) => void;
+}) {
+  const { subquestionId, locked, text, onSessionProblem } = props;
+  const [turns, setTurns] = useState(props.initialTurns);
+  const [left, setLeft] = useState(props.initialLeft);
+  const [question, setQuestion] = useState("");
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [reportFailed, setReportFailed] = useState<number | null>(null);
+
+  async function ask() {
+    const q = question.trim();
+    if (!q || q.length > MAX_QUESTION_CHARS) {
+      setNotice(text.aiQuestionInvalid(MAX_QUESTION_CHARS));
+      return;
+    }
+    setPending(true);
+    setNotice(null);
+    let r: AskResponse;
+    try {
+      const res = await fetch("/exam/ask", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subquestionId, question: q }),
+      });
+      r = (await res.json()) as AskResponse;
+    } catch {
+      r = { ok: false, reason: "ai_unavailable" };
+    }
+    setPending(false);
+    if (r.ok) {
+      setTurns((prev) => [...prev, r.turn]);
+      setLeft(r.aiQuestionsLeft);
+      setQuestion("");
+      if (r.turn.outcome === "failed") setNotice(text.aiUnavailable);
+      return;
+    }
+    if (isSessionProblem(r)) {
+      onSessionProblem(r.reason);
+      return;
+    }
+    switch (r.reason) {
+      case "no_questions_left":
+        setLeft(0);
+        setNotice(text.aiNoneLeft);
+        break;
+      case "ai_off":
+        setNotice(text.aiOff);
+        break;
+      case "past_deadline":
+      case "wrong_stage":
+        setNotice(text.aiPastDeadline);
+        break;
+      case "invalid_input":
+        setNotice(text.aiQuestionInvalid(MAX_QUESTION_CHARS));
+        break;
+      default:
+        setNotice(text.aiUnavailable);
+    }
+  }
+
+  async function report(turnNo: number) {
+    setReportFailed(null);
+    let r: ActionResult | null = null;
+    try {
+      r = await reportRefusalAction({ subquestionId, turnNo });
+    } catch {
+      r = null;
+    }
+    if (r?.ok) {
+      setTurns((prev) => prev.map((x) => (x.turnNo === turnNo ? { ...x, reported: true } : x)));
+      return;
+    }
+    if (r && isSessionProblem(r)) {
+      onSessionProblem(r.reason);
+      return;
+    }
+    setReportFailed(turnNo);
+  }
+
+  const canAsk = !locked && !pending && left > 0;
+
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-zinc-200 bg-zinc-50 p-4">
+      <div className="flex items-baseline justify-between">
+        <h4 className="text-sm font-semibold">{text.aiPanelTitle}</h4>
+        <span className="text-sm text-zinc-600">{text.aiLeft(left)}</span>
+      </div>
+
+      {turns.length > 0 && (
+        <ol className="flex flex-col gap-3">
+          {turns.map((turn) => (
+            <li key={turn.turnNo} className="flex flex-col gap-1 text-sm">
+              <p>
+                <span className="font-medium text-zinc-500">{text.aiYou} · </span>
+                <span className="whitespace-pre-wrap">{turn.question}</span>
+              </p>
+              <div
+                className={
+                  "rounded-md border p-3 " +
+                  (turn.outcome === "answered" ? "border-zinc-200 bg-white" : "border-amber-200 bg-amber-50")
+                }
+              >
+                <p className="mb-1 font-medium text-zinc-500">
+                  {text.aiName}
+                  {turn.outcome === "refused" && ` · ${text.aiRefusedLabel}`}
+                </p>
+                {turn.outcome === "failed" ? (
+                  <p className="text-zinc-600">{text.aiFailedTurn}</p>
+                ) : (
+                  <p className="whitespace-pre-wrap leading-6">{turn.reply}</p>
+                )}
+                {turn.citedPages.length > 0 && <p className="mt-2 text-xs text-zinc-500">{citedLabel(turn.citedPages, text)}</p>}
+                {turn.outcome === "refused" && (
+                  <div className="mt-2 flex flex-col gap-1">
+                    {turn.reported ? (
+                      <p className="text-xs text-zinc-600">{text.aiReported}</p>
+                    ) : (
+                      <button
+                        type="button"
+                        title={text.aiReportHint}
+                        disabled={locked}
+                        onClick={() => report(turn.turnNo)}
+                        className="self-start rounded border border-zinc-300 bg-white px-2 py-1 text-xs hover:border-zinc-900 disabled:opacity-50"
+                      >
+                        {text.aiReport}
+                      </button>
+                    )}
+                    {reportFailed === turn.turnNo && <p className="text-xs text-red-700">{text.aiReportFailed}</p>}
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {!locked &&
+        (left > 0 ? (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (canAsk) void ask();
+            }}
+          >
+            <textarea
+              aria-label={text.aiPanelTitle}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder={text.aiAskPlaceholder}
+              maxLength={MAX_QUESTION_CHARS}
+              rows={2}
+              readOnly={pending}
+              className="w-full rounded-md border border-zinc-300 bg-white p-2 text-sm outline-none focus:border-zinc-900"
+            />
+            <button
+              type="submit"
+              disabled={!canAsk || !question.trim()}
+              className="self-start rounded-md bg-zinc-800 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+            >
+              {pending ? text.aiAsking : text.aiAskButton}
+            </button>
+          </form>
+        ) : (
+          <p className="text-sm text-zinc-600">{text.aiNoneLeft}</p>
+        ))}
+      {notice && (
+        <p role="status" className="text-sm text-amber-800">
+          {notice}
+        </p>
+      )}
     </div>
   );
 }
