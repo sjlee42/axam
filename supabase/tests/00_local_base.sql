@@ -10,7 +10,7 @@ grant usage on schema public to anon, authenticated, service_role;
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 
-create table auth.users (id uuid primary key);
+create table auth.users (id uuid primary key, email text unique);
 
 -- Supabase의 auth.uid()와 같은 자리: 요청의 로그인 사용자 id
 create function auth.uid() returns uuid
@@ -22,4 +22,9 @@ create table storage.buckets (
   id text primary key,
   name text not null,
   public boolean default false
+);
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text references storage.buckets (id),
+  name text
 );

@@ -1,0 +1,31 @@
+// 시간 규칙: DB 마이그레이션(20261119064046_deadline_and_logs.sql)과 같은 값을 쓴다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
+// 순수 함수만 둔다 (server-only·next/*·"@/" 경로 금지). 테스트 스크립트가 Node로 직접 불러 쓴다.
+
+/** 마감 뒤 늦게 도착한 마지막 자동 저장을 받아 주는 여유 (DB도 같은 값으로 막는다). */
+export const DEADLINE_GRACE_SECONDS = 15;
+
+/** 확인 질문 답하는 시간 (FRD 7절). 시간 연장은 붙지 않는다. */
+export const FOLLOWUP_MINUTES = 10;
+
+/** 시험 AI 한 번의 시간 제한 (FRD 8절 제안: 30초). 넘으면 실패로 처리한다. */
+export const AI_TIMEOUT_MS = 30_000;
+
+/** 응시 마감 = 시작 시각 + 시험 시간 + 시간 연장 합 (음수 줄로 바로잡은 연장도 합에 들어간다). */
+export function attemptDeadline(startedAt: Date, durationMinutes: number, extensionSeconds: readonly number[]): Date {
+  const extra = extensionSeconds.reduce((sum, s) => sum + s, 0);
+  return new Date(startedAt.getTime() + durationMinutes * 60_000 + extra * 1000);
+}
+
+/** 확인 질문 마감 = 확인 질문 시작 + 10분. 시작 전이면 null (이때는 확인 답변을 받지 않는다). */
+export function followupDeadline(followupStartedAt: Date | null): Date | null {
+  return followupStartedAt ? new Date(followupStartedAt.getTime() + FOLLOWUP_MINUTES * 60_000) : null;
+}
+
+/**
+ * 마감을 넘겼는지. 답안 자동 저장은 여유를 주고(graceSeconds = DEADLINE_GRACE_SECONDS),
+ * 늦게 온 시험 AI 응답은 여유 없이(graceSeconds = 0) 거른다 (데이터구조 "응답을 기다리던 AI 질문").
+ */
+export function isPastDeadline(now: Date, deadline: Date | null, graceSeconds: number): boolean {
+  if (deadline === null) return true;
+  return now.getTime() > deadline.getTime() + graceSeconds * 1000;
+}

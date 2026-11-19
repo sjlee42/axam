@@ -1,0 +1,34 @@
+import "server-only";
+
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+
+import type { Database } from "./database.types";
+
+// 교수 로그인 정보로 읽는 클라이언트 (공개 열쇠 + 로그인 쿠키). RLS가 "자기 시험만"을 지킨다.
+// 서버 규칙 3: 교수 화면의 읽기는 이 클라이언트로만 한다. 요청마다 새로 만든다.
+// 로그인 세션 갱신은 proxy.ts(Next 16에서 middleware.ts의 새 이름)가 맡는다 — 교수 로그인 단계(C-1)에서 만든다.
+export async function createProfessorClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set");
+  }
+  const cookieStore = await cookies();
+  return createServerClient<Database>(url, key, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll();
+      },
+      setAll(cookiesToSet) {
+        try {
+          for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, options);
+        } catch {
+          // 서버 컴포넌트에서는 쿠키를 쓸 수 없다. 세션 갱신은 proxy.ts가 한다.
+        }
+      },
+    },
+  });
+}
+
+export type ProfessorClient = Awaited<ReturnType<typeof createProfessorClient>>;

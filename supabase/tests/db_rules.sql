@@ -275,7 +275,8 @@ select pg_temp.check_error('10c 문장 지우기',
 select pg_temp.check_value('11a 교수 1은 자기 시험 2개', 'select count(*) from public.exams', '2', 'authenticated', '11111111-1111-1111-1111-111111111111');
 select pg_temp.check_value('11b 교수 2는 자기 시험 1개', 'select count(*) from public.exams', '1', 'authenticated', '22222222-2222-2222-2222-222222222222');
 select pg_temp.check_value('11c 교수 1은 자기 시험의 응시 전부', 'select count(*) from public.attempts',
-  (select count(*)::text from public.attempts), 'authenticated', '11111111-1111-1111-1111-111111111111');
+  (select count(*)::text from public.attempts a join public.exams e on e.id = a.exam_id
+    where e.professor_id = '11111111-1111-1111-1111-111111111111'), 'authenticated', '11111111-1111-1111-1111-111111111111');
 select pg_temp.check_value('11d 교수 2에게 교수 1의 응시는 0건', 'select count(*) from public.attempts', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
 select pg_temp.check_value('11e 교수 2에게 교수 1의 답안 줄은 0건', 'select count(*) from public.answer_revisions', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
 select pg_temp.check_value('11f 교수 2에게 교수 1의 문장은 0건', 'select count(*) from public.sentences', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
