@@ -43,6 +43,7 @@ const ko = {
   submitNo: "계속 쓰기",
   submitting: "제출 중…",
   submitFailed: "제출하지 못했습니다. 다시 눌러 주세요.",
+  submitSaveFailed: "저장하지 못한 답안이 있어 제출을 멈췄습니다. 글은 이 화면에 그대로 있습니다. 잠시 뒤 다시 눌러 주세요.",
   timeUpSubmitting: "시간이 끝나 제출하고 있습니다…",
 };
 
@@ -89,6 +90,7 @@ const en: Dict = {
   submitNo: "Keep writing",
   submitting: "Submitting…",
   submitFailed: "Could not submit. Please press again.",
+  submitSaveFailed: "Submission stopped because some of your answer has not been saved yet. Your text is still on this screen. Please press again in a moment.",
   timeUpSubmitting: "Time is up. Submitting your answers…",
 };
 
@@ -130,6 +132,7 @@ const zh: Dict = {
   submitNo: "继续作答",
   submitting: "提交中…",
   submitFailed: "提交失败，请再按一次。",
+  submitSaveFailed: "有答案尚未保存，已暂停提交。文字仍保留在此页面上，请稍后再按一次。",
   timeUpSubmitting: "时间到，正在提交答案…",
 };
 

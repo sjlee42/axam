@@ -8,13 +8,16 @@
 //   * 근거 자료 PDF가 매 호출에 들어가므로 프롬프트 캐시를 처음부터 쓴다 (안 바뀌는 것 → 바뀌는 것 순서).
 //   * 안전 거절(stop_reason 'refusal')은 서버 쪽 대체 모델(fallbacks: "default")로 한 번 더 돌린다 (beta).
 
+import { APIConnectionError, APIConnectionTimeoutError, APIError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import type {
+  BetaJSONOutputFormat,
   BetaMessage,
   BetaMessageParam,
   BetaTextBlockParam,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
+import { AI_TIMEOUT_MS } from "../rules";
 import type { TablesInsert } from "../supabase/database.types";
 
 /**
@@ -51,6 +54,8 @@ export type ClaudeRequest = AiCallScope & {
   messages: BetaMessageParam[];
   maxTokens: number;
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** 답을 JSON 스키마에 맞춰 받는다 (구조화 출력). */
+  outputFormat?: BetaJSONOutputFormat;
 };
 
 export type ClaudeResult =
@@ -65,9 +70,90 @@ export type ClaudeDeps = {
   now?: () => number;
 };
 
-/** Claude를 한 번 부른다. 성공·실패와 상관없이 ai_calls에 남긴다. */
+/** 서버 쪽 대체 모델(fallbacks)을 켜는 beta 머리말. */
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+/** Claude를 한 번 부른다. 성공·실패와 상관없이 ai_calls에 남긴다. 예외를 던지지 않는다. */
 export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<ClaudeResult> {
-  void req;
-  void deps;
-  throw new Error("not implemented: callClaude (구현순서 A-1)");
+  const now = deps.now ?? Date.now;
+  const model = req.model ?? DEFAULT_MODEL;
+  const started = now();
+
+  let message: BetaMessage | null = null;
+  let failure: AiFailure | null = null;
+  try {
+    message = await deps.client.beta.messages.create(
+      {
+        model,
+        max_tokens: req.maxTokens,
+        system: req.system,
+        messages: req.messages,
+        ...(req.effort || req.outputFormat
+          ? {
+              output_config: {
+                ...(req.effort ? { effort: req.effort } : {}),
+                ...(req.outputFormat ? { format: req.outputFormat } : {}),
+              },
+            }
+          : {}),
+        // 마지막 캐시 가능 블록에 표시가 붙는다: 지시문·근거 자료(앞) + 앞선 대화까지 다음 호출이 다시 읽는다.
+        cache_control: { type: "ephemeral" },
+        fallbacks: "default",
+        betas: [FALLBACK_BETA],
+      },
+      { timeout: AI_TIMEOUT_MS, maxRetries: 0 },
+    );
+    if (message.stop_reason === "refusal") failure = "refused";
+  } catch (e) {
+    failure = classifyError(e);
+  }
+  const latencyMs = now() - started;
+
+  const usage = message?.usage;
+  await safeLog(deps, {
+    purpose: req.purpose,
+    exam_id: req.examId,
+    attempt_id: req.attemptId ?? null,
+    model: message ? servedModel(message) : model,
+    prompt_version: req.promptVersion,
+    input_tokens: usage?.input_tokens ?? 0,
+    output_tokens: usage?.output_tokens ?? 0,
+    cache_read_tokens: usage?.cache_read_input_tokens ?? 0,
+    cache_write_tokens: usage?.cache_creation_input_tokens ?? 0,
+    latency_ms: latencyMs,
+    ok: failure === null,
+  });
+
+  if (failure !== null || message === null) return { ok: false, failure: failure ?? "api_error", latencyMs };
+  return { ok: true, message, latencyMs };
+}
+
+/** 실제로 답한 모델. 대체 모델이 답했으면 usage.iterations의 'fallback_message'에 그 모델이 적힌다. */
+function servedModel(message: BetaMessage): string {
+  const iterations = message.usage?.iterations ?? [];
+  for (let i = iterations.length - 1; i >= 0; i--) {
+    const it = iterations[i] as { type?: string; model?: string };
+    if (it.type === "fallback_message" && it.model) return it.model;
+  }
+  return message.model;
+}
+
+function classifyError(e: unknown): AiFailure {
+  // 시간 초과는 연결 실패의 하위 종류라 먼저 본다.
+  if (e instanceof APIConnectionTimeoutError) return "timeout";
+  if (e instanceof APIConnectionError) return "connection";
+  if (e instanceof APIError) {
+    if (e.status === 429) return "rate_limited";
+    if (e.status === 529) return "overloaded";
+  }
+  return "api_error";
+}
+
+/** 기록이 실패해도(DB 장애) 결과는 그대로 돌려준다. 빠진 기록은 서버 로그로 남긴다. */
+async function safeLog(deps: ClaudeDeps, row: TablesInsert<"ai_calls">) {
+  try {
+    await deps.log(row);
+  } catch (e) {
+    console.error("ai_calls 기록 실패", { purpose: row.purpose, exam_id: row.exam_id, ok: row.ok }, e);
+  }
 }

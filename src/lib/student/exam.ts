@@ -12,7 +12,7 @@ import {
   type WriteResult,
 } from "./exam-core";
 import { createExamRepo, createSubmitRepo } from "./exam-repo";
-import { autoSubmitIfExpired, submitCore } from "./submit-core";
+import { catchUpSubmission, submitCore, submitOnTimeUpCore } from "./submit-core";
 import { requireStudentSession } from "./session";
 
 // 학생이 하는 일 전부 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5). 판단은 exam-core.ts, DB는 exam-repo.ts.
@@ -45,8 +45,8 @@ export async function startExam(): Promise<WriteResult> {
 /** 지금 응시의 화면 내용. 다시 들어와도 이어 하기가 된다. 남은 시간은 서버 시각으로 센다. */
 export async function getExamView(): Promise<StudentExamView> {
   let session = await requireStudentSession();
-  // 시간이 끝났는데 아직 응시 중이면(브라우저가 꺼져 자동 제출을 못 보냈으면) 여기서 서버가 제출한다.
-  if (await autoSubmitIfExpired(session, new Date(), createSubmitRepo(createAdminClient()))) {
+  // 시간이 끝났는데 아직 응시 중이면 서버가 제출하고, 문장 나누기에서 멈췄던 제출은 마저 한다.
+  if (await catchUpSubmission(session, new Date(), createSubmitRepo(createAdminClient()))) {
     session = await requireStudentSession();
   }
   const content = await repo().loadExamContent(session.examId, session.attemptId);
@@ -77,11 +77,7 @@ export async function submitAnswers(): Promise<WriteResult> {
 
 /** 시간 끝: 화면의 타이머가 0이 되면 부른다. 서버 시각으로 마감이 지났을 때만 서버(system) 제출로 처리한다. */
 export async function submitOnTimeUp(): Promise<WriteResult> {
-  const session = await requireStudentSession();
-  if (session.status === "in_progress" && session.deadline && new Date() < session.deadline) {
-    return { ok: false, reason: "wrong_stage" };
-  }
-  return submitCore(session, "system", createSubmitRepo(createAdminClient()));
+  return submitOnTimeUpCore(await requireStudentSession(), new Date(), createSubmitRepo(createAdminClient()));
 }
 
 /** 확인 답변 자동 저장. 확인 질문 시작 + 10분 + 15초를 넘기면 DB도 막는다. */

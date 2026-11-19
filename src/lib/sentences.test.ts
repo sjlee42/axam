@@ -45,4 +45,15 @@ describe("문장 나누기", () => {
     const text = '팀장은 "결국 돈 문제"라고 했다. 하지만 3.5배 오른다고?! 아니다.\n자율성이 문제다';
     expect(splitSentences(text).join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
   });
+  it("줄 앞 번호(1. 2.)는 나누지 않고 그 문장에 붙인다", () => {
+    expect(splitSentences("1. 첫째 이유이다. 그래서 그렇다.\n  2. 둘째 이유이다.")).toEqual([
+      "1. 첫째 이유이다.",
+      "그래서 그렇다.",
+      "2. 둘째 이유이다.",
+    ]);
+  });
+
+  it("줄 가운데의 숫자 끝 문장은 그대로 나눈다", () => {
+    expect(splitSentences("합계는 3. 다음 문장.")).toEqual(["합계는 3.", "다음 문장."]);
+  });
 });

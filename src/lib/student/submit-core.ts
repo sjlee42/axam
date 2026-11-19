@@ -49,9 +49,25 @@ export async function submitCore(session: StudentSession, actor: Actor, repo: Su
   return { ok: true };
 }
 
-/** 마감 + 여유가 지났는데 응시 중이면 서버가 제출한다. 제출했으면 true (세션을 다시 읽어야 한다). */
-export async function autoSubmitIfExpired(session: StudentSession, now: Date, repo: SubmitRepo): Promise<boolean> {
+/**
+ * 다시 들어올 때(화면을 그릴 때마다) 제출을 마저 한다. 상태가 바뀌었으면 true (세션을 다시 읽어야 한다).
+ *   * 마감 + 여유가 지났는데 응시 중이면(브라우저가 꺼져 시간 끝 제출을 못 보냈으면) 서버가 제출한다.
+ *   * 확인 질문 중인데 문장 나누기에서 멈췄던 응시는 나누기를 마저 한다. 확인 질문 화면에는 제출 버튼이 없어 여기서밖에 못 한다.
+ */
+export async function catchUpSubmission(session: StudentSession, now: Date, repo: SubmitRepo): Promise<boolean> {
+  if (session.status === "followup") {
+    await splitIntoSentences(session.attemptId, repo);
+    return false;
+  }
   if (session.status !== "in_progress" || !isPastDeadline(now, session.deadline, DEADLINE_GRACE_SECONDS)) return false;
   await submitCore(session, "system", repo);
   return true;
+}
+
+/** 화면 타이머가 0이 되어 보낸 제출. 서버 시각으로 마감이 지났을 때만 서버(system) 제출로 처리한다. */
+export async function submitOnTimeUpCore(session: StudentSession, now: Date, repo: SubmitRepo): Promise<WriteResult> {
+  if (session.status === "in_progress" && session.deadline && now < session.deadline) {
+    return { ok: false, reason: "wrong_stage" };
+  }
+  return submitCore(session, "system", repo);
 }

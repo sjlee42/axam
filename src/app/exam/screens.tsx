@@ -127,7 +127,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
   const [locked, setLocked] = useState((view.remainingSeconds ?? 0) <= 0);
   const [problem, setProblem] = useState<SessionProblem | null>(null);
   const [timeUp, setTimeUp] = useState((view.remainingSeconds ?? 0) <= 0);
-  const [submitState, setSubmitState] = useState<"idle" | "confirm" | "submitting" | "failed">("idle");
+  const [submitState, setSubmitState] = useState<"idle" | "confirm" | "submitting" | "failed" | "saveFailed">("idle");
 
   // 남은 시간: 서버가 센 초에서 브라우저 시계로 줄여 간다 (브라우저 시각 자체는 믿지 않는다).
   useEffect(() => {
@@ -147,6 +147,8 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
   const chain = useRef<Promise<void>>(Promise.resolve());
   const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const retry = useRef<(id: number) => void>(() => {});
+  /** 마지막 저장이 실패한 칸. 화면 상태(setFields)는 다음 그리기 뒤에야 보이므로 제출 판단은 이것으로 한다. */
+  const saveFailed = useRef(new Set<number>());
 
   const save = useCallback(
     (id: number) => {
@@ -160,11 +162,13 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
         try {
           r = await saveAnswerAction({ subquestionId: id, body: sent.body, pasted: sent.pasted });
         } catch {
+          saveFailed.current.add(id);
           setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
           timers.current[id] = setTimeout(() => retry.current(id), RETRY_DELAY_MS);
           return;
         }
         if (r.ok) {
+          saveFailed.current.delete(id);
           setFields((prev) => {
             const cur = prev[id];
             const changed = cur.body !== sent.body;
@@ -183,6 +187,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
           router.refresh();
           return;
         }
+        saveFailed.current.add(id);
         setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
       });
     },
@@ -207,6 +212,13 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
     setSubmitState("submitting");
     for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
     chain.current = chain.current.then(async () => {
+      // 버튼 제출인데 저장하지 못한 칸이 있으면 멈춘다. 제출하면 DB가 답안 줄을 더 받지 않아 그 글이 사라진다.
+      // 시간 끝 제출은 멈추지 않는다 (마감은 지켜야 하고, 마지막 저장은 DB가 15초 여유 안에서 받는다).
+      if (kind === "button" && saveFailed.current.size > 0) {
+        setSubmitState("saveFailed");
+        setLocked(false);
+        return;
+      }
       let r: ActionResult | null = null;
       try {
         r = await submitAction(kind);
@@ -348,6 +360,11 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
             {submitState === "failed" && (
               <p role="alert" className="text-sm text-red-700">
                 {text.submitFailed}
+              </p>
+            )}
+            {submitState === "saveFailed" && (
+              <p role="alert" className="text-sm text-red-700">
+                {text.submitSaveFailed}
               </p>
             )}
           </div>

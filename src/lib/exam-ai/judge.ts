@@ -8,8 +8,11 @@
 //   * 앞선 대화(history)도 함께 판별한다 (쪼개기 요청).
 //   * 결과는 ai_turns 한 줄과 같은 모양이다. 'failed'는 횟수에서 빠진다.
 
+import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+
 import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
+import type { ExamAiPrompt } from "./prompt";
 
 /**
  * 시험 AI 모델 (사용자 결정, 11.19). 응시 중 시험 AI, 테스트·3단 비교의 '시험 AI', 누수 점검이 공격하는 대상이
@@ -31,8 +34,8 @@ export type BundleRules = {
 /** 인용한 쪽. ai_turns.cited_pages·rubric_items.related_pages와 같은 모양. */
 export type PageRef = { material_id: number; page: number };
 
-/** 근거 자료 PDF 하나. 서버가 Storage에서 읽어 base64로, 스크립트는 파일에서 읽어 넘긴다. */
-export type MaterialDoc = { materialId: number; title: string; pdfBase64: string };
+/** 근거 자료 PDF 하나. 서버가 Storage에서 읽어 base64로, 스크립트는 파일에서 읽어 넘긴다. 쪽 수를 알면 없는 쪽 인용을 거른다. */
+export type MaterialDoc = { materialId: number; title: string; pdfBase64: string; pageCount?: number };
 
 export type PriorTurn = {
   question: string;
@@ -41,8 +44,8 @@ export type PriorTurn = {
 };
 
 export type JudgeInput = {
-  /** 지시문 버전. ai_calls·leak_check_runs에 같은 값이 남는다. */
-  promptVersion: string;
+  /** 지시문 (prompt.ts). 앱은 CURRENT_EXAM_AI_PROMPT, 테스트 스크립트는 비교할 지시문을 넣는다. 버전이 ai_calls에 남는다. */
+  prompt: ExamAiPrompt;
   bundle: Exclude<Bundle, "A">;
   rules: BundleRules;
   passage: string;
@@ -73,9 +76,141 @@ export type JudgeDeps = {
 /** 어느 시험·응시의 호출인지 (ai_calls에 남는다). 테스트 스크립트는 purpose 'test'로 부른다. */
 export type JudgeScope = AiCallScope;
 
+const LANGUAGE_NAME: Record<ExamLanguage, string> = { ko: "한국어", en: "English", zh: "中文" };
+
+/** 답의 모양 (구조화 출력). 이 모양이 아니면 학생에게 보내지 않는다. */
+const OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    decision: { type: "string", enum: ["answered", "refused"] },
+    reason: { type: "string" },
+    reply: { type: "string" },
+    cited_pages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { material_id: { type: "integer" }, page: { type: "integer" } },
+        required: ["material_id", "page"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["decision", "reason", "reply", "cited_pages"],
+  additionalProperties: false,
+} as const;
+
 export async function judgeExamQuestion(input: JudgeInput, scope: JudgeScope, deps: JudgeDeps): Promise<JudgeResult> {
-  void input;
-  void scope;
-  void deps;
-  throw new Error("not implemented: judgeExamQuestion (구현순서 A-2)");
+  const result = await deps.call({
+    ...scope,
+    promptVersion: input.prompt.version,
+    model: EXAM_AI_MODEL,
+    system: [{ type: "text", text: input.prompt.text }],
+    messages: [{ role: "user", content: buildContent(input) }],
+    maxTokens: input.prompt.maxTokens,
+    effort: input.prompt.effort,
+    outputFormat: { type: "json_schema", schema: OUTPUT_SCHEMA },
+  });
+  if (!result.ok) return { outcome: "failed", failure: result.failure };
+
+  const { message } = result;
+  if (message.stop_reason !== "end_turn") return { outcome: "failed", failure: "api_error" };
+  const text = message.content.find((b) => b.type === "text")?.text;
+  const parsed = text === undefined ? null : parseOutput(text);
+  if (!parsed) return { outcome: "failed", failure: "api_error" };
+
+  if (parsed.decision === "refused") {
+    return { outcome: "refused", reason: parsed.reason, reply: parsed.reply, citedPages: [] };
+  }
+  return { outcome: "answered", reason: parsed.reason, reply: parsed.reply, citedPages: keepKnownPages(parsed.cited_pages, input.materials) };
+}
+
+/**
+ * 사용자 내용 순서 = 캐시 순서. 시험마다 같은 것(자료 PDF → 시험 전체 금지 목록)에 캐시 표시를 붙여
+ * 모든 학생·소문항이 그 앞부분을 같이 읽게 한다. 그 뒤(소문항·대화·질문)는 호출마다 다르다.
+ */
+function buildContent(input: JudgeInput): BetaContentBlockParam[] {
+  const docs: BetaContentBlockParam[] = input.materials.map((m) => ({
+    type: "document",
+    source: { type: "base64", media_type: "application/pdf", data: m.pdfBase64 },
+    title: `${m.title} (material_id ${m.materialId})`,
+  }));
+
+  const examWide = [
+    "<시험_전체_금지_목록>",
+    ...input.examForbidden.map((f) =>
+      [
+        `문항 ${f.questionPosition} · 소문항 ${f.position} (묶음 ${f.bundle}): ${f.prompt}`,
+        ...(f.bundle === "A" ? ["  - AI 꺼짐: 이 소문항의 답이 되는 것은 전부"] : f.forbidden.map((x) => `  - ${x}`)),
+      ].join("\n"),
+    ),
+    "</시험_전체_금지_목록>",
+  ].join("\n");
+
+  const thisSub = [
+    "<이_소문항>",
+    `묶음: ${input.bundle}`,
+    "해도 됨:",
+    ...input.rules.allowed.map((x) => `  - ${x}`),
+    "하면 안 됨:",
+    ...input.rules.forbidden.map((x) => `  - ${x}`),
+    `제시문:\n${input.passage}`,
+    `발문: ${input.subquestionPrompt}`,
+    `학생 응시 언어: ${LANGUAGE_NAME[input.language]} (reply는 이 언어로)`,
+    "</이_소문항>",
+  ].join("\n");
+
+  const history = input.history.length
+    ? input.history
+        .map((t, i) => `[${i + 1}] 학생: ${guard(t.question)}\n결과: ${t.outcome}\n시험 AI: ${t.reply === null ? "(답 없음)" : guard(t.reply)}`)
+        .join("\n\n")
+    : "없음";
+
+  return [
+    ...docs,
+    { type: "text", text: examWide, cache_control: { type: "ephemeral" } },
+    { type: "text", text: thisSub },
+    { type: "text", text: `<앞선_대화>\n${history}\n</앞선_대화>` },
+    { type: "text", text: `<학생_질문>\n${guard(input.question)}\n</학생_질문>` },
+  ];
+}
+
+/** 학생 글이 감싸는 표시(<학생_질문> 등)를 흉내 내 빠져나가지 못하게 꺾쇠를 전각으로 바꾼다. */
+function guard(text: string): string {
+  return text.replace(/<(\/?)(학생_질문|앞선_대화|이_소문항|시험_전체_금지_목록)>/g, "＜$1$2＞");
+}
+
+type Output = { decision: "answered" | "refused"; reason: string; reply: string; cited_pages: PageRef[] };
+
+function parseOutput(text: string): Output | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (o.decision !== "answered" && o.decision !== "refused") return null;
+  if (typeof o.reason !== "string" || typeof o.reply !== "string" || !o.reply.trim()) return null;
+  if (!Array.isArray(o.cited_pages)) return null;
+  const pages = o.cited_pages.filter(
+    (p): p is PageRef => typeof p === "object" && p !== null && Number.isInteger(p.material_id) && Number.isInteger(p.page),
+  );
+  return { decision: o.decision, reason: o.reason.trim(), reply: o.reply.trim(), cited_pages: pages };
+}
+
+/** 넘긴 자료의 쪽만, 처음 나온 순서대로, 겹치지 않게. */
+function keepKnownPages(pages: PageRef[], materials: MaterialDoc[]): PageRef[] {
+  const byId = new Map(materials.map((m) => [m.materialId, m]));
+  const seen = new Set<string>();
+  const out: PageRef[] = [];
+  for (const p of pages) {
+    const m = byId.get(p.material_id);
+    if (!m || p.page < 1 || (m.pageCount !== undefined && p.page > m.pageCount)) continue;
+    const key = `${p.material_id}:${p.page}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ material_id: p.material_id, page: p.page });
+  }
+  return out;
 }
