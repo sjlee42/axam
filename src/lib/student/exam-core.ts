@@ -34,6 +34,7 @@ export type ExamContent = {
   durationMinutes: number;
   rules: Record<Bundle, BundleRules>;
   questions: {
+    id: number;
     position: number;
     passage: string;
     passageTr: Translated;
@@ -48,7 +49,8 @@ export type ExamContent = {
       aiQuestionLimit: number;
     }[];
   }[];
-  answers: { subquestionId: number; latestBody: string | null; answeredCount: number; turns: TurnView[] }[];
+  /** 답안 칸마다 최근 글과 AI 대화(오래된 것부터). 남은 질문 수는 대화에서 센다. */
+  answers: { subquestionId: number; latestBody: string | null; turns: TurnView[] }[];
 };
 
 export type ExamRepo = {
@@ -134,6 +136,10 @@ export async function saveAnswerCore(
   return result === "ok" ? { ok: true } : { ok: false, reason: result };
 }
 
+/** 순서 값으로, 같으면 id로 (데이터구조: 순서가 같으면 id 순). */
+const byPosition = (a: { position: number; id: number }, b: { position: number; id: number }) =>
+  a.position - b.position || a.id - b.id;
+
 export function buildExamView(session: StudentSession, content: ExamContent, now: Date): StudentExamView {
   const lang = session.language;
   const pick = (original: string, tr: Translated) => (lang && lang !== "ko" ? (tr[lang] ?? original) : original);
@@ -145,12 +151,12 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
     durationMinutes: content.durationMinutes,
     remainingSeconds: session.status === "in_progress" ? remainingSeconds(now, session.deadline) : null,
     questions: [...content.questions]
-      .sort((a, b) => a.position - b.position)
+      .sort(byPosition)
       .map((q) => ({
         position: q.position,
         passage: pick(q.passage, q.passageTr),
         subquestions: [...q.subquestions]
-          .sort((a, b) => a.position - b.position)
+          .sort(byPosition)
           .map((s) => {
             const a = answers.get(s.id);
             const enabled = s.bundle !== null && s.bundle !== "A";
@@ -166,7 +172,10 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
                 forbidden: enabled && rules ? rules.forbidden : [],
                 translatedGuide: lang && lang !== "ko" ? (s.scopeGuideTr[lang] ?? null) : null,
               },
-              aiQuestionsLeft: enabled ? Math.max(0, s.aiQuestionLimit - (a?.answeredCount ?? 0)) : 0,
+              // 답을 받은 질문(answered)만 센다. 거절·장애는 횟수에 들어가지 않는다 (FRD 8절).
+              aiQuestionsLeft: enabled
+                ? Math.max(0, s.aiQuestionLimit - (a?.turns.filter((t) => t.outcome === "answered").length ?? 0))
+                : 0,
               latestBody: a?.latestBody ?? "",
               turns: a?.turns ?? [],
             };

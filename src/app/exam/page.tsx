@@ -35,11 +35,14 @@ async function ExamScreen() {
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
         <h1 className="text-2xl font-semibold">{text.guideTitle}</h1>
         <p>{text.durationNote(view.durationMinutes)}</p>
+        {/* 소문항 원문은 보여 주지 않는다: 시작 시각은 [시작]을 누를 때 적히므로, 여기서 문제를 읽으면 시간 밖에서 구상하게 된다. */}
         {view.questions.flatMap((q) =>
           q.subquestions.map((s) => (
             <section key={s.subquestionId} className="rounded-lg border border-zinc-200 bg-white p-5">
-              <h2 className="font-semibold">{text.subquestion(s.position)}</h2>
-              <p className="mt-1 text-zinc-700">{s.prompt}</p>
+              <h2 className="font-semibold">
+                {view.questions.length > 1 && `${text.question(q.position)} · `}
+                {text.subquestion(s.position)}
+              </h2>
               <AiScope scope={s.aiScope} limit={s.aiQuestionsLeft} text={text} />
             </section>
           )),

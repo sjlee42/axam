@@ -5,7 +5,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { chooseLanguage, saveAnswer, startExam, type WriteResult } from "@/lib/student/exam";
+import { chooseLanguage, saveAnswer, startExam, submitAnswers, submitOnTimeUp, type WriteResult } from "@/lib/student/exam";
 import { enterWithCode, StudentSessionError, type SessionProblem } from "@/lib/student/session";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -45,4 +45,11 @@ export async function startExamAction(): Promise<ActionResult> {
 /** 자동 저장. 화면을 다시 그리지 않는다 (refresh 없음). */
 export async function saveAnswerAction(input: { subquestionId: number; body: string; pasted: boolean }): Promise<ActionResult> {
   return withSession(() => saveAnswer(input));
+}
+
+/** 제출: 학생이 누른 제출(button) 또는 화면 타이머가 0이 된 시간 끝(timeup). 화면을 다시 그린다. */
+export async function submitAction(kind: "button" | "timeup"): Promise<ActionResult> {
+  const result = await withSession(() => (kind === "timeup" ? submitOnTimeUp() : submitAnswers()));
+  if (result.ok) refresh();
+  return result;
 }

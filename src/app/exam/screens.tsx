@@ -6,13 +6,15 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 
 import type { StudentExamView } from "@/lib/student/exam";
 
-import { chooseLanguageAction, saveAnswerAction, startExamAction, type ActionResult } from "./actions";
+import { chooseLanguageAction, saveAnswerAction, startExamAction, submitAction, type ActionResult } from "./actions";
 import { dict, entryText, t, type Lang } from "./i18n";
 
 const LANGS: Lang[] = ["ko", "en", "zh"];
 /** 마지막으로 친 뒤 이만큼 멈추면 저장한다. 칸을 떠날 때도 저장한다. */
 const AUTOSAVE_DELAY_MS = 2000;
 const RETRY_DELAY_MS = 5000;
+/** 시간 끝 제출이 서버 시각보다 조금 일렀거나 실패했으면 이만큼 뒤 다시 보낸다. */
+const TIMEUP_RETRY_MS = 2000;
 
 type SessionProblem = keyof typeof entryText.session;
 const isSessionProblem = (r: ActionResult): r is { ok: false; reason: SessionProblem } =>
@@ -124,6 +126,8 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
   const [left, setLeft] = useState(view.remainingSeconds ?? 0);
   const [locked, setLocked] = useState((view.remainingSeconds ?? 0) <= 0);
   const [problem, setProblem] = useState<SessionProblem | null>(null);
+  const [timeUp, setTimeUp] = useState((view.remainingSeconds ?? 0) <= 0);
+  const [submitState, setSubmitState] = useState<"idle" | "confirm" | "submitting" | "failed">("idle");
 
   // 남은 시간: 서버가 센 초에서 브라우저 시계로 줄여 간다 (브라우저 시각 자체는 믿지 않는다).
   useEffect(() => {
@@ -131,7 +135,10 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
     const id = setInterval(() => {
       const s = Math.max(0, Math.ceil((endAt - performance.now()) / 1000));
       setLeft(s);
-      if (s === 0) setLocked(true);
+      if (s === 0) {
+        setLocked(true);
+        setTimeUp(true);
+      }
     }, 500);
     return () => clearInterval(id);
   }, [view.remainingSeconds]);
@@ -191,6 +198,43 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
     for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
   }, [locked, save]);
 
+  // 제출: 저장 전 글을 먼저 보내고(같은 줄에 차례로), 그 뒤에 제출한다. 성공하면 서버가 화면을 다시 그린다.
+  const submitRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const submitTimeUp = useRef<() => void>(() => {});
+  function submit(kind: "button" | "timeup") {
+    clearTimeout(submitRetry.current);
+    setLocked(true);
+    setSubmitState("submitting");
+    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
+    chain.current = chain.current.then(async () => {
+      let r: ActionResult | null = null;
+      try {
+        r = await submitAction(kind);
+      } catch {
+        r = null;
+      }
+      if (r?.ok) return;
+      if (r && isSessionProblem(r)) {
+        setProblem(r.reason);
+        return;
+      }
+      if (kind === "timeup") {
+        // 서버 시각으로 아직 마감 전이었거나 네트워크 실패: 잠시 뒤 다시 보낸다.
+        submitRetry.current = setTimeout(() => submitTimeUp.current(), TIMEUP_RETRY_MS);
+        return;
+      }
+      setSubmitState("failed");
+      setLocked(false);
+    });
+  }
+  useEffect(() => {
+    submitTimeUp.current = () => submit("timeup");
+  });
+
+  useEffect(() => {
+    if (timeUp) submitTimeUp.current();
+  }, [timeUp]);
+
   useEffect(() => {
     const pending = timers.current;
     return () => Object.values(pending).forEach(clearTimeout);
@@ -220,16 +264,17 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
 
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8">
         {problem && <SessionBanner problem={problem} />}
-        {locked && !problem && (
+        {timeUp && !problem && (
           <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
-            {text.timeUp}
+            {text.timeUp} {text.timeUpSubmitting}
           </p>
         )}
 
-        {view.questions.map((q) => (
-          <div key={q.position} className="flex flex-col gap-6">
+        {view.questions.map((q, qi) => (
+          <div key={qi} className="flex flex-col gap-6">
+            {view.questions.length > 1 && <h2 className="text-xl font-semibold">{text.question(q.position)}</h2>}
             <section className="rounded-lg border border-zinc-200 bg-white p-5">
-              <h2 className="mb-2 text-sm font-semibold text-zinc-500">{text.passage}</h2>
+              <h3 className="mb-2 text-sm font-semibold text-zinc-500">{text.passage}</h3>
               <p className="leading-7 whitespace-pre-line">{q.passage}</p>
             </section>
 
@@ -266,6 +311,47 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
             })}
           </div>
         ))}
+
+        {!timeUp && !problem && (
+          <div className="flex flex-col gap-3 border-t border-zinc-200 pt-6">
+            {submitState === "confirm" ? (
+              <>
+                <p className="font-medium">{text.submitConfirm}</p>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => submit("button")}
+                    className="rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700"
+                  >
+                    {text.submitYes}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubmitState("idle")}
+                    className="rounded-md border border-zinc-300 bg-white px-5 py-2 font-medium hover:border-zinc-900"
+                  >
+                    {text.submitNo}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={submitState === "submitting"}
+                onClick={() => setSubmitState("confirm")}
+                className="self-start rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+              >
+                {submitState === "submitting" ? text.submitting : text.submitButton}
+              </button>
+            )}
+            {submitState === "failed" && (
+              <p role="alert" className="text-sm text-red-700">
+                {text.submitFailed}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

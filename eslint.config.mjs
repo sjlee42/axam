@@ -20,7 +20,7 @@ const eslintConfig = defineConfig([
   },
   // 테스트 스크립트가 Node로 직접 부르는 순수 파일: server-only·next·"@/" 경로·서버 열쇠·로그인 쿠키 금지.
   {
-    files: ["src/lib/rules.ts", "src/lib/ai/claude.ts", "src/lib/exam-ai/**"],
+    files: ["src/lib/rules.ts", "src/lib/sentences.ts", "src/lib/ai/claude.ts", "src/lib/exam-ai/**"],
     rules: {
       "no-restricted-imports": [
         "error",

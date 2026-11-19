@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
+import type { SubmitRepo } from "./submit-core";
 
 type Db = SupabaseClient<Database>;
 type Bundle = Database["public"]["Enums"]["bundle"];
@@ -148,6 +149,7 @@ export function createExamRepo(db: Db): ExamRepo {
         durationMinutes: exam.data.duration_minutes,
         rules,
         questions: questions.data.map((q) => ({
+          id: q.id,
           position: q.position,
           passage: q.passage,
           passageTr: tr("passage", "question_id", q.id),
@@ -162,16 +164,53 @@ export function createExamRepo(db: Db): ExamRepo {
             aiQuestionLimit: s.ai_question_limit,
           })),
         })),
-        answers: answers.data.map((a, i) => {
-          const list = turnsByAnswer.get(a.id) ?? [];
-          return {
-            subquestionId: a.subquestion_id,
-            latestBody: bodies[i],
-            answeredCount: list.filter((t) => t.outcome === "answered").length,
-            turns: list,
-          };
-        }),
+        answers: answers.data.map((a, i) => ({
+          subquestionId: a.subquestion_id,
+          latestBody: bodies[i],
+          turns: turnsByAnswer.get(a.id) ?? [],
+        })),
       };
+    },
+  };
+}
+
+export function createSubmitRepo(db: Db): SubmitRepo {
+  return {
+    async changeStatus(attemptId, from, to, actor) {
+      const { data, error } = await db.rpc("change_attempt_status", {
+        p_attempt_id: attemptId,
+        p_from: from,
+        p_to: to,
+        p_actor: actor,
+      });
+      if (error) fail("change_attempt_status", error);
+      return data === true;
+    },
+
+    async hasAnswerSentences(attemptId) {
+      const { data, error } = await db
+        .from("sentences")
+        .select("id, answers!inner (attempt_id)")
+        .eq("answers.attempt_id", attemptId)
+        .eq("is_followup", false)
+        .limit(1);
+      if (error) fail("sentences lookup", error);
+      return data.length > 0;
+    },
+
+    async latestBodies(attemptId) {
+      const { data, error } = await db.from("answers").select("id").eq("attempt_id", attemptId).order("id");
+      if (error) fail("answers lookup", error);
+      return Promise.all(data.map(async (a) => ({ answerId: a.id, body: await latestBody(db, a.id) })));
+    },
+
+    async insertSentences(rows) {
+      const { error } = await db
+        .from("sentences")
+        .insert(rows.map((r) => ({ answer_id: r.answerId, position: r.position, body: r.body })));
+      if (!error) return "ok";
+      if (error.code === "23505") return "duplicate";
+      fail("sentences insert", error);
     },
   };
 }

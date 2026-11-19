@@ -42,22 +42,23 @@ function fakeRepo(opts: { answers?: Record<number, string | null>; insertResult?
   let status = "entered";
   const answers = opts.answers ?? { 101: null, 102: "이전 답" }; // 소문항 번호 → 최근 글
   const repo: ExamRepo = {
-    async setLanguage(_attemptId, lang) {
-      log.push(`setLanguage:${lang}`);
+    async setLanguage(attemptId, lang) {
+      log.push(`setLanguage:${attemptId}:${lang}`);
       if (language !== null) return false;
       language = lang;
       return true;
     },
-    async ensureAnswers() {
-      log.push("ensureAnswers");
+    async ensureAnswers(attemptId, examId) {
+      log.push(`ensureAnswers:${attemptId}:${examId}`);
     },
-    async changeStatus(_id, from, to) {
-      log.push(`changeStatus:${from}->${to}`);
+    async changeStatus(attemptId, from, to) {
+      log.push(`changeStatus:${attemptId}:${from}->${to}`);
       if (status !== from) return false;
       status = to;
       return true;
     },
-    async findAnswer(_attemptId, subquestionId) {
+    async findAnswer(attemptId, subquestionId) {
+      log.push(`findAnswer:${attemptId}:${subquestionId}`);
       if (!(subquestionId in answers)) return null;
       return { answerId: subquestionId + 1000, latestBody: answers[subquestionId] };
     },
@@ -77,7 +78,7 @@ describe("응시 언어 고르기", () => {
   it("입장함 + 아직 안 골랐으면 고른다", async () => {
     const { repo, log } = fakeRepo();
     expect(await chooseLanguageCore(session(), "zh", repo)).toEqual({ ok: true });
-    expect(log).toEqual(["setLanguage:zh"]);
+    expect(log).toEqual(["setLanguage:1:zh"]); // 응시 번호는 세션(쿠키)에서 온 값
   });
 
   it("이미 같은 언어를 골랐으면 그대로 ok (두 번 누름)", async () => {
@@ -121,7 +122,7 @@ describe("안내 확인 → 응시 시작", () => {
   it("답안 칸을 먼저 만들고 응시 중으로 바꾼다 (시작 시각은 상태 함수가 DB 시각으로 적는다)", async () => {
     const { repo, log } = fakeRepo();
     expect(await startExamCore(session({ language: "ko" }), repo)).toEqual({ ok: true });
-    expect(log).toEqual(["ensureAnswers", "changeStatus:entered->in_progress"]);
+    expect(log).toEqual(["ensureAnswers:1:10", "changeStatus:1:entered->in_progress"]);
   });
 
   it("다른 탭에서 먼저 시작했으면(상태 함수 false) 그대로 ok", async () => {
@@ -149,6 +150,12 @@ describe("답안 자동 저장", () => {
     const { repo, revisions } = fakeRepo();
     expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "새 답", pasted: true }, now, repo)).toEqual({ ok: true });
     expect(revisions).toEqual([{ answerId: 1101, body: "새 답", pasted: true }]);
+  });
+
+  it("답안 칸은 세션의 응시 번호와 요청의 소문항 번호로 찾는다 (서버 규칙 1)", async () => {
+    const { repo, log } = fakeRepo();
+    await saveAnswerCore(inProgress({ attemptId: 42 }), { subquestionId: 101, body: "답", pasted: false }, new Date("2026-11-19T10:30:00Z"), repo);
+    expect(log).toEqual(["findAnswer:42:101"]);
   });
 
   it("최근 글과 같고 붙여넣기도 아니면 쌓지 않는다", async () => {
@@ -214,6 +221,14 @@ describe("답안 자동 저장", () => {
   });
 });
 
+const turn = (turnNo: number, outcome: "answered" | "refused" | "failed") => ({
+  turnNo,
+  question: `질문 ${turnNo}`,
+  outcome,
+  reply: outcome === "failed" ? null : "답",
+  citedPages: [],
+});
+
 describe("화면 내용 만들기", () => {
   const content: ExamContent = {
     durationMinutes: 60,
@@ -225,18 +240,29 @@ describe("화면 내용 만들기", () => {
     },
     questions: [
       {
+        id: 1,
         position: 1,
         passage: "한국어 제시문",
         passageTr: { en: "English passage" },
         subquestions: [
-          { id: 102, position: 2, prompt: "소문항 2", promptTr: {}, scopeGuideTr: {}, charLimit: 400, bundle: "A", aiQuestionLimit: 0 },
+          { id: 102, position: 2, prompt: "소문항 2", promptTr: {}, scopeGuideTr: {}, charLimit: 400, bundle: "A", aiQuestionLimit: 10 },
           { id: 101, position: 1, prompt: "소문항 1", promptTr: { en: "Subquestion 1" }, scopeGuideTr: { en: "AI may: ..." }, charLimit: 400, bundle: "B", aiQuestionLimit: 10 },
         ],
       },
     ],
     answers: [
-      { subquestionId: 101, latestBody: "쓴 답", answeredCount: 3, turns: [] },
-      { subquestionId: 102, latestBody: null, answeredCount: 0, turns: [] },
+      {
+        subquestionId: 101,
+        latestBody: "쓴 답",
+        turns: [
+          turn(1, "answered"),
+          turn(2, "refused"),
+          turn(3, "answered"),
+          turn(4, "failed"),
+          turn(5, "answered"),
+        ],
+      },
+      { subquestionId: 102, latestBody: null, turns: [] },
     ],
   };
   const now = new Date("2026-11-19T10:59:00Z");
@@ -269,10 +295,42 @@ describe("화면 내용 만들기", () => {
     expect(en[0].aiScope.translatedGuide).toBe("AI may: ...");
   });
 
-  it("남은 AI 질문 = 횟수 - 답을 받은 질문 (0 아래로 내려가지 않음), 쓴 답은 이어 보여 준다", () => {
+  it("남은 AI 질문 = 횟수 - 답을 받은 질문만 (거절·장애는 세지 않는다), 쓴 답은 이어 보여 준다", () => {
     const subs = buildExamView(inProgress(), content, now).questions[0].subquestions;
     expect(subs[0]).toMatchObject({ aiQuestionsLeft: 7, latestBody: "쓴 답", charLimit: 400 });
+    expect(subs[0].turns.map((t) => t.turnNo)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("A 묶음은 횟수가 10으로 적혀 있어도 AI 꺼짐, 남은 질문 0", () => {
+    const subs = buildExamView(inProgress(), content, now).questions[0].subquestions;
     expect(subs[1]).toMatchObject({ aiQuestionsLeft: 0, latestBody: "" });
+    expect(subs[1].aiScope.enabled).toBe(false);
+  });
+
+  it("답을 받은 질문이 횟수를 넘었어도(횟수를 줄인 경우) 남은 질문은 0 아래로 내려가지 않는다", () => {
+    const over: ExamContent = {
+      ...content,
+      answers: [{ subquestionId: 101, latestBody: null, turns: Array.from({ length: 12 }, (_, i) => turn(i + 1, "answered")) }],
+    };
+    expect(buildExamView(inProgress(), over, now).questions[0].subquestions[0].aiQuestionsLeft).toBe(0);
+  });
+
+  it("문항이 여럿이면 문항 순서대로, 순서 값이 같으면 id 순 (데이터구조: 순서가 같으면 id 순)", () => {
+    const sub = (id: number, position: number) => ({
+      id, position, prompt: `p${id}`, promptTr: {}, scopeGuideTr: {}, charLimit: 400, bundle: "B" as const, aiQuestionLimit: 10,
+    });
+    const multi: ExamContent = {
+      ...content,
+      questions: [
+        { id: 7, position: 2, passage: "둘째", passageTr: {}, subquestions: [sub(203, 1), sub(201, 1)] },
+        { id: 5, position: 1, passage: "첫째 b", passageTr: {}, subquestions: [sub(102, 1)] },
+        { id: 3, position: 1, passage: "첫째 a", passageTr: {}, subquestions: [sub(101, 1)] },
+      ],
+      answers: [],
+    };
+    const view = buildExamView(inProgress(), multi, now);
+    expect(view.questions.map((q) => q.passage)).toEqual(["첫째 a", "첫째 b", "둘째"]);
+    expect(view.questions[2].subquestions.map((s) => s.subquestionId)).toEqual([201, 203]);
   });
 
   it("안내 화면에 보여 줄 시험 시간(분)이 들어 있다", () => {
