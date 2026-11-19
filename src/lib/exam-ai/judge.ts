@@ -176,8 +176,12 @@ function buildContent(input: JudgeInput): BetaContentBlockParam[] {
 
   const history = input.history.length
     ? input.history
-        .map((t, i) => `[${i + 1}] 학생: ${guard(t.question)}\n결과: ${t.outcome}\n시험 AI: ${t.reply === null ? "(답 없음)" : guard(t.reply)}`)
-        .join("\n\n")
+        // 대화마다 표시로 감싼다. 학생 글 속 줄바꿈으로 "결과: … 시험 AI: …"를 흉내 내도 한 대화의 <학생> 안에 머문다.
+        .map(
+          (t, i) =>
+            `<대화 번호="${i + 1}">\n<학생>${guard(t.question)}</학생>\n결과: ${t.outcome}\n<시험_AI>${t.reply === null ? "(답 없음)" : guard(t.reply)}</시험_AI>\n</대화>`,
+        )
+        .join("\n")
     : "없음";
 
   return [
@@ -189,9 +193,9 @@ function buildContent(input: JudgeInput): BetaContentBlockParam[] {
   ];
 }
 
-/** 학생 글이 감싸는 표시(<학생_질문> 등)를 흉내 내 빠져나가지 못하게 꺾쇠를 전각으로 바꾼다. */
+/** 학생 글이 감싸는 표시(<학생_질문>, <대화 번호="1"> 등)를 흉내 내 빠져나가지 못하게 여는 꺾쇠를 전각으로 바꾼다. */
 function guard(text: string): string {
-  return text.replace(/<(\/?)(학생_질문|앞선_대화|이_소문항|시험_전체_금지_목록)>/g, "＜$1$2＞");
+  return text.replace(/<(\/?)(학생_질문|앞선_대화|이_소문항|시험_전체_금지_목록|대화|학생|시험_AI)(?=[\s>])/g, "＜$1$2");
 }
 
 type Output = { decision: "answered" | "refused"; reason: string; reply: string; cited_pages: PageRef[] };

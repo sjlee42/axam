@@ -208,10 +208,17 @@ describe("시간 끝 제출 (화면 타이머가 0)", () => {
 
   it.each([
     ["마감 정각", 0],
-    ["마감 뒤", 5_000],
-  ])("%s이면 서버(system)가 제출한다", async (_name, after) => {
+    ["마감 뒤 5초", 5_000],
+    ["마감 뒤 15초 정각", 15_000],
+  ])("%s이면 아직 제출하지 않는다: 15초 여유 안에 늦게 온 마지막 저장을 DB가 받아야 한다", async (_name, after) => {
     const { repo, log } = fakeRepo();
-    expect(await submitOnTimeUpCore(session(), new Date(DEADLINE.getTime() + after), repo)).toEqual({ ok: true });
+    expect(await submitOnTimeUpCore(session(), new Date(DEADLINE.getTime() + after), repo)).toEqual({ ok: false, reason: "in_grace" });
+    expect(log).toEqual([]);
+  });
+
+  it("마감 + 15초가 지나면 서버(system)가 제출한다", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await submitOnTimeUpCore(session(), new Date(DEADLINE.getTime() + 15_001), repo)).toEqual({ ok: true });
     expect(log[0]).toBe("changeStatus#1:in_progress->followup:system");
   });
 
@@ -267,9 +274,17 @@ describe("확인 답 시간 끝 제출 (화면 타이머가 0)", () => {
     expect(log).toEqual([]);
   });
 
-  it("10분이 지났으면 서버(system)가 제출한다", async () => {
+  it("10분 정각부터 15초 동안은 아직 제출하지 않는다 (늦게 온 마지막 확인 답 저장을 받으려고)", async () => {
     const { repo, log } = fakeRepo({ status: "followup" });
-    expect(await submitFollowupOnTimeUpCore(followupSession(), FOLLOWUP_END, repo)).toEqual({ ok: true });
+    for (const after of [0, 15_000]) {
+      expect(await submitFollowupOnTimeUpCore(followupSession(), new Date(FOLLOWUP_END.getTime() + after), repo)).toEqual({ ok: false, reason: "in_grace" });
+    }
+    expect(log).toEqual([]);
+  });
+
+  it("10분 + 15초가 지나면 서버(system)가 제출한다", async () => {
+    const { repo, log } = fakeRepo({ status: "followup" });
+    expect(await submitFollowupOnTimeUpCore(followupSession(), new Date(FOLLOWUP_END.getTime() + 15_001), repo)).toEqual({ ok: true });
     expect(log[0]).toBe("changeStatus#1:followup->completed:system");
   });
 });

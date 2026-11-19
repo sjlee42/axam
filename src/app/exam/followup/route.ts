@@ -2,6 +2,7 @@
 // 서버 액션은 한 화면에서 차례로 돌아서, 그동안 다른 동작이 밀린다. 응시는 쿠키 세션에서만 꺼낸다 (서버 규칙 1). 요청 본문은 없다.
 import { prepareFollowup, type PrepareResult } from "@/lib/student/exam";
 import { StudentSessionError, type SessionProblem } from "@/lib/student/session";
+import { sameOrigin } from "../same-origin";
 
 /** Claude 30초 + 문장 나누기·DB 쓰기 여유. */
 export const maxDuration = 60;
@@ -11,7 +12,7 @@ export type PrepareResponse = PrepareResult | { ok: false; reason: SessionProble
 export async function POST(request: Request): Promise<Response> {
   // 다른 사이트의 페이지가 학생 브라우저로 보내는 요청을 받지 않는다 (쿠키는 sameSite=lax지만 한 겹 더).
   const origin = request.headers.get("origin");
-  if (origin === null || new URL(origin).host !== request.headers.get("host")) {
+  if (!sameOrigin(origin, request.headers.get("host"))) {
     return Response.json({ ok: false, reason: "wrong_stage" } satisfies PrepareResponse, { status: 403 });
   }
   try {

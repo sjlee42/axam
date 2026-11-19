@@ -50,6 +50,19 @@ export function useTimedSheet(opts: {
   const [timeUp, setTimeUp] = useState(opts.remainingSeconds <= 0);
   const [submitState, setSubmitState] = useState<SubmitState>("idle");
 
+  // 서버가 남은 시간을 새로 보냈는데(화면 다시 받기) 시간이 남아 있으면 시간 끝 잠금을 푼다: 시간 연장을 받았거나,
+  // 브라우저 타이머가 서버 시각보다 조금 일찍 0이 된 경우. 세션 문제로 잠근 것은 풀지 않는다.
+  const [seenRemaining, setSeenRemaining] = useState(opts.remainingSeconds);
+  if (opts.remainingSeconds !== seenRemaining) {
+    setSeenRemaining(opts.remainingSeconds);
+    if (opts.remainingSeconds > 0 && timeUp && problem === null) {
+      setLeft(opts.remainingSeconds);
+      setTimeUp(false);
+      setLocked(false);
+      setSubmitState("idle");
+    }
+  }
+
   // 남은 시간: 서버가 센 초에서 브라우저 시계로 줄여 간다 (브라우저 시각 자체는 믿지 않는다).
   useEffect(() => {
     const endAt = performance.now() + opts.remainingSeconds * 1000;
@@ -70,6 +83,8 @@ export function useTimedSheet(opts: {
   const retry = useRef<(id: number) => void>(() => {});
   /** 마지막 저장이 실패한 칸. 화면 상태(setFields)는 다음 그리기 뒤에야 보이므로 제출 판단은 이것으로 한다. */
   const saveFailed = useRef(new Set<number>());
+  /** 칸마다 서버에 저장된 마지막 글. 같은 글을 또 보내지 않는다 (붙여넣기 표시가 붙은 같은 줄이 두 번 쌓이지 않게). */
+  const lastSaved = useRef<Record<number, string>>({ ...opts.initial });
 
   const save = useCallback(
     (id: number) => {
@@ -77,6 +92,12 @@ export function useTimedSheet(opts: {
       chain.current = chain.current.then(async () => {
         const f = fieldsRef.current[id];
         if (!f || f.state === "saved") return;
+        if (f.body === lastSaved.current[id]) {
+          // 이미 저장된 글 (시간 끝에 잠금과 제출이 같은 칸을 두 번 줄 세운 경우 등)
+          saveFailed.current.delete(id);
+          setFields((prev) => (prev[id].body === f.body ? { ...prev, [id]: { ...prev[id], pasted: false, state: "saved" } } : prev));
+          return;
+        }
         const sent = { body: f.body, pasted: f.pasted };
         setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "saving" } }));
         let r: ActionResult;
@@ -89,6 +110,7 @@ export function useTimedSheet(opts: {
           return;
         }
         if (r.ok) {
+          lastSaved.current[id] = sent.body;
           saveFailed.current.delete(id);
           setFields((prev) => {
             const cur = prev[id];
@@ -118,7 +140,7 @@ export function useTimedSheet(opts: {
     retry.current = save;
   }, [save]);
 
-  // 시간이 끝나는 순간 저장 전 글을 마지막으로 보낸다 (DB가 15초 여유 안에서 받는다).
+  // 시간이 끝나는 순간 저장 전 글을 마지막으로 보낸다 (서버는 마감 + 15초까지 상태를 바꾸지 않고, DB도 그때까지 받는다).
   useEffect(() => {
     if (!locked) return;
     for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
@@ -134,7 +156,8 @@ export function useTimedSheet(opts: {
     for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
     chain.current = chain.current.then(async () => {
       // 버튼 제출인데 저장하지 못한 칸이 있으면 멈춘다. 제출하면 DB가 줄을 더 받지 않아 그 글이 사라진다.
-      // 시간 끝 제출은 멈추지 않는다 (마감은 지켜야 하고, 마지막 저장은 DB가 15초 여유 안에서 받는다).
+      // 시간 끝 제출은 멈추지 않는다 (마감은 지켜야 한다). 서버가 마감 + 15초까지는 in_grace로 미루므로,
+      // 그동안 다시 보낼 때마다 실패한 저장도 다시 보낸다.
       if (kind === "button" && saveFailed.current.size > 0) {
         setSubmitState("saveFailed");
         setLocked(false);
@@ -152,7 +175,11 @@ export function useTimedSheet(opts: {
         return;
       }
       if (kind === "timeup") {
-        // 서버 시각으로 아직 마감 전이었거나 네트워크 실패: 잠시 뒤 다시 보낸다.
+        if (r && !r.ok && r.reason === "wrong_stage") {
+          // 서버 시각으로 아직 마감 전: 시간 연장을 받았을 수 있다. 남은 시간을 다시 받는다 (시간이 남았으면 위에서 잠금을 푼다).
+          router.refresh();
+        }
+        // 여유 15초 안(in_grace)이거나 네트워크 실패: 잠시 뒤 다시 보낸다.
         submitRetry.current = setTimeout(() => submitTimeUp.current(), TIMEUP_RETRY_MS);
         return;
       }

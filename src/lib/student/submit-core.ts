@@ -100,17 +100,32 @@ export async function catchUpSubmission(session: StudentSession, now: Date, repo
   return true;
 }
 
-/** 화면 타이머가 0이 되어 보낸 제출. 서버 시각으로 마감이 지났을 때만 서버(system) 제출로 처리한다. */
+/**
+ * 시간 끝 제출의 때 판단 (서버 시각). 마감 전이면 wrong_stage: 화면이 남은 시간을 다시 받는다 (그사이 시간 연장을 받았을 수 있다).
+ * 마감 + 15초까지는 in_grace: 상태를 바꾸지 않는다. 상태를 바꾸면 DB가 그 단계의 줄을 더 받지 않아, 마감 직전에 친 글의
+ * 늦게 온 저장(여유 15초가 받으려던 것)이 막힌다. 화면은 잠시 뒤 다시 보내고, 그동안 실패한 저장도 다시 보낸다.
+ */
+function timeUpGate(deadline: Date | null, now: Date): WriteResult | null {
+  if (!deadline) return null;
+  if (now < deadline) return { ok: false, reason: "wrong_stage" };
+  if (!isPastDeadline(now, deadline, DEADLINE_GRACE_SECONDS)) return { ok: false, reason: "in_grace" };
+  return null;
+}
+
+/** 화면 타이머가 0이 되어 보낸 제출. 서버 시각으로 마감 + 15초가 지났을 때만 서버(system) 제출로 처리한다. */
 export async function submitOnTimeUpCore(session: StudentSession, now: Date, repo: SubmitRepo): Promise<WriteResult> {
-  if (session.status === "in_progress" && session.deadline && now < session.deadline) {
-    return { ok: false, reason: "wrong_stage" };
+  if (session.status === "in_progress") {
+    const gate = timeUpGate(session.deadline, now);
+    if (gate) return gate;
   }
   return submitCore(session, "system", repo);
 }
 
-/** 확인 질문 화면 타이머가 0이 되어 보낸 제출. 서버 시각으로 10분이 지났을 때만 서버(system) 제출로 처리한다. */
+/** 확인 질문 화면 타이머가 0이 되어 보낸 제출. 서버 시각으로 10분 + 15초가 지났을 때만 서버(system) 제출로 처리한다. */
 export async function submitFollowupOnTimeUpCore(session: StudentSession, now: Date, repo: SubmitRepo): Promise<WriteResult> {
-  const deadline = followupDeadline(session.followupStartedAt);
-  if (session.status === "followup" && deadline && now < deadline) return { ok: false, reason: "wrong_stage" };
+  if (session.status === "followup") {
+    const gate = timeUpGate(followupDeadline(session.followupStartedAt), now);
+    if (gate) return gate;
+  }
   return submitFollowupCore(session, "system", repo);
 }

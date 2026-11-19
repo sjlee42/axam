@@ -41,7 +41,7 @@ export type FollowupRepo = {
   loadPrepareContext(attemptId: number, examId: number, language: ExamLanguage): Promise<{ rules: Record<Bundle, BundleRules>; answers: FollowupAnswerContext[] }>;
   /** 비어 있는 사람의 몫 표시만 적는다 (한 번 적히면 고정). 돌려주는 것은 적은 뒤 DB에 있는 값이다 (다른 요청이 먼저 적었을 수 있다). */
   markHumanParts(rows: { sentenceId: number; isHumanPart: boolean }[]): Promise<Map<number, boolean>>;
-  /** 확인 질문 한 줄. 칸마다 하나라 다른 요청이 먼저 넣었으면 "duplicate". 인용 문장(sentenceId) 또는 공통 질문(sampleId) 하나. */
+  /** 확인 질문 한 줄. 칸마다 하나라 다른 요청이 먼저 넣었거나 10분이 이미 시작됐으면 "duplicate". 인용 문장(sentenceId) 또는 공통 질문(sampleId) 하나. */
   insertQuestion(row: { answerId: number; kind: FollowupKind; body: string; sentenceId: number | null; sampleId: number | null }): Promise<"ok" | "duplicate">;
   /** 10분 시작 (followup_started_at, 비어 있을 때만 적는다). */
   startFollowup(attemptId: number): Promise<void>;

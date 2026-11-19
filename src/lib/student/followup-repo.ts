@@ -97,6 +97,15 @@ export function createFollowupRepo(db: Db): FollowupRepo {
     },
 
     async insertQuestion(row) {
+      // 10분이 이미 시작됐으면 넣지 않는다: 서버가 여럿이면 다른 서버의 준비가 먼저 끝나 10분을 시작했을 수 있고,
+      // 그 뒤에 질문이 늘면 학생이 보던 확인 질문이 도중에 바뀐다. (확인과 넣기 사이의 아주 짧은 틈은 남는다. 막으려면 DB 규칙이 필요하다)
+      const { data: started, error: readError } = await db
+        .from("answers")
+        .select("attempts!inner (followup_started_at)")
+        .eq("id", row.answerId)
+        .single();
+      if (readError) fail("answers read", readError);
+      if (started.attempts.followup_started_at !== null) return "duplicate";
       const { error } = await db.from("followup_questions").insert({
         answer_id: row.answerId,
         kind: row.kind,

@@ -19,7 +19,7 @@ const LANGUAGES: readonly ExamLanguage[] = ["ko", "en", "zh"];
 
 export type WriteResult =
   | { ok: true }
-  | { ok: false; reason: "past_deadline" | "wrong_stage" | "unknown_subquestion" | "invalid_input" };
+  | { ok: false; reason: "past_deadline" | "wrong_stage" | "unknown_subquestion" | "invalid_input" | "in_grace" };
 
 export type TurnView = {
   turnNo: number;

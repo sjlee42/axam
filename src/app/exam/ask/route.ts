@@ -4,6 +4,7 @@
 // 응시는 쿠키 세션에서만 꺼낸다 (서버 규칙 1). 요청 본문에는 소문항 번호와 질문만 있다.
 import { askExamAi, type AskResult } from "@/lib/student/exam";
 import { StudentSessionError, type SessionProblem } from "@/lib/student/session";
+import { sameOrigin } from "../same-origin";
 
 /** Claude 30초 + 자료 읽기·DB 쓰기 여유. */
 export const maxDuration = 60;
@@ -13,7 +14,7 @@ export type AskResponse = AskResult | { ok: false; reason: SessionProblem };
 export async function POST(request: Request): Promise<Response> {
   // 다른 사이트의 페이지가 학생 브라우저로 보내는 요청을 받지 않는다 (쿠키는 sameSite=lax지만 한 겹 더).
   const origin = request.headers.get("origin");
-  if (origin === null || new URL(origin).host !== request.headers.get("host")) {
+  if (!sameOrigin(origin, request.headers.get("host"))) {
     return Response.json({ ok: false, reason: "invalid_input" } satisfies AskResponse, { status: 403 });
   }
   let body: unknown;
