@@ -130,6 +130,19 @@ export async function submitOnTimeUp(): Promise<WriteResult> {
  */
 export async function prepareFollowup(): Promise<PrepareResult> {
   const session = await requireStudentSession();
+  // 같은 응시의 준비가 이미 돌고 있으면 그 결과를 같이 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행).
+  // 따로 돌리면 소문항마다 AI를 두 번 부른다. 서버가 여럿이면 서로 모르지만, 그때도 질문은 칸마다 하나만 들어간다(DB가 막는다).
+  let running = preparing.get(session.attemptId);
+  if (!running) {
+    running = runPrepare(session).finally(() => preparing.delete(session.attemptId));
+    preparing.set(session.attemptId, running);
+  }
+  return running;
+}
+
+const preparing = new Map<number, Promise<PrepareResult>>();
+
+async function runPrepare(session: Awaited<ReturnType<typeof requireStudentSession>>): Promise<PrepareResult> {
   const db = createAdminClient();
   const submitRepo = createSubmitRepo(db);
   const log = createAiCallLogger(db);
