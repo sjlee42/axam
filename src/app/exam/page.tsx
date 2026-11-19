@@ -1,0 +1,107 @@
+import Link from "next/link";
+import { Suspense } from "react";
+
+import { getExamView } from "@/lib/student/exam";
+import { StudentSessionError } from "@/lib/student/session";
+
+import { entryText, t } from "./i18n";
+import { AnswerSheet, LanguageChooser, StartButton } from "./screens";
+
+// 응시 화면 (S3). 쿠키를 읽으므로 Suspense 안에서 그린다 (cacheComponents). 남은 시간은 서버 시각으로 센 값을 내려보낸다.
+export default function ExamPage() {
+  return (
+    <main className="flex flex-1 flex-col bg-zinc-50">
+      <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
+        <ExamScreen />
+      </Suspense>
+    </main>
+  );
+}
+
+async function ExamScreen() {
+  let view;
+  try {
+    view = await getExamView();
+  } catch (e) {
+    if (e instanceof StudentSessionError) return <SessionProblem problem={e.problem} />;
+    throw e;
+  }
+  const text = t(view.language);
+
+  if (view.status === "entered" && view.language === null) return <LanguageChooser />;
+
+  if (view.status === "entered") {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
+        <h1 className="text-2xl font-semibold">{text.guideTitle}</h1>
+        <p>{text.durationNote(view.durationMinutes)}</p>
+        {view.questions.flatMap((q) =>
+          q.subquestions.map((s) => (
+            <section key={s.subquestionId} className="rounded-lg border border-zinc-200 bg-white p-5">
+              <h2 className="font-semibold">{text.subquestion(s.position)}</h2>
+              <p className="mt-1 text-zinc-700">{s.prompt}</p>
+              <AiScope scope={s.aiScope} limit={s.aiQuestionsLeft} text={text} />
+            </section>
+          )),
+        )}
+        <ul className="flex list-disc flex-col gap-2 pl-5 text-sm text-zinc-700">
+          <li>{text.followupNotice}</li>
+          <li>{text.refusalNotice}</li>
+          <li>{text.translationCheckNotice}</li>
+        </ul>
+        <StartButton language={view.language!} />
+      </div>
+    );
+  }
+
+  if (view.status === "in_progress") return <AnswerSheet view={view} />;
+
+  return <p className="mx-auto max-w-3xl px-4 py-10">{text.submitted}</p>;
+}
+
+function AiScope(props: {
+  scope: { enabled: boolean; allowed: string[]; forbidden: string[]; translatedGuide: string | null };
+  limit: number;
+  text: ReturnType<typeof t>;
+}) {
+  const { scope, limit, text } = props;
+  if (!scope.enabled) return <p className="mt-3 text-sm font-medium text-zinc-600">{text.aiOff}</p>;
+  return (
+    <div className="mt-3 flex flex-col gap-2 text-sm">
+      {scope.translatedGuide ? (
+        <p className="whitespace-pre-line">{scope.translatedGuide}</p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="font-medium text-emerald-800">{text.aiAllowed}</p>
+            <ul className="list-disc pl-5">
+              {scope.allowed.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="font-medium text-red-800">{text.aiForbidden}</p>
+            <ul className="list-disc pl-5">
+              {scope.forbidden.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      <p className="text-zinc-600">{text.aiLimit(limit)}</p>
+    </div>
+  );
+}
+
+function SessionProblem({ problem }: { problem: keyof typeof entryText.session }) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col gap-4 px-4 py-16">
+      <p role="alert">{entryText.session[problem]}</p>
+      <Link href="/" className="underline">
+        {entryText.backToEntry}
+      </Link>
+    </div>
+  );
+}

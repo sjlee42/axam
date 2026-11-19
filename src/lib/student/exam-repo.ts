@@ -1,0 +1,177 @@
+// exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
+// 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns.
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { BundleRules, PageRef } from "../exam-ai/judge";
+import type { Database } from "../supabase/database.types";
+import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
+
+type Db = SupabaseClient<Database>;
+type Bundle = Database["public"]["Enums"]["bundle"];
+
+function fail(what: string, error: { message: string }): never {
+  throw new Error(`${what} failed: ${error.message}`);
+}
+
+async function latestBody(db: Db, answerId: number): Promise<string | null> {
+  const { data, error } = await db
+    .from("answer_revisions")
+    .select("body")
+    .eq("answer_id", answerId)
+    .eq("is_followup", false)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) fail("answer_revisions lookup", error);
+  return data?.body ?? null;
+}
+
+export function createExamRepo(db: Db): ExamRepo {
+  return {
+    async setLanguage(attemptId, language) {
+      const { data, error } = await db
+        .from("attempts")
+        .update({ language })
+        .eq("id", attemptId)
+        .is("language", null)
+        .select("id");
+      if (error) fail("attempts language update", error);
+      return data.length === 1;
+    },
+
+    async ensureAnswers(attemptId, examId) {
+      const { data: subs, error } = await db
+        .from("subquestions")
+        .select("id, questions!inner (exam_id)")
+        .eq("questions.exam_id", examId);
+      if (error) fail("subquestions lookup", error);
+      if (subs.length === 0) return;
+      const { error: upsertError } = await db
+        .from("answers")
+        .upsert(
+          subs.map((s) => ({ attempt_id: attemptId, subquestion_id: s.id })),
+          { onConflict: "attempt_id,subquestion_id", ignoreDuplicates: true },
+        );
+      if (upsertError) fail("answers insert", upsertError);
+    },
+
+    async changeStatus(attemptId, from, to) {
+      const { data, error } = await db.rpc("change_attempt_status", {
+        p_attempt_id: attemptId,
+        p_from: from,
+        p_to: to,
+        p_actor: "student",
+      });
+      if (error) fail("change_attempt_status", error);
+      return data === true;
+    },
+
+    async findAnswer(attemptId, subquestionId) {
+      const { data, error } = await db
+        .from("answers")
+        .select("id")
+        .eq("attempt_id", attemptId)
+        .eq("subquestion_id", subquestionId)
+        .maybeSingle();
+      if (error) fail("answers lookup", error);
+      if (!data) return null;
+      return { answerId: data.id, latestBody: await latestBody(db, data.id) };
+    },
+
+    async insertRevision(answerId, body, pasted) {
+      const { error } = await db.from("answer_revisions").insert({ answer_id: answerId, body, pasted });
+      if (!error) return "ok";
+      if (error.message.includes("past deadline")) return "past_deadline";
+      if (error.message.includes("wrong stage")) return "wrong_stage";
+      fail("answer_revisions insert", error);
+    },
+
+    async loadExamContent(examId, attemptId) {
+      const [exam, questions, answers] = await Promise.all([
+        db.from("exams").select("duration_minutes, rulebooks (rules)").eq("id", examId).single(),
+        db
+          .from("questions")
+          .select("id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit)")
+          .eq("exam_id", examId),
+        db.from("answers").select("id, subquestion_id").eq("attempt_id", attemptId),
+      ]);
+      if (exam.error) fail("exams lookup", exam.error);
+      if (questions.error) fail("questions lookup", questions.error);
+      if (answers.error) fail("answers lookup", answers.error);
+
+      const questionIds = questions.data.map((q) => q.id);
+      const subquestionIds = questions.data.flatMap((q) => q.subquestions.map((s) => s.id));
+      const answerIds = answers.data.map((a) => a.id);
+
+      const [translations, turns, bodies] = await Promise.all([
+        db
+          .from("content_translations")
+          .select("question_id, subquestion_id, part, language, body")
+          .in("part", ["passage", "prompt", "scope_guide"])
+          .or(`question_id.in.(${questionIds.join(",") || 0}),subquestion_id.in.(${subquestionIds.join(",") || 0})`),
+        answerIds.length
+          ? db
+              .from("ai_turns")
+              .select("id, answer_id, question, outcome, reply, cited_pages")
+              .in("answer_id", answerIds)
+              .order("id")
+          : Promise.resolve({ data: [], error: null }),
+        Promise.all(answerIds.map((id) => latestBody(db, id))),
+      ]);
+      if (translations.error) fail("content_translations lookup", translations.error);
+      if (turns.error) fail("ai_turns lookup", turns.error);
+
+      const tr = (part: string, key: "question_id" | "subquestion_id", id: number) => {
+        const out: ExamContent["questions"][number]["passageTr"] = {};
+        for (const t of translations.data) {
+          if (t.part === part && t[key] === id && t.language !== "ko") out[t.language] = t.body;
+        }
+        return out;
+      };
+
+      const turnsByAnswer = new Map<number, TurnView[]>();
+      for (const t of turns.data ?? []) {
+        const list = turnsByAnswer.get(t.answer_id) ?? [];
+        list.push({
+          turnNo: list.length + 1,
+          question: t.question,
+          outcome: t.outcome as TurnView["outcome"],
+          reply: t.reply,
+          citedPages: t.cited_pages as PageRef[],
+        });
+        turnsByAnswer.set(t.answer_id, list);
+      }
+
+      const rules = (exam.data.rulebooks as unknown as { rules: Record<Bundle, BundleRules> }).rules;
+
+      return {
+        durationMinutes: exam.data.duration_minutes,
+        rules,
+        questions: questions.data.map((q) => ({
+          position: q.position,
+          passage: q.passage,
+          passageTr: tr("passage", "question_id", q.id),
+          subquestions: q.subquestions.map((s) => ({
+            id: s.id,
+            position: s.position,
+            prompt: s.prompt,
+            promptTr: tr("prompt", "subquestion_id", s.id),
+            scopeGuideTr: tr("scope_guide", "subquestion_id", s.id),
+            charLimit: s.char_limit,
+            bundle: s.bundle,
+            aiQuestionLimit: s.ai_question_limit,
+          })),
+        })),
+        answers: answers.data.map((a, i) => {
+          const list = turnsByAnswer.get(a.id) ?? [];
+          return {
+            subquestionId: a.subquestion_id,
+            latestBody: bodies[i],
+            answeredCount: list.filter((t) => t.outcome === "answered").length,
+            turns: list,
+          };
+        }),
+      };
+    },
+  };
+}

@@ -1,0 +1,291 @@
+// B-2 응시: 언어 고르기 → 안내 확인(응시 시작) → 답안 자동 저장 → 화면 내용 (FRD 6절)
+// DB는 가짜 저장소. 세션(응시 번호)은 쿠키에서 온 것만 받는다 (서버 규칙 1): 함수 매개값에는 소문항 번호뿐이다.
+import { describe, expect, it } from "vitest";
+
+import { DEADLINE_GRACE_SECONDS } from "../rules";
+import {
+  buildExamView,
+  chooseLanguageCore,
+  MAX_ANSWER_CHARS,
+  saveAnswerCore,
+  startExamCore,
+  type ExamContent,
+  type ExamRepo,
+} from "./exam-core";
+import type { StudentSession } from "./session-core";
+
+const STARTED = new Date("2026-11-19T10:00:00Z");
+const DEADLINE = new Date("2026-11-19T11:00:00Z");
+
+function session(over: Partial<StudentSession> = {}): StudentSession {
+  return {
+    attemptId: 1,
+    examId: 10,
+    sessionNo: 1,
+    pseudonym: "DEV-01",
+    status: "entered",
+    language: null,
+    startedAt: null,
+    followupStartedAt: null,
+    deadline: null,
+    ...over,
+  };
+}
+
+const inProgress = (over: Partial<StudentSession> = {}) =>
+  session({ status: "in_progress", language: "ko", startedAt: STARTED, deadline: DEADLINE, ...over });
+
+function fakeRepo(opts: { answers?: Record<number, string | null>; insertResult?: "ok" | "past_deadline" | "wrong_stage" } = {}) {
+  const log: string[] = [];
+  const revisions: { answerId: number; body: string; pasted: boolean }[] = [];
+  let language: string | null = null;
+  let status = "entered";
+  const answers = opts.answers ?? { 101: null, 102: "이전 답" }; // 소문항 번호 → 최근 글
+  const repo: ExamRepo = {
+    async setLanguage(_attemptId, lang) {
+      log.push(`setLanguage:${lang}`);
+      if (language !== null) return false;
+      language = lang;
+      return true;
+    },
+    async ensureAnswers() {
+      log.push("ensureAnswers");
+    },
+    async changeStatus(_id, from, to) {
+      log.push(`changeStatus:${from}->${to}`);
+      if (status !== from) return false;
+      status = to;
+      return true;
+    },
+    async findAnswer(_attemptId, subquestionId) {
+      if (!(subquestionId in answers)) return null;
+      return { answerId: subquestionId + 1000, latestBody: answers[subquestionId] };
+    },
+    async insertRevision(answerId, body, pasted) {
+      const r = opts.insertResult ?? "ok";
+      if (r === "ok") revisions.push({ answerId, body, pasted });
+      return r;
+    },
+    async loadExamContent() {
+      throw new Error("not used");
+    },
+  };
+  return { repo, log, revisions, setStatus: (s: string) => (status = s) };
+}
+
+describe("응시 언어 고르기", () => {
+  it("입장함 + 아직 안 골랐으면 고른다", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await chooseLanguageCore(session(), "zh", repo)).toEqual({ ok: true });
+    expect(log).toEqual(["setLanguage:zh"]);
+  });
+
+  it("이미 같은 언어를 골랐으면 그대로 ok (두 번 누름)", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await chooseLanguageCore(session({ language: "en" }), "en", repo)).toEqual({ ok: true });
+    expect(log).toEqual([]);
+  });
+
+  it("이미 다른 언어를 골랐으면 바꾸지 않는다 (고른 뒤에는 고정)", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await chooseLanguageCore(session({ language: "en" }), "ko", repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+
+  it("DB에서 이미 골라져 있으면(다른 탭) wrong_stage", async () => {
+    const { repo } = fakeRepo();
+    await chooseLanguageCore(session(), "ko", repo);
+    expect(await chooseLanguageCore(session(), "en", repo)).toEqual({ ok: false, reason: "wrong_stage" });
+  });
+
+  it.each([["in_progress"], ["followup"], ["completed"]] as const)("%s에서는 고를 수 없다", async (status) => {
+    const { repo, log } = fakeRepo();
+    expect(await chooseLanguageCore(session({ status }), "ko", repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+
+  it.each([["fr"], [""], ["KO"], [null]])("없는 언어 %j는 invalid_input", async (lang) => {
+    const { repo, log } = fakeRepo();
+    expect(await chooseLanguageCore(session(), lang as never, repo)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(log).toEqual([]);
+  });
+});
+
+describe("안내 확인 → 응시 시작", () => {
+  it("언어를 고르기 전에는 시작할 수 없다", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await startExamCore(session(), repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(log).toEqual([]);
+  });
+
+  it("답안 칸을 먼저 만들고 응시 중으로 바꾼다 (시작 시각은 상태 함수가 DB 시각으로 적는다)", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await startExamCore(session({ language: "ko" }), repo)).toEqual({ ok: true });
+    expect(log).toEqual(["ensureAnswers", "changeStatus:entered->in_progress"]);
+  });
+
+  it("다른 탭에서 먼저 시작했으면(상태 함수 false) 그대로 ok", async () => {
+    const { repo, setStatus } = fakeRepo();
+    setStatus("in_progress");
+    expect(await startExamCore(session({ language: "ko" }), repo)).toEqual({ ok: true });
+  });
+
+  it("이미 응시 중이면 아무것도 하지 않고 ok", async () => {
+    const { repo, log } = fakeRepo();
+    expect(await startExamCore(inProgress(), repo)).toEqual({ ok: true });
+    expect(log).toEqual([]);
+  });
+
+  it.each([["issued"], ["followup"], ["completed"]] as const)("%s에서는 시작할 수 없다", async (status) => {
+    const { repo } = fakeRepo();
+    expect(await startExamCore(session({ status, language: "ko" }), repo)).toEqual({ ok: false, reason: "wrong_stage" });
+  });
+});
+
+describe("답안 자동 저장", () => {
+  const now = new Date("2026-11-19T10:30:00Z");
+
+  it("응시 중이고 글이 바뀌었으면 한 줄 쌓는다 (붙여넣기 표시 포함)", async () => {
+    const { repo, revisions } = fakeRepo();
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "새 답", pasted: true }, now, repo)).toEqual({ ok: true });
+    expect(revisions).toEqual([{ answerId: 1101, body: "새 답", pasted: true }]);
+  });
+
+  it("최근 글과 같고 붙여넣기도 아니면 쌓지 않는다", async () => {
+    const { repo, revisions } = fakeRepo();
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 102, body: "이전 답", pasted: false }, now, repo)).toEqual({ ok: true });
+    expect(revisions).toEqual([]);
+  });
+
+  it("빈 칸에 빈 글은 쌓지 않는다", async () => {
+    const { repo, revisions } = fakeRepo();
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "", pasted: false }, now, repo)).toEqual({ ok: true });
+    expect(revisions).toEqual([]);
+  });
+
+  it.each([["entered"], ["followup"], ["completed"]] as const)("%s에서는 저장하지 않는다", async (status) => {
+    const { repo, revisions } = fakeRepo();
+    const s = session({ status, language: "ko", startedAt: STARTED });
+    expect(await saveAnswerCore(s, { subquestionId: 101, body: "답", pasted: false }, now, repo)).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(revisions).toEqual([]);
+  });
+
+  it("마감 + 여유 15초 안은 받고, 넘으면 past_deadline (DB에 보내지도 않는다)", async () => {
+    const { repo, revisions } = fakeRepo();
+    const inGrace = new Date(DEADLINE.getTime() + DEADLINE_GRACE_SECONDS * 1000);
+    const late = new Date(inGrace.getTime() + 1000);
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "막판", pasted: false }, inGrace, repo)).toEqual({ ok: true });
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "늦음", pasted: false }, late, repo)).toEqual({ ok: false, reason: "past_deadline" });
+    expect(revisions.map((r) => r.body)).toEqual(["막판"]);
+  });
+
+  it("이 응시의 답안 칸이 아닌 소문항(다른 시험)은 unknown_subquestion", async () => {
+    const { repo, revisions } = fakeRepo();
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 999, body: "답", pasted: false }, now, repo)).toEqual({ ok: false, reason: "unknown_subquestion" });
+    expect(revisions).toEqual([]);
+  });
+
+  it("DB가 마감으로 막았으면 past_deadline, 단계로 막았으면 wrong_stage", async () => {
+    const late = fakeRepo({ insertResult: "past_deadline" });
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "답", pasted: false }, now, late.repo)).toEqual({ ok: false, reason: "past_deadline" });
+    const stage = fakeRepo({ insertResult: "wrong_stage" });
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "답", pasted: false }, now, stage.repo)).toEqual({ ok: false, reason: "wrong_stage" });
+  });
+
+  it(`${MAX_ANSWER_CHARS}자를 넘는 글은 invalid_input (분량 제한은 경고만 하지만 터무니없는 크기는 막는다)`, async () => {
+    const { repo, revisions } = fakeRepo();
+    const ok = "가".repeat(MAX_ANSWER_CHARS);
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: ok, pasted: false }, now, repo)).toEqual({ ok: true });
+    expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: ok + "가", pasted: false }, now, repo)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(revisions).toHaveLength(1);
+  });
+
+  it.each([
+    [{ subquestionId: "101", body: "답", pasted: false }],
+    [{ subquestionId: 0, body: "답", pasted: false }],
+    [{ subquestionId: 1.5, body: "답", pasted: false }],
+    [{ subquestionId: 101, body: 3, pasted: false }],
+    [{ subquestionId: 101, body: "답", pasted: "yes" }],
+    [null],
+  ])("모양이 틀린 요청 %j는 invalid_input", async (input) => {
+    const { repo, revisions } = fakeRepo();
+    expect(await saveAnswerCore(inProgress(), input as never, now, repo)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(revisions).toEqual([]);
+  });
+});
+
+describe("화면 내용 만들기", () => {
+  const content: ExamContent = {
+    durationMinutes: 60,
+    rules: {
+      A: { allowed: [], forbidden: ["전부 (AI 꺼짐)"], followup_kinds: ["reason"] },
+      B: { allowed: ["개념의 정의와 설명"], forbidden: ["답안 작성·수정"], followup_kinds: ["reason"] },
+      C: { allowed: [], forbidden: [], followup_kinds: ["reason"] },
+      D: { allowed: [], forbidden: [], followup_kinds: ["reason"] },
+    },
+    questions: [
+      {
+        position: 1,
+        passage: "한국어 제시문",
+        passageTr: { en: "English passage" },
+        subquestions: [
+          { id: 102, position: 2, prompt: "소문항 2", promptTr: {}, scopeGuideTr: {}, charLimit: 400, bundle: "A", aiQuestionLimit: 0 },
+          { id: 101, position: 1, prompt: "소문항 1", promptTr: { en: "Subquestion 1" }, scopeGuideTr: { en: "AI may: ..." }, charLimit: 400, bundle: "B", aiQuestionLimit: 10 },
+        ],
+      },
+    ],
+    answers: [
+      { subquestionId: 101, latestBody: "쓴 답", answeredCount: 3, turns: [] },
+      { subquestionId: 102, latestBody: null, answeredCount: 0, turns: [] },
+    ],
+  };
+  const now = new Date("2026-11-19T10:59:00Z");
+
+  it("한국어 응시: 원문, 소문항은 순서대로, 남은 시간은 서버 시각 기준", () => {
+    const view = buildExamView(inProgress(), content, now);
+    expect(view.remainingSeconds).toBe(60);
+    const q = view.questions[0];
+    expect(q.passage).toBe("한국어 제시문");
+    expect(q.subquestions.map((s) => [s.subquestionId, s.prompt])).toEqual([
+      [101, "소문항 1"],
+      [102, "소문항 2"],
+    ]);
+  });
+
+  it("외국어 응시: 번역이 있으면 번역, 없으면 원문", () => {
+    const view = buildExamView(inProgress({ language: "en" }), content, now);
+    const q = view.questions[0];
+    expect(q.passage).toBe("English passage");
+    expect(q.subquestions[0].prompt).toBe("Subquestion 1");
+    expect(q.subquestions[1].prompt).toBe("소문항 2");
+    expect(buildExamView(inProgress({ language: "zh" }), content, now).questions[0].passage).toBe("한국어 제시문");
+  });
+
+  it("AI 범위: 묶음 규칙표 문구, A 묶음은 꺼짐, 외국어는 범위 안내 번역", () => {
+    const ko = buildExamView(inProgress(), content, now).questions[0].subquestions;
+    expect(ko[0].aiScope).toEqual({ enabled: true, allowed: ["개념의 정의와 설명"], forbidden: ["답안 작성·수정"], translatedGuide: null });
+    expect(ko[1].aiScope.enabled).toBe(false);
+    const en = buildExamView(inProgress({ language: "en" }), content, now).questions[0].subquestions;
+    expect(en[0].aiScope.translatedGuide).toBe("AI may: ...");
+  });
+
+  it("남은 AI 질문 = 횟수 - 답을 받은 질문 (0 아래로 내려가지 않음), 쓴 답은 이어 보여 준다", () => {
+    const subs = buildExamView(inProgress(), content, now).questions[0].subquestions;
+    expect(subs[0]).toMatchObject({ aiQuestionsLeft: 7, latestBody: "쓴 답", charLimit: 400 });
+    expect(subs[1]).toMatchObject({ aiQuestionsLeft: 0, latestBody: "" });
+  });
+
+  it("안내 화면에 보여 줄 시험 시간(분)이 들어 있다", () => {
+    expect(buildExamView(session({ language: "ko" }), content, now).durationMinutes).toBe(60);
+  });
+
+  it("응시 중이 아니면 남은 시간이 없다", () => {
+    expect(buildExamView(session({ language: "ko" }), content, now).remainingSeconds).toBeNull();
+  });
+
+  it("화면 내용에는 응시 번호·가명이 없다", () => {
+    const text = JSON.stringify(buildExamView(inProgress(), content, now));
+    expect(text).not.toContain("DEV-01");
+    expect(text).not.toContain("attemptId");
+  });
+});

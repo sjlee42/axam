@@ -1,0 +1,176 @@
+// 응시의 핵심 로직 (구현순서 B-2). DB는 ExamRepo로 받는다: 앱은 exam-repo.ts(서버 열쇠), 테스트는 가짜.
+// 세션은 쿠키에서 꺼낸 것만 받는다 (서버 규칙 1). 요청에서 오는 번호는 소문항 번호뿐이고, 답안 칸은 (응시, 소문항)으로 찾는다.
+// 요청 값은 브라우저에서 온 것이라 모양부터 확인한다 (Server Action은 누구나 보낼 수 있는 POST다).
+import type { Database } from "../supabase/database.types";
+import type { BundleRules, PageRef } from "../exam-ai/judge";
+import { DEADLINE_GRACE_SECONDS, isPastDeadline, remainingSeconds } from "../rules";
+import type { StudentSession } from "./session-core";
+
+type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
+type ExamLanguage = Database["public"]["Enums"]["exam_language"];
+type Bundle = Database["public"]["Enums"]["bundle"];
+type Translated = Partial<Record<Exclude<ExamLanguage, "ko">, string>>;
+
+/** 답안 한 칸의 글 상한. 분량 제한(예: 400자)은 경고만 하지만, 터무니없이 큰 글은 받지 않는다. */
+export const MAX_ANSWER_CHARS = 10_000;
+
+const LANGUAGES: readonly ExamLanguage[] = ["ko", "en", "zh"];
+
+export type WriteResult =
+  | { ok: true }
+  | { ok: false; reason: "past_deadline" | "wrong_stage" | "unknown_subquestion" | "invalid_input" };
+
+export type TurnView = {
+  turnNo: number;
+  question: string;
+  outcome: "answered" | "refused" | "failed";
+  reply: string | null;
+  citedPages: PageRef[];
+};
+
+/** 화면을 만드는 데 필요한 시험 내용 + 이 응시의 답안 칸들. */
+export type ExamContent = {
+  /** 시험 시간(분). 연장은 응시마다 다르고 세션의 마감에 들어 있다. */
+  durationMinutes: number;
+  rules: Record<Bundle, BundleRules>;
+  questions: {
+    position: number;
+    passage: string;
+    passageTr: Translated;
+    subquestions: {
+      id: number;
+      position: number;
+      prompt: string;
+      promptTr: Translated;
+      scopeGuideTr: Translated;
+      charLimit: number;
+      bundle: Bundle | null;
+      aiQuestionLimit: number;
+    }[];
+  }[];
+  answers: { subquestionId: number; latestBody: string | null; answeredCount: number; turns: TurnView[] }[];
+};
+
+export type ExamRepo = {
+  /** 언어가 비어 있을 때만 적는다. 적었으면 true. */
+  setLanguage(attemptId: number, language: ExamLanguage): Promise<boolean>;
+  /** 시험의 소문항마다 답안 칸을 만든다 (이미 있으면 그대로). */
+  ensureAnswers(attemptId: number, examId: number): Promise<void>;
+  changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus): Promise<boolean>;
+  /** 이 응시의 그 소문항 답안 칸. 다른 시험의 소문항이면 null. */
+  findAnswer(attemptId: number, subquestionId: number): Promise<{ answerId: number; latestBody: string | null } | null>;
+  /** 답안 줄 하나 쌓기. DB가 마감·단계로 막으면 그 이유. */
+  insertRevision(answerId: number, body: string, pasted: boolean): Promise<"ok" | "past_deadline" | "wrong_stage">;
+  loadExamContent(examId: number, attemptId: number): Promise<ExamContent>;
+};
+
+/** 학생 화면에 보내는 시험 내용. 응시 번호·가명·응시 코드는 넣지 않는다. */
+export type StudentExamView = {
+  status: AttemptStatus;
+  language: ExamLanguage | null;
+  durationMinutes: number;
+  /** 서버 시각 기준 남은 초. 응시 중이 아니면 null. */
+  remainingSeconds: number | null;
+  questions: {
+    position: number;
+    passage: string;
+    subquestions: {
+      subquestionId: number;
+      position: number;
+      prompt: string;
+      charLimit: number;
+      /** AI에 물어도 되는 것·안 되는 것. 외국어 응시는 범위 안내 번역(translatedGuide)을 보여 준다. A 묶음이면 꺼짐. */
+      aiScope: { enabled: boolean; allowed: string[]; forbidden: string[]; translatedGuide: string | null };
+      aiQuestionsLeft: number;
+      latestBody: string;
+      turns: TurnView[];
+    }[];
+  }[];
+};
+
+const isLanguage = (v: unknown): v is ExamLanguage => typeof v === "string" && (LANGUAGES as string[]).includes(v);
+const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+export async function chooseLanguageCore(session: StudentSession, language: ExamLanguage, repo: ExamRepo): Promise<WriteResult> {
+  if (!isLanguage(language)) return { ok: false, reason: "invalid_input" };
+  if (session.status !== "entered") return { ok: false, reason: "wrong_stage" };
+  if (session.language !== null) return session.language === language ? { ok: true } : { ok: false, reason: "wrong_stage" };
+  return (await repo.setLanguage(session.attemptId, language)) ? { ok: true } : { ok: false, reason: "wrong_stage" };
+}
+
+export async function startExamCore(session: StudentSession, repo: ExamRepo): Promise<WriteResult> {
+  if (session.status === "in_progress") return { ok: true };
+  if (session.status !== "entered" || session.language === null) return { ok: false, reason: "wrong_stage" };
+  // 답안 칸을 먼저 만든다: 응시 중이 된 순간부터 저장이 들어올 수 있다.
+  await repo.ensureAnswers(session.attemptId, session.examId);
+  await repo.changeStatus(session.attemptId, "entered", "in_progress"); // false면 다른 탭이 먼저 시작함
+  return { ok: true };
+}
+
+export async function saveAnswerCore(
+  session: StudentSession,
+  input: { subquestionId: number; body: string; pasted: boolean },
+  now: Date,
+  repo: ExamRepo,
+): Promise<WriteResult> {
+  if (
+    !input ||
+    typeof input !== "object" ||
+    !isPositiveInt(input.subquestionId) ||
+    typeof input.body !== "string" ||
+    typeof input.pasted !== "boolean" ||
+    input.body.length > MAX_ANSWER_CHARS
+  ) {
+    return { ok: false, reason: "invalid_input" };
+  }
+  if (session.status !== "in_progress") return { ok: false, reason: "wrong_stage" };
+  if (isPastDeadline(now, session.deadline, DEADLINE_GRACE_SECONDS)) return { ok: false, reason: "past_deadline" };
+
+  const answer = await repo.findAnswer(session.attemptId, input.subquestionId);
+  if (!answer) return { ok: false, reason: "unknown_subquestion" };
+  if (!input.pasted && input.body === (answer.latestBody ?? "")) return { ok: true };
+
+  const result = await repo.insertRevision(answer.answerId, input.body, input.pasted);
+  return result === "ok" ? { ok: true } : { ok: false, reason: result };
+}
+
+export function buildExamView(session: StudentSession, content: ExamContent, now: Date): StudentExamView {
+  const lang = session.language;
+  const pick = (original: string, tr: Translated) => (lang && lang !== "ko" ? (tr[lang] ?? original) : original);
+  const answers = new Map(content.answers.map((a) => [a.subquestionId, a]));
+
+  return {
+    status: session.status,
+    language: lang,
+    durationMinutes: content.durationMinutes,
+    remainingSeconds: session.status === "in_progress" ? remainingSeconds(now, session.deadline) : null,
+    questions: [...content.questions]
+      .sort((a, b) => a.position - b.position)
+      .map((q) => ({
+        position: q.position,
+        passage: pick(q.passage, q.passageTr),
+        subquestions: [...q.subquestions]
+          .sort((a, b) => a.position - b.position)
+          .map((s) => {
+            const a = answers.get(s.id);
+            const enabled = s.bundle !== null && s.bundle !== "A";
+            const rules = s.bundle ? content.rules[s.bundle] : null;
+            return {
+              subquestionId: s.id,
+              position: s.position,
+              prompt: pick(s.prompt, s.promptTr),
+              charLimit: s.charLimit,
+              aiScope: {
+                enabled,
+                allowed: enabled && rules ? rules.allowed : [],
+                forbidden: enabled && rules ? rules.forbidden : [],
+                translatedGuide: lang && lang !== "ko" ? (s.scopeGuideTr[lang] ?? null) : null,
+              },
+              aiQuestionsLeft: enabled ? Math.max(0, s.aiQuestionLimit - (a?.answeredCount ?? 0)) : 0,
+              latestBody: a?.latestBody ?? "",
+              turns: a?.turns ?? [],
+            };
+          }),
+      })),
+  };
+}
