@@ -254,6 +254,7 @@ export type Database = {
           session_no: number
           started_at: string | null
           status: Database["public"]["Enums"]["attempt_status"]
+          translation_check_missed_at: string | null
         }
         Insert: {
           access_code: string
@@ -267,6 +268,7 @@ export type Database = {
           session_no?: number
           started_at?: string | null
           status?: Database["public"]["Enums"]["attempt_status"]
+          translation_check_missed_at?: string | null
         }
         Update: {
           access_code?: string
@@ -280,6 +282,7 @@ export type Database = {
           session_no?: number
           started_at?: string | null
           status?: Database["public"]["Enums"]["attempt_status"]
+          translation_check_missed_at?: string | null
         }
         Relationships: [
           {

@@ -5,7 +5,9 @@
 //   ② 뜻이 달라진 문장이 없으면 바로 완료. 있으면 그 문장의 원문과 역번역만 보여 주고 "내 뜻이 맞다/아니다" + 짧은 메모를 받는다.
 //   ③ 다 답하면 메모를 한국어로 옮기고(교수 화면의 번역문 옆) 완료로 넘긴다.
 // - 답안은 고칠 수 없다. 학생은 자기 답안의 한국어 번역을 보지 않는다 (역번역만 본다).
-// - AI가 실패해도 붙잡지 않는다: 확인할 문장을 못 찾았으면 완료로 넘긴다 (번역은 교수가 답안지에서 다시 만든다).
+// - AI가 실패하면 (한 칸이라도) "준비하지 못했습니다" + [다시 시도] 한 번. 처음 실패할 때 attempts.translation_check_missed_at을 적고
+//   (새로 고침으로 재시도를 건너뛰어도 교수 답안지에 "번역 확인 못 받음"이 남는다), 재시도로 모든 칸이 성공하면 되돌린다.
+//   재시도도 실패하면 붙잡지 않는다: 준비된 줄이 있으면 그것만 받고, 없으면 완료로 넘긴다 (번역은 교수가 답안지에서 다시 만든다).
 // - 시간 제한(제안 최대 3분)은 아직 정하지 않아 두지 않았다.
 import type { TermPair } from "../glossary";
 import type { Database } from "../supabase/database.types";
@@ -38,38 +40,54 @@ export type TranslationCheckRepo = {
   /** 그 응시의 답안·확인 답변에서 대응표 용어로 옮긴 말 (translation_terms), 같은 짝은 한 번. */
   terms(attemptId: number): Promise<TermPair[]>;
   changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus): Promise<boolean>;
+  /** 번역 확인을 (일부라도) 못 받았다고 적는다(true, 이미 적혀 있으면 그 시각을 둔다) / 지운다(false). */
+  setMissed(attemptId: number, missed: boolean): Promise<void>;
 };
 
 export type CheckItem = Omit<CheckRow, "replied">;
 /** terms: 핵심 개념어 대응표 (FRD 10절, 학생이 쓴 말 ↔ 강의자료의 한국어 용어). 확인할 문장과 같이 보인다. */
+/** missed: 번역 확인을 (일부라도) 준비하지 못한 채 넘어간다 (재시도 뒤). failed: 처음 준비가 실패 → 화면이 [다시 시도]를 보인다. */
 export type TranslationCheckView =
-  | { ok: true; done: true }
-  | { ok: true; done: false; items: CheckItem[]; terms: TermPair[] }
+  | { ok: true; done: true; missed?: true }
+  | { ok: true; done: false; failed: true }
+  | { ok: true; done: false; items: CheckItem[]; terms: TermPair[]; missed?: true }
   | { ok: false; reason: "wrong_stage" };
 
 /**
- * 번역 확인 화면을 열 때. 확인 줄이 아직 없으면 prepare(번역 + 뜻 비교)를 먼저 돌린다.
+ * 번역 확인 화면을 열 때. 확인 줄이 아직 없거나 [다시 시도](retry)면 prepare(번역 + 뜻 비교)를 돌린다.
+ * prepare는 한 칸이라도 실패했는지 돌려준다 (실패한 칸만 다시 하는 것은 attempt-translation-core가 맡는다).
  * 답할 줄이 없으면 완료로 넘긴다.
  */
-export async function prepareTranslationCheckCore(session: StudentSession, repo: TranslationCheckRepo, prepare: () => Promise<unknown>): Promise<TranslationCheckView> {
+export async function prepareTranslationCheckCore(
+  session: StudentSession,
+  repo: TranslationCheckRepo,
+  prepare: () => Promise<{ failed: boolean }>,
+  opts: { retry: boolean } = { retry: false },
+): Promise<TranslationCheckView> {
   if (session.status === "completed") return { ok: true, done: true };
   if (session.status !== "translation_check") return { ok: false, reason: "wrong_stage" };
   let rows = await repo.checks(session.attemptId);
-  if (rows.length === 0) {
-    await prepare();
+  let missed = false;
+  if (rows.length === 0 || opts.retry) {
+    const { failed } = await prepare();
+    if (failed) await repo.setMissed(session.attemptId, true);
+    else if (opts.retry) await repo.setMissed(session.attemptId, false);
+    if (failed && !opts.retry) return { ok: true, done: false, failed: true };
+    missed = failed;
     rows = await repo.checks(session.attemptId);
   }
   const pending = rows.filter((r) => !r.replied);
   if (pending.length === 0) {
     await repo.changeStatus(session.attemptId, "translation_check", "completed"); // false면 다른 요청이 먼저 끝냈다
-    return { ok: true, done: true };
+    return missed ? { ok: true, done: true, missed: true } : { ok: true, done: true };
   }
-  return {
-    ok: true,
-    done: false,
+  const view = {
+    ok: true as const,
+    done: false as const,
     items: pending.map((r) => ({ sentenceId: r.sentenceId, subquestionId: r.subquestionId, isFollowup: r.isFollowup, position: r.position, original: r.original, backTranslation: r.backTranslation })),
     terms: await repo.terms(session.attemptId),
   };
+  return missed ? { ...view, missed: true } : view;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

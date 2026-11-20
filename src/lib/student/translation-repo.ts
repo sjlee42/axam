@@ -69,6 +69,13 @@ export function createTranslationCheckRepo(db: Db, actor: Actor): TranslationChe
       const sorted = [...data].sort((x, y) => (order.get(x.answer_id) ?? 0) - (order.get(y.answer_id) ?? 0) || Number(x.is_followup) - Number(y.is_followup) || x.id - y.id);
       return uniqueTerms(sorted.map((t) => ({ source: t.source, ko: t.ko })));
     },
+    async setMissed(attemptId, missed) {
+      const q = missed
+        ? db.from("attempts").update({ translation_check_missed_at: new Date().toISOString() }).eq("id", attemptId).is("translation_check_missed_at", null)
+        : db.from("attempts").update({ translation_check_missed_at: null }).eq("id", attemptId);
+      const { error } = await q;
+      if (error) fail("attempts translation_check_missed_at", error);
+    },
     async changeStatus(attemptId, from, to) {
       const { data, error } = await db.rpc("change_attempt_status", { p_attempt_id: attemptId, p_from: from, p_to: to, p_actor: actor });
       if (error) fail("change_attempt_status", error);

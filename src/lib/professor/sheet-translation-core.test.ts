@@ -55,7 +55,6 @@ describe("retranslateSentenceCore", () => {
     examId: 3,
     language: "en",
     glossary: [{ ko: "수단성", en: "instrumentality", zh: null }],
-    checksExist: false,
     answers: [
       {
         answerId: 20,

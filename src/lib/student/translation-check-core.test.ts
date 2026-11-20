@@ -27,7 +27,7 @@ const row = (sentenceId: number, replied = false): CheckRow => ({
 
 const fakeRepo = (initial: CheckRow[] = []) => {
   let rows = [...initial];
-  const log = { replies: [] as unknown[], memoKo: [] as unknown[], status: [] as string[] };
+  const log = { replies: [] as unknown[], memoKo: [] as unknown[], status: [] as string[], missed: [] as boolean[] };
   const repo: TranslationCheckRepo = {
     checks: async () => rows,
     reply: async (rs) => {
@@ -42,28 +42,34 @@ const fakeRepo = (initial: CheckRow[] = []) => {
       return true;
     },
     terms: async () => [{ source: "instrumentality", ko: "수단성" }],
+    setMissed: async (_id, missed) => {
+      log.missed.push(missed);
+    },
   };
   return { repo, log, set: (r: CheckRow[]) => (rows = r) };
 };
 
 describe("prepareTranslationCheckCore", () => {
+  const ok = async () => ({ failed: false });
   it("완료면 끝, 다른 단계면 거절", async () => {
     const { repo } = fakeRepo();
-    expect(await prepareTranslationCheckCore(session("completed"), repo, async () => {})).toEqual({ ok: true, done: true });
-    expect(await prepareTranslationCheckCore(session("followup"), repo, async () => {})).toEqual({ ok: false, reason: "wrong_stage" });
+    expect(await prepareTranslationCheckCore(session("completed"), repo, ok)).toEqual({ ok: true, done: true });
+    expect(await prepareTranslationCheckCore(session("followup"), repo, ok)).toEqual({ ok: false, reason: "wrong_stage" });
   });
 
   it("확인 줄이 없으면 준비를 돌리고, 그래도 없으면 완료로 넘긴다", async () => {
     const { repo, log } = fakeRepo();
     let prepared = 0;
-    expect(await prepareTranslationCheckCore(session("translation_check"), repo, async () => prepared++)).toEqual({ ok: true, done: true });
+    const prepare = async () => (prepared++, { failed: false });
+    expect(await prepareTranslationCheckCore(session("translation_check"), repo, prepare)).toEqual({ ok: true, done: true });
     expect(prepared).toBe(1);
     expect(log.status).toEqual(["translation_check->completed"]);
+    expect(log.missed).toEqual([]);
   });
 
   it("준비가 만든 줄 중 답하지 않은 것만 보여 준다", async () => {
     const f = fakeRepo();
-    const view = await prepareTranslationCheckCore(session("translation_check"), f.repo, async () => f.set([row(1, true), row(2)]));
+    const view = await prepareTranslationCheckCore(session("translation_check"), f.repo, async () => (f.set([row(1, true), row(2)]), { failed: false }));
     expect(view).toEqual({
       ok: true,
       done: false,
@@ -76,8 +82,46 @@ describe("prepareTranslationCheckCore", () => {
   it("줄이 이미 있으면 준비를 다시 돌리지 않는다", async () => {
     const { repo } = fakeRepo([row(1)]);
     let prepared = 0;
-    await prepareTranslationCheckCore(session("translation_check"), repo, async () => prepared++);
+    await prepareTranslationCheckCore(session("translation_check"), repo, async () => (prepared++, { failed: false }));
     expect(prepared).toBe(0);
+  });
+
+  it("처음 실패하면 [다시 시도]를 보이고 못 받음을 적는다. 재시도도 실패하고 줄이 없으면 못 받은 채 완료", async () => {
+    const { repo, log } = fakeRepo();
+    const fail = async () => ({ failed: true });
+    expect(await prepareTranslationCheckCore(session("translation_check"), repo, fail)).toEqual({ ok: true, done: false, failed: true });
+    expect(log.missed).toEqual([true]);
+    expect(log.status).toEqual([]);
+    expect(await prepareTranslationCheckCore(session("translation_check"), repo, fail, { retry: true })).toEqual({ ok: true, done: true, missed: true });
+    expect(log.missed).toEqual([true, true]);
+    expect(log.status).toEqual(["translation_check->completed"]);
+  });
+
+  it("일부 칸만 성공해 줄이 있어도 처음 실패면 [다시 시도]. 재시도가 다시 준비를 돌리고, 다 성공하면 못 받음을 지운다", async () => {
+    const f = fakeRepo();
+    let prepared = 0;
+    const first = async () => (prepared++, f.set([row(1)]), { failed: true });
+    expect(await prepareTranslationCheckCore(session("translation_check"), f.repo, first)).toEqual({ ok: true, done: false, failed: true });
+    const second = async () => (prepared++, f.set([row(1), row(2)]), { failed: false });
+    const view = await prepareTranslationCheckCore(session("translation_check"), f.repo, second, { retry: true });
+    expect(prepared).toBe(2);
+    expect(view).toMatchObject({ ok: true, done: false, items: [{ sentenceId: 1 }, { sentenceId: 2 }] });
+    expect(view).not.toHaveProperty("missed");
+    expect(f.log.missed).toEqual([true, false]);
+  });
+
+  it("재시도도 일부만 실패하면 있는 줄은 받되 못 받음을 남긴다", async () => {
+    const f = fakeRepo();
+    const partial = async () => (f.set([row(1)]), { failed: true });
+    await prepareTranslationCheckCore(session("translation_check"), f.repo, partial);
+    expect(await prepareTranslationCheckCore(session("translation_check"), f.repo, partial, { retry: true })).toMatchObject({
+      ok: true,
+      done: false,
+      items: [{ sentenceId: 1 }],
+      missed: true,
+    });
+    expect(f.log.missed).toEqual([true, true]);
+    expect(f.log.status).toEqual([]);
   });
 });
 

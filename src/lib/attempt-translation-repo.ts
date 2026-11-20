@@ -53,7 +53,6 @@ export function createAttemptTranslationRepo(db: Db): AttemptTranslationRepo {
         examId: attempt.exam_id,
         language: attempt.language,
         glossary: (await examGlossary(db, attempt.exam_id)) ?? [],
-        checksExist: sentences.some((s) => s.translation_checks !== null),
         answers: answers.map((a) => ({
           answerId: a.id,
           passage: a.subquestions.questions.passage,
@@ -66,6 +65,7 @@ export function createAttemptTranslationRepo(db: Db): AttemptTranslationRepo {
               position: s.position,
               body: s.body,
               ko: latestById(s.sentence_translations)?.body ?? null,
+              checked: s.translation_checks !== null,
             })),
         })),
       };

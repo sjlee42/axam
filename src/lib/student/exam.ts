@@ -182,25 +182,32 @@ export async function submitFollowupOnTimeUp(): Promise<WriteResult> {
 
 /**
  * 번역 확인 화면을 열 때 (B-7 기본): 확인 줄이 없으면 답안·확인 답변을 옮기고 뜻이 달라진 문장을 찾는다 → 답할 줄을 돌려준다.
- * 답할 줄이 없으면(뜻이 그대로이거나 AI가 실패) 완료로 넘긴다. AI를 기다리므로 route(app/exam/translation/route.ts)에서 부른다.
+ * 한 칸이라도 실패하면 화면이 [다시 시도](retry: true)를 한 번 보인다. 답할 줄이 없으면 완료로 넘긴다. AI를 기다리므로 route(app/exam/translation/route.ts)에서 부른다.
  * 학생에게 가는 것은 원문과 역번역뿐이다 (한국어 번역문은 보내지 않는다).
  */
-export async function prepareTranslationCheck(): Promise<TranslationCheckView> {
+export async function prepareTranslationCheck(opts: { retry: boolean }): Promise<TranslationCheckView> {
   const session = await requireStudentSession();
   const db = createAdminClient();
   const repo = createTranslationCheckRepo(db, "system");
-  return prepareTranslationCheckCore(session, repo, () => {
-    // 같은 응시의 번역이 이미 돌고 있으면 그것을 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행)
-    let running = translating.get(session.attemptId);
-    if (!running) {
-      running = runAttemptTranslation(db, session.attemptId, { check: true }).finally(() => translating.delete(session.attemptId));
-      translating.set(session.attemptId, running);
-    }
-    return running;
-  });
+  return prepareTranslationCheckCore(
+    session,
+    repo,
+    () => {
+      // 같은 응시의 번역이 이미 돌고 있으면 그것을 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행)
+      let running = translating.get(session.attemptId);
+      if (!running) {
+        running = runAttemptTranslation(db, session.attemptId, { check: true })
+          .then((r) => ({ failed: !r.ok || (!r.skipped && r.failed > 0) }))
+          .finally(() => translating.delete(session.attemptId));
+        translating.set(session.attemptId, running);
+      }
+      return running;
+    },
+    opts,
+  );
 }
 
-const translating = new Map<number, Promise<unknown>>();
+const translating = new Map<number, Promise<{ failed: boolean }>>();
 
 /** 번역 확인 답 (줄마다 내 뜻이 맞다/아니다 + 짧은 메모) → 메모를 한국어로 옮기고 완료로 넘긴다. */
 export async function replyTranslationChecks(input: unknown): Promise<WriteResult> {

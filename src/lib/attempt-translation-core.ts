@@ -4,7 +4,8 @@
 // - 답안 칸마다 답안 문장과 확인 답변 문장을 따로 옮긴다 (translateSentences, 문장 번호 유지). 칸끼리는 동시에.
 //   한 칸의 문장은 전부 넘긴다 (앞뒤 문장이 있어야 읽힌다). 이미 번역이 있는 문장은 다시 넣지 않는다 → 멈췄다 다시 불러도 된다.
 // - 번역 확인(check): 옮긴 한국어를 응시 언어로 되돌리고(backTranslate, 원문은 보지 않는다) 원문·번역·역번역을 견줘
-//   뜻이 달라진 문장만 translation_checks에 넣는다 (학생에게 보여 줄 역번역과 함께). 이미 확인 줄이 있는 응시는 다시 하지 않는다.
+//   뜻이 달라진 문장만 translation_checks에 넣는다 (학생에게 보여 줄 역번역과 함께). 이미 확인 줄이 있는 칸은 다시 하지 않는다.
+//   칸 단위로 건너뛰므로, 일부 칸만 실패했을 때 다시 부르면 줄이 없는 칸(실패한 칸, 뜻이 그대로였던 칸)을 다시 견준다.
 // - AI가 실패해도 응시를 붙잡지 않는다: 실패한 칸은 세어 돌려주고, 번역은 교수가 답안지에서 다시 만들 수 있다.
 // - 원문은 고치지 않는다. 번역문은 sentence_translations에 따로 쌓는다.
 // - 개념어 대응표: 시험의 표(exam_glossaries, [번역 만들기] 때 뽑은 것)를 번역·역번역에 넘긴다. 표가 없는 시험은 빈 표로 옮긴다.
@@ -25,15 +26,17 @@ export type SentenceRow = {
   body: string;
   /** 가장 최근 번역문. 없으면 null. */
   ko: string | null;
+  /** 번역 확인 줄(translation_checks)이 있는지. 없으면 false로 본다. */
+  checked?: boolean;
 };
 
 export type AnswerSentences = { answerId: number; passage: string; subquestionPrompt: string; sentences: SentenceRow[] };
 
 export type AttemptTranslationRepo = {
-  /** 응시의 시험·언어, 답안 칸마다 문장과 번역, 번역 확인 줄이 하나라도 있는지. 응시가 없으면 null. */
+  /** 응시의 시험·언어, 답안 칸마다 문장과 번역(문장마다 번역 확인 줄이 있는지도). 응시가 없으면 null. */
   load(
     attemptId: number,
-  ): Promise<{ examId: number; language: ExamLanguage | null; glossary: GlossaryTerm[]; answers: AnswerSentences[]; checksExist: boolean } | null>;
+  ): Promise<{ examId: number; language: ExamLanguage | null; glossary: GlossaryTerm[]; answers: AnswerSentences[] } | null>;
   insertTranslations(rows: { sentenceId: number; body: string }[]): Promise<void>;
   /** 같은 짝이 이미 있으면 건너뛴다. */
   insertTerms(rows: { answerId: number; isFollowup: boolean; source: string; ko: string }[]): Promise<void>;
@@ -83,7 +86,7 @@ export async function translateAttemptCore(
 
   let translated = 0;
   let failed = 0;
-  let changed: number | null = opts.check && !data.checksExist ? 0 : null;
+  let changed: number | null = opts.check ? 0 : null;
 
   await Promise.all(
     groups.map(async ({ answer, isFollowup, sentences }) => {
@@ -115,8 +118,8 @@ export async function translateAttemptCore(
         for (const s of fresh) if (byPos.has(s.position)) ko.set(s.position, byPos.get(s.position)!);
       }
 
-      // 2. 번역 확인 (뜻이 달라진 문장만). 번역이 빠진 문장이 남았으면 견줄 수 없다.
-      if (changed === null) return;
+      // 2. 번역 확인 (뜻이 달라진 문장만). 확인 줄이 이미 있는 칸은 끝난 칸이다. 번역이 빠진 문장이 남았으면 견줄 수 없다.
+      if (changed === null || sentences.some((s) => s.checked)) return;
       if (ko.size < sentences.length) {
         failed++;
         return;

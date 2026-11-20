@@ -615,14 +615,20 @@ function AiPanel(props: {
 /**
  * 번역 확인 (B-7 기본). 열면 서버가 답안·확인 답을 한국어로 옮기고 뜻이 달라졌을 수 있는 문장을 찾는다 (route).
  * 그런 문장이 없으면 서버가 바로 완료로 넘기고 화면을 다시 그린다. 있으면 원문과 역번역을 보여 주고 줄마다 같다/다르다 + 메모를 받는다.
+ * 준비가 (한 칸이라도) 실패하면 [다시 시도]를 한 번 보인다. 그래도 실패하면 준비된 줄만 받거나, 없으면 "제출은 완료, 번역 확인은 못 받음"을 알린다.
  * 학생은 한국어 번역문을 보지 않는다. 답안은 고칠 수 없다. 시간 제한은 두지 않았다.
  */
 export function TranslationCheck({ language }: { language: Lang | null }) {
   const text = t(language);
   const router = useRouter();
-  const [view, setView] = useState<{ items: CheckItem[]; terms: TermPair[] } | null>(null);
+  const [view, setView] = useState<{ items: CheckItem[]; terms: TermPair[]; missed: boolean } | null>(null);
   const [problem, setProblem] = useState<SessionProblem | null>(null);
   const [slow, setSlow] = useState(false);
+  /** 처음 준비가 실패해 [다시 시도]를 기다린다. */
+  const [failed, setFailed] = useState(false);
+  /** 재시도도 실패해 번역 확인 없이 완료됐다. */
+  const [missed, setMissed] = useState(false);
+  const [retry, setRetry] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -630,18 +636,24 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
     async function run() {
       let r: TranslationCheckResponse | null = null;
       try {
-        const res = await fetch("/exam/translation", { method: "POST" });
+        const res = await fetch("/exam/translation", { method: "POST", body: JSON.stringify({ retry }) });
         r = (await res.json()) as TranslationCheckResponse;
       } catch {
         r = null;
       }
       if (stopped) return;
       if (r?.ok && r.done) {
-        router.refresh();
+        if (r.missed) setMissed(true);
+        else router.refresh();
+        return;
+      }
+      if (r?.ok && "failed" in r) {
+        setSlow(false);
+        setFailed(true);
         return;
       }
       if (r?.ok) {
-        setView({ items: r.items, terms: r.terms });
+        setView({ items: r.items, terms: r.terms, missed: r.missed === true });
         return;
       }
       if (r && isSessionProblem(r)) {
@@ -660,12 +672,36 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [router]);
+  }, [router, retry]);
 
   if (problem) {
     return (
       <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
         <SessionBanner problem={problem} />
+      </div>
+    );
+  }
+  if (missed) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+        <p role="status">{text.tcMissed}</p>
+      </div>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+        <p role="status">{text.tcPrepareFailed}</p>
+        <button
+          type="button"
+          className="self-start rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700"
+          onClick={() => {
+            setFailed(false);
+            setRetry(true);
+          }}
+        >
+          {text.retry}
+        </button>
       </div>
     );
   }
@@ -677,10 +713,10 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
       </div>
     );
   }
-  return <TranslationCheckForm items={view.items} terms={view.terms} language={language} />;
+  return <TranslationCheckForm items={view.items} terms={view.terms} missed={view.missed} language={language} />;
 }
 
-function TranslationCheckForm({ items, terms, language }: { items: CheckItem[]; terms: TermPair[]; language: Lang | null }) {
+function TranslationCheckForm({ items, terms, missed, language }: { items: CheckItem[]; terms: TermPair[]; missed: boolean; language: Lang | null }) {
   const text = t(language);
   const [agrees, setAgrees] = useState<Record<number, boolean>>({});
   const [memos, setMemos] = useState<Record<number, string>>({});
@@ -706,6 +742,7 @@ function TranslationCheckForm({ items, terms, language }: { items: CheckItem[]; 
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
       <h1 className="text-2xl font-semibold">{text.tcTitle}</h1>
       <p className="text-zinc-700">{text.tcIntro}</p>
+      {missed && <p className="text-sm text-amber-800">{text.tcMissedPart}</p>}
       {terms.length > 0 && (
         <section className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
           <h2 className="font-medium">{text.tcTermsTitle}</h2>

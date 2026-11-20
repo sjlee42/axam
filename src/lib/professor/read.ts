@@ -135,7 +135,8 @@ export async function getExamRoster(
 
 export type AnswerSheet = {
   exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };
-  attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; highlightsOn: boolean | null };
+  /** translationCheckMissed: 외국어 학생이 번역 확인을 (일부라도) 못 받았다 (attempts.translation_check_missed_at). */
+  attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; highlightsOn: boolean | null; translationCheckMissed: boolean };
   questions: SheetQuestion[];
   /** 하이라이트 켬·끔을 아직 나눌 수 있는지 (그 시험 전체). 그렇다면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 못 나눈다). */
   splitOpen: boolean;
@@ -185,7 +186,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const db = professor.client;
   const { data: attempt, error } = await db
     .from("attempts")
-    .select("id, pseudonym, status, language, highlights_on, exams!inner (id, title, status), work_sessions (stage, confidence_before, confidence_after), direct_asks (reason, result, result_at)")
+    .select("id, pseudonym, status, language, highlights_on, translation_check_missed_at, exams!inner (id, title, status), work_sessions (stage, confidence_before, confidence_after), direct_asks (reason, result, result_at)")
     .eq("id", attemptId)
     .eq("exam_id", examId)
     .maybeSingle();
@@ -269,7 +270,14 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
 
   return {
     exam: attempt.exams,
-    attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language, highlightsOn: attempt.highlights_on },
+    attempt: {
+      attemptId: attempt.id,
+      pseudonym: attempt.pseudonym,
+      status: attempt.status,
+      language: attempt.language,
+      highlightsOn: attempt.highlights_on,
+      translationCheckMissed: attempt.translation_check_missed_at !== null,
+    },
     questions,
     splitOpen,
     confidence,

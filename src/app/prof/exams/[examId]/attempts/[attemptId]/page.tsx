@@ -93,6 +93,7 @@ async function Sheet({
         </p>
       )}
       {attempt.highlightsOn === false && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.highlightsOffNote}</p>}
+      {attempt.translationCheckMissed && <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">{profText.translationCheckMissedNote}</p>}
       {translation && translation.missing > 0 && attempt.status === "completed" && (
         <TranslateAttemptButton examId={exam.id} attemptId={attempt.attemptId} missing={translation.missing} />
       )}

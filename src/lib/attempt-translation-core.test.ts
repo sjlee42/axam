@@ -15,7 +15,7 @@ const answers = (): AnswerSentences[] => [
   { answerId: 2, passage: "제시문", subquestionPrompt: "질문 2", sentences: [sentence(21, 1)] },
 ];
 
-const fakeRepo = (opts: { language?: "ko" | "en" | "zh" | null; answers?: AnswerSentences[]; checksExist?: boolean; glossary?: GlossaryTerm[] } = {}) => {
+const fakeRepo = (opts: { language?: "ko" | "en" | "zh" | null; answers?: AnswerSentences[]; glossary?: GlossaryTerm[] } = {}) => {
   const translations: { sentenceId: number; body: string }[] = [];
   const checks: { sentenceId: number; backTranslation: string }[] = [];
   const terms: { answerId: number; isFollowup: boolean; source: string; ko: string }[] = [];
@@ -27,7 +27,6 @@ const fakeRepo = (opts: { language?: "ko" | "en" | "zh" | null; answers?: Answer
             language: opts.language === undefined ? "en" : opts.language,
             glossary: opts.glossary ?? [],
             answers: opts.answers ?? answers(),
-            checksExist: opts.checksExist ?? false,
           }
         : null,
     insertTranslations: async (rows) => {
@@ -132,10 +131,17 @@ describe("translateAttemptCore", () => {
     expect(row).toEqual({ position: 2, original: "S12", ko: "KO S12", back: "BACK KO S12" });
   });
 
-  it("확인 줄이 이미 있으면 다시 확인하지 않는다", async () => {
-    const { deps, calls } = fakeDeps({ changedBodies: ["S11"] });
-    expect(await translateAttemptCore(7, fakeRepo({ checksExist: true }).repo, deps, { check: true })).toMatchObject({ changed: null });
-    expect(calls.back).toHaveLength(0);
+  it("확인 줄이 이미 있는 칸만 건너뛰고, 줄이 없는 칸(앞서 실패한 칸)은 다시 견준다", async () => {
+    // 앞선 실행: 칸 1 답안은 번역·확인 성공(12에 줄), 칸 1 확인 답변은 번역만 됨, 칸 2 답안은 번역 실패
+    const a = answers();
+    a[0].sentences = [sentence(11, 1, false, "KO S11"), { ...sentence(12, 2, false, "KO S12"), checked: true }, sentence(13, 1, true, "KO S13")];
+    const { repo, translations, checks } = fakeRepo({ answers: a });
+    const { deps, calls } = fakeDeps({ changedBodies: ["S11", "S13", "S21"] });
+    expect(await translateAttemptCore(7, repo, deps, { check: true })).toEqual({ ok: true, skipped: false, translated: 1, failed: 0, changed: 2 });
+    expect(calls.translate.map((c) => c.sentences.map((s) => s.body))).toEqual([["S21"]]);
+    expect(calls.back.map((c) => c.sentences.map((s) => s.ko)).sort()).toEqual([["KO S13"], ["KO S21"]]);
+    expect(translations).toEqual([{ sentenceId: 21, body: "KO S21" }]);
+    expect(checks.map((c) => c.sentenceId).sort()).toEqual([13, 21]);
   });
 
   it("역번역이 실패한 칸은 확인 줄 없이 세기만 한다", async () => {
