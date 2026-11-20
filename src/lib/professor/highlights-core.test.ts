@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assignHighlightsCore, balancedSplit, splitAvailable, type HighlightsRepo } from "./highlights-core";
+import { assignHighlightsCore, balancedSplit, splitAvailable, splitRow, type HighlightsRepo } from "./highlights-core";
 
 type Row = Awaited<ReturnType<HighlightsRepo["listAttempts"]>>[number];
 const row = (attemptId: number, length: number, extra: Partial<Row> = {}): Row => ({ attemptId, completed: true, highlightsOn: null, length, scored: false, opened: false, ...extra });
@@ -73,5 +73,19 @@ describe("splitAvailable", () => {
     expect(splitAvailable("grading", [row(1, 1), row(2, 2, { opened: true })])).toBe(false);
     expect(splitAvailable("grading", [row(1, 1, { highlightsOn: false })])).toBe(false);
     expect(splitAvailable("grading", [row(1, 0, { completed: false })])).toBe(false);
+  });
+});
+
+describe("splitRow", () => {
+  it("점수는 답안 칸 어디든 하나라도, 열람은 채점 기록이 있으면", () => {
+    expect(
+      splitRow({ status: "completed", highlights_on: null, answers: [{ scores: [] }, { scores: [{ id: 1 }] }], work_sessions: [{ stage: "setup" }] }),
+    ).toEqual({ completed: true, highlightsOn: null, scored: true, opened: false });
+    expect(splitRow({ status: "followup", highlights_on: true, answers: [], work_sessions: [{ stage: "grading" }] })).toEqual({
+      completed: false,
+      highlightsOn: true,
+      scored: false,
+      opened: true,
+    });
   });
 });

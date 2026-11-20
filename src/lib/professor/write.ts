@@ -12,11 +12,11 @@ import { createSubmitRepo } from "../student/exam-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
 import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
-import { recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
+import { confidenceRow, recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "./direct-ask-core";
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "./extension-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
-import { assignHighlightsCore, type AssignResult, type HighlightsRepo } from "./highlights-core";
+import { assignHighlightsCore, splitRow, type AssignResult, type HighlightsRepo } from "./highlights-core";
 import {
   classifySetupError,
   DEFAULT_DURATION_MINUTES,
@@ -391,11 +391,8 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
         .eq("exam_id", examId);
       if (error) throw error;
       return data.map((a) => ({
+        ...splitRow(a),
         attemptId: a.id,
-        completed: a.status === "completed",
-        highlightsOn: a.highlights_on,
-        scored: a.answers.some((w) => w.scores.length > 0),
-        opened: a.work_sessions.some((w) => w.stage === "grading"),
         length: a.answers.reduce((sum, w) => sum + w.sentences.filter((x) => !x.is_followup).reduce((n, x) => n + [...x.body].length, 0), 0),
       }));
     },
@@ -464,15 +461,11 @@ function confidenceRepo(professor: Professor): ConfidenceRepo {
       return data ? { examStatus: data.exams.status, attemptStatus: data.status } : null;
     },
     async findConfidenceRow(attemptId) {
-      const { data, error } = await db
-        .from("work_sessions")
-        .select("id, confidence_before, confidence_after")
-        .eq("attempt_id", attemptId)
-        .eq("stage", "grading")
-        .not("confidence_before", "is", null)
-        .maybeSingle();
+      const { data, error } = await db.from("work_sessions").select("id, stage, confidence_before, confidence_after").eq("attempt_id", attemptId).eq("stage", "grading");
       if (error) throw error;
-      return data && data.confidence_before !== null ? { sessionId: data.id, before: data.confidence_before, after: data.confidence_after } : null;
+      // 고르는 규칙은 읽기 화면과 같다 (confidence-core)
+      const row = confidenceRow(data);
+      return row && row.confidence_before !== null ? { sessionId: row.id, before: row.confidence_before, after: row.confidence_after } : null;
     },
     async latestSession(attemptId) {
       const { data, error } = await db

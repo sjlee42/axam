@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AfterExamAnswer, AfterExamRepo } from "./after-exam-core";
 import type { Bundle, BundleRules } from "./exam-ai/judge";
+import { latestByKey } from "./latest";
 import type { Database } from "./supabase/database.types";
 
 type Db = SupabaseClient<Database>;
@@ -37,7 +38,7 @@ export function createAfterExamRepo(db: Db): AfterExamRepo {
         db.from("ai_turns").select("id, answer_id, reply").in("answer_id", ids(answerIds)).eq("outcome", "answered").order("id"),
         db.from("rubric_items").select("id, subquestion_id, position, name, description").in("subquestion_id", ids(subIds)).order("position"),
         db.from("followup_questions").select("id, answer_id, kind, body, sentence_id").in("answer_id", ids(answerIds)),
-        db.from("answer_revisions").select("answer_id, body").in("answer_id", ids(answerIds)).eq("is_followup", true).order("id"),
+        db.from("answer_revisions").select("id, answer_id, body").in("answer_id", ids(answerIds)).eq("is_followup", true),
         db.from("highlight_runs").select("answer_id").in("answer_id", ids(answerIds)),
       ]);
       if (sentences.error) fail("sentences lookup", sentences.error);
@@ -51,9 +52,8 @@ export function createAfterExamRepo(db: Db): AfterExamRepo {
       if (verdicts.error) fail("followup_verdicts lookup", verdicts.error);
       const judged = new Set(verdicts.data.map((v) => v.followup_question_id));
       const highlighted = new Set(runs.data.map((r) => r.answer_id));
-      // id 순으로 읽었으므로 마지막 줄이 가장 최근 확인 답이다
-      const latestReply = new Map<number, string>();
-      for (const r of replies.data) latestReply.set(r.answer_id, r.body);
+      // 칸마다 가장 최근 확인 답 (id가 가장 큰 줄)
+      const latestReply = latestByKey(replies.data, (r) => r.answer_id);
 
       const result: AfterExamAnswer[] = mine.map((a) => {
         const q = questions.data.find((x) => x.answer_id === a.id);
@@ -71,7 +71,7 @@ export function createAfterExamRepo(db: Db): AfterExamRepo {
             .map((r) => ({ id: r.id, position: r.position, name: r.name, description: r.description })),
           highlighted: highlighted.has(a.id),
           question: q ? { id: q.id, kind: q.kind, body: q.body, quoteSentenceId: q.sentence_id, judged: judged.has(q.id) } : null,
-          reply: latestReply.get(a.id) ?? "",
+          reply: latestReply.get(a.id)?.body ?? "",
         };
       });
       const rules = (attempt.data.exams.rulebooks as unknown as { rules: Record<Bundle, BundleRules> }).rules;

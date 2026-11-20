@@ -8,7 +8,7 @@ import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
 import { cluesOpen, confidenceFromSessions, type Confidence } from "./confidence-core";
 import type { DirectAsk, DirectAskReason } from "./direct-ask-core";
 import type { ExportSource } from "./export-core";
-import { splitAvailable } from "./highlights-core";
+import { splitAvailable, splitRow } from "./highlights-core";
 import { buildLeakCheckView, type LeakSubView } from "./leak-check-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
@@ -129,14 +129,6 @@ export async function getExamRoster(
     })),
   };
 }
-
-/** 나눌 수 있는지 볼 때 응시 한 줄 (highlights-core.splitAvailable). */
-const splitRow = (a: { status: AttemptStatus; highlights_on: boolean | null; answers: { scores: unknown[] }[]; work_sessions: { stage: string }[] }) => ({
-  completed: a.status === "completed",
-  highlightsOn: a.highlights_on,
-  scored: a.answers.some((w) => w.scores.length > 0),
-  opened: a.work_sessions.some((w) => w.stage === "grading"),
-});
 
 export type AnswerSheet = {
   exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };

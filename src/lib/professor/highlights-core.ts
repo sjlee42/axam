@@ -12,6 +12,7 @@ import type { Database } from "../supabase/database.types";
 import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
+type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 
 export type HighlightTarget = { attemptId: number; length: number };
 
@@ -37,13 +38,24 @@ export type AssignResult =
   | { ok: true; on: number; off: number }
   | { ok: false; reason: "invalid" | "not_found" | "not_grading" | "started" | "already" | "empty" | "conflict" };
 
+/** 나눌 수 있는지 볼 응시 한 줄: 완료인지, 배정 값, 점수가 있는지, 답안지를 연 적이 있는지(채점 기록). */
+export type SplitRow = { completed: boolean; highlightsOn: boolean | null; scored: boolean; opened: boolean };
+
+/** 응시 줄(DB 모양)에서 SplitRow. 학생 목록·답안지(read)와 배정(write listAttempts)이 같이 쓴다. */
+export function splitRow(a: { status: AttemptStatus; highlights_on: boolean | null; answers: readonly { scores: readonly unknown[] }[]; work_sessions: readonly { stage: string }[] }): SplitRow {
+  return {
+    completed: a.status === "completed",
+    highlightsOn: a.highlights_on,
+    scored: a.answers.some((w) => w.scores.length > 0),
+    opened: a.work_sessions.some((w) => w.stage === "grading"),
+  };
+}
+
 export type HighlightsRepo = {
   /** 교수의 로그인 정보로 보이는 시험의 상태. 안 보이면 null. */
   findExam(examId: number): Promise<{ status: ExamStatus } | null>;
   /** 그 시험의 응시: 상태, 배정 값, 제출한 글자 수 합, 점수가 있는지, 답안지를 연 적이 있는지(채점 기록). */
-  listAttempts(
-    examId: number,
-  ): Promise<{ attemptId: number; completed: boolean; highlightsOn: boolean | null; length: number; scored: boolean; opened: boolean }[]>;
+  listAttempts(examId: number): Promise<(SplitRow & { attemptId: number; length: number })[]>;
   /** DB 함수 assign_highlights. 조건이 그사이 바뀌었으면(점수가 들어옴·다른 요청이 먼저 나눔) "conflict". */
   assign(examId: number, on: number[], off: number[]): Promise<"ok" | "conflict">;
 };
@@ -69,7 +81,7 @@ export async function assignHighlightsCore(input: { examId: unknown }, repo: Hig
 /** 나눌 수 있는 때인지 (학생 목록의 버튼, 답안지 앞 고르기). 서버가 assignHighlightsCore에서 다시 본다. */
 export function splitAvailable(
   examStatus: ExamStatus,
-  attempts: readonly { completed: boolean; highlightsOn: boolean | null; scored: boolean; opened: boolean }[],
+  attempts: readonly SplitRow[],
 ): boolean {
   return (
     examStatus === "grading" &&

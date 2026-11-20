@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cluesOpen, confidenceFromSessions, nextPhase, recordConfidenceCore, type ConfidenceRepo } from "./confidence-core";
+import { cluesOpen, confidenceFromSessions, confidenceRow, nextPhase, recordConfidenceCore, type ConfidenceRepo } from "./confidence-core";
 
 function fakeRepo(init: {
   exam?: "grading" | "graded" | "open";
@@ -97,5 +97,14 @@ describe("confidenceFromSessions", () => {
     ).toEqual({ before: 2, after: 4 });
     expect(confidenceFromSessions([{ stage: "setup_once", confidence_before: 3, confidence_after: null }])).toEqual({ before: null, after: null });
     expect(confidenceFromSessions([])).toEqual({ before: null, after: null });
+  });
+
+  it("쓰기(confidenceRow)도 같은 줄을 고른다 (줄 번호와 함께)", () => {
+    const rows = [
+      { id: 5, stage: "grading", confidence_before: null, confidence_after: null },
+      { id: 3, stage: "grading", confidence_before: 2, confidence_after: null },
+    ];
+    expect(confidenceRow(rows)?.id).toBe(3);
+    expect(confidenceRow(rows.slice(0, 1))).toBeUndefined();
   });
 });
