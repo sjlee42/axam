@@ -178,7 +178,7 @@ export const profText = {
   hlClose: "닫기",
   hlNoPages: "관련 쪽이 적혀 있지 않습니다.",
   profPage: (n: number) => `${n}쪽`,
-  profCited: (pages: string) => `근거 자료 ${pages}`,
+  profCited: (pages: string) => `강의자료 ${pages}`,
   aiTurnNumber: (n: number) => `대화 ${n}`,
 
   // 직접 물어볼 학생 (FRD 9절). 물어보는 일은 시스템 밖에서 한다.
@@ -322,13 +322,16 @@ export const profText = {
 
   // 상태 버튼
   statusTitle: "시험 상태",
+  // 단계 표시의 5단계는 채점 중·채점 완료를 함께 나타낸다
+  stepGrading: "채점",
+  stepDone: "(완료)",
   actions: {
     select_done: { label: "선택 완료", note: "점검 중으로 넘어갑니다. 점검 중에는 묶음만 바꿀 수 있습니다.", confirm: null },
     reopen: { label: "다시 고치기", note: "작성 중으로 돌아가 문항을 고칩니다.", confirm: null },
     finalize: {
       label: "최종 완료",
       note: "준비 완료로 넘어갑니다.",
-      confirm: "최종 완료하면 문항·묶음·채점 기준·근거 자료가 잠기고 되돌릴 수 없습니다. 넘어갈까요?",
+      confirm: "최종 완료하면 문항·묶음·채점 기준·강의자료가 잠기고 되돌릴 수 없습니다. 넘어갈까요?",
     },
     open: { label: "응시 열기", note: "학생이 학번·이름·시험ID로 들어올 수 있습니다.", confirm: "응시를 열면 학생이 들어올 수 있고 되돌릴 수 없습니다. 열까요?" },
     close: {
@@ -349,8 +352,8 @@ export const profText = {
   },
   blockersTitle: "넘어가기 전에 갖출 것",
   blockers: {
-    no_materials: "근거 자료 PDF를 하나 이상 올려 주세요 (A 묶음만 있는 시험은 없어도 됩니다).",
-    material_without_pages: (f: string) => `근거 자료 ${f}에 쪽 정보가 없습니다. 지우고 다시 올려 주세요.`,
+    no_materials: "강의자료 PDF를 하나 이상 올려 주세요 (A 묶음만 있는 시험은 없어도 됩니다).",
+    material_without_pages: (f: string) => `강의자료 ${f}에 쪽 정보가 없습니다. 지우고 다시 올려 주세요.`,
     translations_missing: (lang: string, n: number) => `${lang} 번역이 ${n}개 빠졌습니다 (제시문·질문·범위 안내·공통 확인 질문).`,
     unfinished_attempts: (n: number) => `끝나지 않은 응시가 ${n}개 있습니다. [응시 닫기]를 다시 눌러 마저 끝내 주세요.`,
     unscored_attempts: (n: number) => `점수를 다 넣지 않은 응시가 ${n}개 있습니다.`,
@@ -368,9 +371,9 @@ export const profText = {
   translationsDone: (en: number, zh: number, terms: number) => `번역을 넣었습니다 (영어 ${en}개 · 중국어 ${zh}개, 개념어 대응표 ${terms}줄).`,
   glossaryTitle: "개념어 대응표",
   glossaryNote:
-    "[번역 만들기]가 근거 자료에서 한 번 뽑아 두고 문항 번역·답안 번역·역번역이 모두 이 표를 씁니다. 다시 뽑지 않습니다. 영어가 자료에 적힌 것이 아니라 AI가 붙인 줄(AI)부터 읽어 보세요.",
+    "[번역 만들기]가 강의자료에서 한 번 뽑아 두고 문항 번역·답안 번역·역번역이 모두 이 표를 씁니다. 다시 뽑지 않습니다. 영어가 자료에 적힌 것이 아니라 AI가 붙인 줄(AI)부터 읽어 보세요.",
   glossaryNone: "아직 만들지 않았습니다. [번역 만들기]를 누르면 먼저 만듭니다.",
-  glossaryCount: (n: number) => (n === 0 ? "대응표가 비어 있습니다 (근거 자료가 없거나 개념어를 찾지 못함)." : `${n}줄`),
+  glossaryCount: (n: number) => (n === 0 ? "대응표가 비어 있습니다 (강의자료가 없거나 개념어를 찾지 못함)." : `${n}줄`),
   glossaryHead: { ko: "한국어", variants: "다른 표기", en: "영어", source: "영어 출처", zh: "중국어", page: "쪽" },
   glossaryFromMaterial: (fromMaterial: boolean) => (fromMaterial ? "자료" : "AI"),
   translationsErrors: {
@@ -378,7 +381,7 @@ export const profText = {
     not_found: "이 시험을 찾을 수 없습니다.",
     not_ready: "준비 완료 상태에서만 번역을 만듭니다.",
     no_content: "옮길 문항이 없습니다.",
-    glossary_failed: "근거 자료에서 개념어 대응표를 만들지 못했습니다. 다시 눌러 주세요 (대응표 없이는 문항을 옮기지 않습니다).",
+    glossary_failed: "강의자료에서 개념어 대응표를 만들지 못했습니다. 다시 눌러 주세요 (대응표 없이는 문항을 옮기지 않습니다).",
     failed: (langs: string) => `${langs} 번역을 만들지 못했습니다. 다시 눌러 주세요 (이미 만든 번역은 그대로 둡니다).`,
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
     error: "번역을 만들지 못했습니다. 잠시 뒤 다시 해 주세요.",
@@ -424,26 +427,27 @@ export const profText = {
   },
 
   // 근거 자료
-  materialsTitle: "근거 자료",
-  materialsNote: "시험 AI는 이 시험의 근거 자료와 제시문 안에서만 답합니다. 시험마다 PDF를 합쳐 100쪽까지 넣을 수 있습니다.",
-  noMaterials: "아직 올린 근거 자료가 없습니다.",
-  materialKinds: { lecture: "강의자료", textbook: "교재", other: "기타" } as Record<string, string>,
+  materialsTitle: "강의자료",
+  materialsNote: "시험 AI는 이 시험의 강의자료와 제시문 안에서만 답합니다. 시험마다 PDF를 합쳐 100쪽까지 넣을 수 있습니다.",
+  noMaterials: "아직 올린 강의자료가 없습니다.",
   pagesCount: (n: number) => `${n}쪽`,
   chooseFile: "PDF 파일",
-  kindLabel: "종류",
+  dropHint: "PDF를 여기로 끌어다 놓거나 아래에서 고르세요.",
+  dropActive: "놓으면 이 파일을 고릅니다.",
   upload: "올리기",
   uploading: "올리는 중…",
+  uploadStages: { sending: "파일 보내는 중… (1/2)", checking: "쪽 수 확인하는 중… (2/2)" },
   uploaded: (n: number) => `올렸습니다 (${n}쪽).`,
   deleteMaterial: "지우기",
-  deleteMaterialConfirm: (f: string) => `${f}을(를) 근거 자료에서 뺄까요?`,
+  deleteMaterialConfirm: (f: string) => `${f}을(를) 강의자료에서 뺄까요?`,
   materialErrors: {
     invalid: "PDF 파일을 골라 주세요.",
     not_found: "이 시험을 찾을 수 없습니다.",
-    locked: "작성 중일 때만 근거 자료를 올리거나 뺄 수 있습니다.",
-    too_large: "이 시험의 근거 자료가 너무 큽니다 (합계 90MB까지).",
+    locked: "작성 중일 때만 강의자료를 올리거나 뺄 수 있습니다.",
+    too_large: "이 시험의 강의자료가 너무 큽니다 (합계 90MB까지).",
     not_uploaded: "파일이 올라가지 않았습니다. 다시 해 주세요.",
     not_pdf: "PDF로 읽을 수 없는 파일입니다.",
-    too_many_pages: "이 시험의 근거 자료가 100쪽을 넘습니다.",
+    too_many_pages: "이 시험의 강의자료가 100쪽을 넘습니다.",
     duplicate: "이미 올린 파일입니다.",
     upload_failed: "파일을 올리지 못했습니다. 다시 해 주세요.",
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",

@@ -32,7 +32,6 @@ export function StatusPanel({
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [pending, startTransition] = useTransition();
   const actions = actionsFor(status, unfinishedAttempts);
-  if (actions.length === 0) return null;
 
   const run = (action: ExamAction) => {
     const text = profText.actions[action];
@@ -54,29 +53,60 @@ export function StatusPanel({
   return (
     <section className="flex flex-col gap-3 card">
       <h2>{profText.statusTitle}</h2>
-      <div className="flex flex-wrap gap-3">
-        {actions.map((action) => {
-          const blockedByDirty = action === "select_done" && dirty;
-          const closeAgain = action === "close" && status === "grading";
-          return (
-            <div key={action} className="flex max-w-xs flex-col gap-1">
-              <button
-                type="button"
-                disabled={pending || blockedByDirty}
-                onClick={() => run(action)}
-                className={`btn ${action === "reopen" ? "btn-secondary" : "btn-primary"}`}
-              >
-                {profText.actions[action].label}
-              </button>
-              <p className="text-xs text-zinc-500">
-                {blockedByDirty ? profText.saveFirst : closeAgain ? profText.closeAgain(unfinishedAttempts) : profText.actions[action].note}
-              </p>
-            </div>
-          );
-        })}
-      </div>
+      <Steps status={status} />
+      {actions.length > 0 && (
+        <div className="flex flex-wrap gap-3">
+          {actions.map((action) => {
+            const blockedByDirty = action === "select_done" && dirty;
+            const closeAgain = action === "close" && status === "grading";
+            return (
+              <div key={action} className="flex max-w-xs flex-col gap-1">
+                <button
+                  type="button"
+                  disabled={pending || blockedByDirty}
+                  onClick={() => run(action)}
+                  className={`btn ${action === "reopen" ? "btn-secondary" : "btn-primary"}`}
+                >
+                  {profText.actions[action].label}
+                </button>
+                <p className="text-xs text-zinc-500">
+                  {blockedByDirty ? profText.saveFirst : closeAgain ? profText.closeAgain(unfinishedAttempts) : profText.actions[action].note}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <Result outcome={outcome} />
     </section>
+  );
+}
+
+// 1 작성 중 → 2 점검 중 → 3 준비 완료 → 4 응시 중 → 5 채점. 5단계는 채점 중(grading)과 채점 완료(graded)를 함께 나타낸다.
+const STEPS = ["draft", "checking", "ready", "open", "grading"] as const satisfies readonly ExamStatus[];
+
+function Steps({ status }: { status: ExamStatus }) {
+  const current = status === "graded" ? STEPS.length - 1 : STEPS.indexOf(status as (typeof STEPS)[number]);
+  return (
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      {STEPS.map((step, i) => {
+        const label = step === "grading" ? (status === "graded" ? `${profText.stepGrading} ${profText.stepDone}` : profText.stepGrading) : profText.examStatus[step];
+        const state = i < current ? "past" : i === current ? "current" : "future";
+        return (
+          <li key={step} aria-current={state === "current" ? "step" : undefined} className="flex items-center gap-2">
+            {i > 0 && <span className={state === "future" ? "text-zinc-300" : "text-zinc-400"}>→</span>}
+            <span
+              className={`flex size-6 items-center justify-center rounded-full text-xs font-semibold ${
+                state === "current" ? "bg-blue-600 text-white" : state === "past" ? "bg-blue-100 text-blue-700" : "border border-zinc-300 text-zinc-400"
+              }`}
+            >
+              {i + 1}
+            </span>
+            <span className={state === "current" ? "font-semibold text-zinc-900" : state === "past" ? "text-zinc-600" : "text-zinc-400"}>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

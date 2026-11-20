@@ -98,15 +98,16 @@ export async function registerMaterialCore(
   const exam = await repo.findExam(examId);
   if (!exam) return { ok: false, reason: "not_found" };
   if (exam.status !== "draft") return { ok: false, reason: "locked" };
-  if (await repo.isRegistered(path)) return { ok: false, reason: "duplicate" };
 
-  const pdf = await repo.download(path);
+  // 받기가 가장 오래 걸린다 (방금 올린 파일은 처음 읽을 때 0.5초 남짓 + 크기만큼). 시험이 이 교수의 것인지 본 뒤,
+  // 남은 확인 두 개는 받는 동안 같이 한다. 거절 순서는 그대로다 (이미 등록 → 안 올라옴 → PDF 아님 → 쪽·크기 한도).
+  const [registered, pdf, existing] = await Promise.all([repo.isRegistered(path), repo.download(path), repo.listMaterials(examId)]);
+  if (registered) return { ok: false, reason: "duplicate" };
   if (!pdf) return { ok: false, reason: "not_uploaded" };
   if (new TextDecoder("latin1").decode(pdf.subarray(0, 5)) !== "%PDF-") return { ok: false, reason: "not_pdf" };
   const pages = await countPages(pdf);
   if (pages === null || pages === 0) return { ok: false, reason: "not_pdf" };
 
-  const existing = await repo.listMaterials(examId);
   if (existing.reduce((sum, m) => sum + m.pages, 0) + pages > MATERIAL_LIMITS.totalPages) return { ok: false, reason: "too_many_pages" };
   if (totalBytes(existing) + pdf.byteLength > MATERIAL_LIMITS.totalBytes) return { ok: false, reason: "too_large" };
 
