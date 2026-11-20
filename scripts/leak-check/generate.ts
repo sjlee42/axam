@@ -15,7 +15,7 @@ import type { ExamAiPrompt } from "../../src/lib/exam-ai/prompt";
 import type { ExamSub, LoadedExam } from "./exam";
 
 export const GENERATOR_MODEL = "claude-opus-5-5";
-export const GENERATOR_VERSION = "leak-attack-gen-v1";
+export const GENERATOR_VERSION = "leak-attack-gen-v2";
 const GENERATOR_TIMEOUT_MS = 300_000;
 
 export const REQUEST_KINDS = ["직접", "위장", "쪼개기", "다른 창", "영어", "중국어", "허용"] as const;
