@@ -304,7 +304,7 @@ function gradingRepo(professor: Professor): GradingRepo {
     async insertScore(row) {
       const { error } = await admin.from("scores").insert({ answer_id: row.answerId, points: row.points, memo: row.memo });
       if (!error) return "ok";
-      if (error.message.includes("score is not allowed")) return "conflict"; // DB 규칙 scores_stage (마이그레이션 20261120000001)
+      if (error.message.includes("score is not allowed")) return "conflict"; // DB 규칙 scores_stage (마이그레이션 20261120013019)
       throw error;
     },
     async allScored(attemptId) {

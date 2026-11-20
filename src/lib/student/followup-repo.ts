@@ -99,7 +99,7 @@ export function createFollowupRepo(db: Db): FollowupRepo {
     async insertQuestion(row) {
       // 10분이 이미 시작됐으면 넣지 않는다: 서버가 여럿이면 다른 서버의 준비가 먼저 끝나 10분을 시작했을 수 있고,
       // 그 뒤에 질문이 늘면 학생이 보던 확인 질문이 도중에 바뀐다. 확인과 넣기 사이의 틈은 DB 규칙(followup_questions_stage,
-      // 마이그레이션 20261120000001)이 막는다. 그때 나는 오류도 "다른 서버가 먼저 끝냄"으로 본다.
+      // 마이그레이션 20261120013019)이 막는다. 그때 나는 오류도 "다른 서버가 먼저 끝냄"으로 본다.
       const { data: started, error: readError } = await db
         .from("answers")
         .select("attempts!inner (followup_started_at)")
