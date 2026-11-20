@@ -10,10 +10,14 @@ export const FOLLOWUP_MINUTES = 10;
 /** 시험 AI 한 번의 시간 제한 (FRD 8절 제안: 30초). 넘으면 실패로 처리한다. */
 export const AI_TIMEOUT_MS = 30_000;
 
-/** 응시 마감 = 시작 시각 + 시험 시간 + 시간 연장 합 (음수 줄로 바로잡은 연장도 합에 들어간다). */
+/** 시간 연장 합 (초). 음수 줄로 바로잡은 연장도 합에 들어간다. */
+export function extensionTotalSeconds(extensionSeconds: readonly number[]): number {
+  return extensionSeconds.reduce((sum, s) => sum + s, 0);
+}
+
+/** 응시 마감 = 시작 시각 + 시험 시간 + 시간 연장 합. */
 export function attemptDeadline(startedAt: Date, durationMinutes: number, extensionSeconds: readonly number[]): Date {
-  const extra = extensionSeconds.reduce((sum, s) => sum + s, 0);
-  return new Date(startedAt.getTime() + durationMinutes * 60_000 + extra * 1000);
+  return new Date(startedAt.getTime() + durationMinutes * 60_000 + extensionTotalSeconds(extensionSeconds) * 1000);
 }
 
 /** 확인 질문 마감 = 확인 질문 시작 + 10분. 시작 전이면 null (이때는 확인 답변을 받지 않는다). */

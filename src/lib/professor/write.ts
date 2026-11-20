@@ -17,6 +17,7 @@ import { createAdminClient } from "../supabase/admin";
 import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
 import { recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "./direct-ask-core";
+import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "./extension-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
 import { assignHighlightsCore, type AssignResult, type HighlightsRepo } from "./highlights-core";
 import {
@@ -344,10 +345,35 @@ async function countPdfPages(pdf: Uint8Array): Promise<number | null> {
   }
 }
 
-/** 학생별 시간 연장 (잘못 넣었으면 음수로 바로잡는다, 사유 필수). */
-export async function addTimeExtension(input: { attemptId: number; seconds: number; reason: string }): Promise<ProfessorWriteResult> {
-  void input;
-  throw new Error("not implemented: addTimeExtension (구현순서 B-8)");
+/** 학생별 시간 연장 (extension-core). 여러 응시에 같은 분·사유로 한 번에. 잘못 넣었으면 음수로 바로잡는다, 사유 필수. */
+export async function addTimeExtensions(input: { examId: unknown; attemptIds: unknown; minutes: unknown; reason: unknown }): Promise<ExtensionResult> {
+  return addTimeExtensionsCore(input, extensionRepo(await requireProfessor()));
+}
+
+/** 확인은 교수의 로그인 정보로(RLS가 자기 시험의 응시만 보여 준다), 넣기는 서버 열쇠로 한 번에. */
+function extensionRepo(professor: Professor): ExtensionRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findExamStatus(examId) {
+      const { data, error } = await db.from("exams").select("status").eq("id", examId).maybeSingle();
+      if (error) throw error;
+      return data?.status ?? null;
+    },
+    async findAttempts(examId, attemptIds) {
+      const { data, error } = await db
+        .from("attempts")
+        .select("id, pseudonym, status, time_extensions (seconds)")
+        .eq("exam_id", examId)
+        .in("id", attemptIds);
+      if (error) throw error;
+      return data.map((a) => ({ id: a.id, pseudonym: a.pseudonym, status: a.status, extensionSeconds: a.time_extensions.map((x) => x.seconds) }));
+    },
+    async insert(rows) {
+      const { error } = await admin.from("time_extensions").insert(rows.map((r) => ({ attempt_id: r.attemptId, seconds: r.seconds, reason: r.reason })));
+      if (error) throw error;
+    },
+  };
 }
 
 /** 점수 넣기 (넣을 때마다 한 줄, 가장 최근 줄이 지금 점수). workSessionId를 주면 그 응시의 점수가 다 찼을 때 채점 시간을 끝낸다. */

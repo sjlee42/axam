@@ -13,6 +13,7 @@ import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 import { buildAnswerSignals, rosterSignals, tallyAttempt, type AnswerSignals, type PageRef, type RosterSignals, type VerdictTally, verdictRows } from "./signals-core";
 import { latestById, latestByKey } from "../latest";
+import { extensionTotalSeconds } from "../rules";
 import { FOREIGN_LANGUAGES, neededSlots, rowKey } from "./translation-core";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
@@ -79,6 +80,9 @@ export type RosterRow = {
   signals: RosterSignals | null;
   /** 직접 물어볼 학생으로 체크한 이유. */
   directAsks: DirectAskReason[];
+  /** 시간 연장 합(초)과 넣은 줄 (넣은 순서). 바로잡은 음수 줄도 들어 있다. */
+  extensionTotal: number;
+  extensions: { seconds: number; reason: string }[];
 };
 
 /** 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 기본 정렬은 하지 않는다: 코드를 발급한 순서. 안 보이는 시험이면 null. */
@@ -93,7 +97,7 @@ export async function getExamRoster(
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
     .select(
-      "id, pseudonym, access_code, status, language, highlights_on, direct_asks (reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
+      "id, pseudonym, access_code, status, language, highlights_on, direct_asks (reason), time_extensions (id, seconds, reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
     )
     .eq("exam_id", examId)
     .order("id");
@@ -117,6 +121,8 @@ export async function getExamRoster(
           })
         : null,
       directAsks: a.direct_asks.map((d) => d.reason as DirectAskReason),
+      extensionTotal: extensionTotalSeconds(a.time_extensions.map((x) => x.seconds)),
+      extensions: [...a.time_extensions].sort((x, y) => x.id - y.id).map((x) => ({ seconds: x.seconds, reason: x.reason })),
     })),
   };
 }

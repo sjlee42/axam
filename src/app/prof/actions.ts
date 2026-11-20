@@ -10,10 +10,12 @@ import type { IssueResult } from "@/lib/professor/codes-core";
 import type { AssignResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
+import type { ExtensionResult } from "@/lib/professor/extension-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import type { TranslateContentResult } from "@/lib/professor/translation-core";
 import {
+  addTimeExtensions,
   assignHighlights,
   changeExamStatus,
   createExam,
@@ -204,4 +206,9 @@ export async function markDirectAskAction(input: { attemptId: number; reason: st
 /** 직접 물어본 결과 한 줄 (한 번만). */
 export async function writeDirectAskResultAction(input: { attemptId: number; reason: string; result: string }): Promise<DirectAskResult | Failed> {
   return guarded("writeDirectAskResultAction", () => writeDirectAskResult(input), refreshIfOk);
+}
+
+/** 시간 연장: 고른 응시마다 같은 분·사유로 한 줄씩 (한 명도 된다). 받을 수 없는 응시가 있으면 아무것도 넣지 않는다. */
+export async function addTimeExtensionsAction(input: { examId: number; attemptIds: number[]; minutes: number; reason: string }): Promise<ExtensionResult | Failed> {
+  return guarded("addTimeExtensionsAction", () => addTimeExtensions(input), refreshIfOk);
 }
