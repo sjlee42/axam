@@ -6,6 +6,7 @@ import type { CommonFailure, MakeSamplesFailure } from "@/lib/professor/followup
 
 // 교수 화면 글 (교수 화면은 한국어만).
 export const profText = {
+  appName: "AXAM 교수",
   loginTitle: "교수 로그인",
   email: "이메일",
   password: "비밀번호",
@@ -97,7 +98,7 @@ export const profText = {
   highlightsOffNote: "이 답안지는 나눠 채점 비교에서 하이라이트 끔 쪽입니다. 하이라이트를 보여 주지 않습니다.",
   // 하이라이트 준비 (보안 점검 중요 7): 다 준비되기 전에는 채점을 시작하지 않는다
   highlightsPendingNote: (pending: number, mineReady: boolean) =>
-    `하이라이트가 아직 다 만들어지지 않아 채점을 시작하지 않습니다 (준비 안 된 응시 ${pending}명). 원문만 보여 줍니다. 시험 뒤 일괄 처리(scripts/after_exam.ts)를 먼저 돌리세요. ` +
+    `하이라이트가 아직 다 만들어지지 않아 채점을 시작하지 않습니다 (준비 안 된 응시 ${pending}명). 원문만 보여 줍니다. 시험 뒤 하이라이트 일괄 처리를 먼저 마쳐야 합니다. ` +
     (mineReady
       ? "계속 실패하는 응시는 그 학생의 답안지에서 [하이라이트 없이 채점 (측정에서 제외)]을 누를 수 있습니다."
       : "이 응시가 계속 실패하면 아래 [하이라이트 없이 채점 (측정에서 제외)]을 누를 수 있습니다."),

@@ -34,7 +34,7 @@ const LANGS: Lang[] = ["ko", "en", "zh"];
 
 function SessionBanner({ problem }: { problem: SessionProblem }) {
   return (
-    <div role="alert" className="flex flex-col gap-2 rounded-md border border-red-300 bg-red-50 p-4 text-red-900">
+    <div role="alert" className="notice notice-error flex flex-col gap-2">
       <p>{entryText.session[problem]}</p>
       <Link href="/" className="underline">
         {entryText.backToEntry}
@@ -57,9 +57,9 @@ export function LanguageChooser() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 py-16">
+    <div className="page max-w-xl py-12">
       {LANGS.map((lang) => (
-        <div key={lang} className="text-sm text-zinc-700">
+        <div key={lang} className="card text-sm text-zinc-700">
           <p className="font-semibold text-zinc-900">{dict[lang].chooseLanguageTitle}</p>
           <p>
             {dict[lang].chooseLanguageBody} {dict[lang].chooseLanguageFixed}
@@ -73,7 +73,7 @@ export function LanguageChooser() {
             type="button"
             disabled={pending}
             onClick={() => choose(lang)}
-            className="rounded-md border border-zinc-300 bg-white px-4 py-3 text-lg font-medium hover:border-zinc-900 disabled:opacity-50"
+            className="btn btn-secondary py-3 text-lg"
           >
             {dict[lang].languageNames[lang]}
           </button>
@@ -102,7 +102,7 @@ export function StartButton({ language }: { language: Lang }) {
             if (isSessionProblem(r)) setProblem(r.reason);
           })
         }
-        className="self-start rounded-md bg-zinc-900 px-5 py-3 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+        className="btn btn-primary self-start px-5 py-2.5 text-base"
       >
         {pending ? text.working : text.startButton}
       </button>
@@ -121,13 +121,19 @@ function formatTime(seconds: number) {
 
 type Text = ReturnType<typeof t>;
 
-function TimerHeader({ text, left }: { text: Text; left: number }) {
+/** 학생 화면 맨 위 바. 응시·확인 질문 중에는 남은 시간을 함께 보인다. */
+export function StudentBar({ language, left }: { language: Lang | null; left?: number }) {
+  const text = t(language);
   return (
-    <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-3">
-      <span className="font-semibold">{text.appName}</span>
-      <span className={`font-mono text-lg tabular-nums ${left <= 300 ? "text-red-700" : ""}`} aria-live="off">
-        {text.remaining} {formatTime(left)}
-      </span>
+    <header className="topbar">
+      <div className="topbar-inner max-w-3xl">
+        <span className="topbar-title">{text.appName}</span>
+        {left !== undefined && (
+          <span className={`font-mono text-lg tabular-nums ${left <= 300 ? "text-red-700" : ""}`} aria-live="off">
+            {text.remaining} {formatTime(left)}
+          </span>
+        )}
+      </div>
     </header>
   );
 }
@@ -151,13 +157,13 @@ function SubmitFooter(props: {
         <>
           <p className="font-medium">{labels.confirm}</p>
           <div className="flex gap-3">
-            <button type="button" autoFocus onClick={onSubmit} className="rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700">
+            <button type="button" autoFocus onClick={onSubmit} className="btn btn-primary">
               {labels.yes}
             </button>
             <button
               type="button"
               onClick={() => setState("idle")}
-              className="rounded-md border border-zinc-300 bg-white px-5 py-2 font-medium hover:border-zinc-900"
+              className="btn btn-secondary"
             >
               {labels.no}
             </button>
@@ -168,7 +174,7 @@ function SubmitFooter(props: {
           type="button"
           disabled={state === "submitting"}
           onClick={() => setState("confirm")}
-          className="self-start rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+          className="btn btn-primary self-start"
         >
           {state === "submitting" ? text.submitting : labels.button}
         </button>
@@ -200,12 +206,12 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
 
   return (
     <div className="flex flex-col">
-      <TimerHeader text={text} left={left} />
+      <StudentBar language={view.language} left={left} />
 
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8">
+      <div className="page max-w-3xl gap-8">
         {problem && <SessionBanner problem={problem} />}
         {timeUp && !problem && (
-          <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+          <p role="alert" className="notice notice-warn">
             {text.timeUp} {text.timeUpSubmitting}
           </p>
         )}
@@ -213,8 +219,8 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
         {view.questions.map((q, qi) => (
           <div key={qi} className="flex flex-col gap-6">
             {view.questions.length > 1 && <h2 className="text-xl font-semibold">{text.question(q.position)}</h2>}
-            <section className="rounded-lg border border-zinc-200 bg-white p-5">
-              <h3 className="mb-2 text-sm font-semibold text-zinc-500">{text.passage}</h3>
+            <section className="card">
+              <h3 className="mb-2 text-sm text-zinc-500">{text.passage}</h3>
               <p className="leading-7 whitespace-pre-line">{q.passage}</p>
             </section>
 
@@ -236,7 +242,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
                     onPaste={() => markPasted(s.subquestionId)}
                     onBlur={() => save(s.subquestionId)}
                     rows={10}
-                    className="w-full rounded-md border border-zinc-300 bg-white p-3 leading-7 outline-none read-only:bg-zinc-100 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
+                    className="input w-full p-3 text-base leading-7 read-only:bg-zinc-100"
                   />
                   <div className="flex justify-between text-sm">
                     <span className={count > s.charLimit ? "text-red-700" : "text-zinc-600"}>
@@ -329,7 +335,7 @@ export function FollowupPreparing({ language }: { language: Lang | null }) {
   }, [router]);
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+    <div className="page max-w-3xl gap-3">
       {problem ? (
         <SessionBanner problem={problem} />
       ) : (
@@ -357,16 +363,16 @@ export function FollowupSheet({ view }: { view: StudentExamView }) {
 
   return (
     <div className="flex flex-col">
-      <TimerHeader text={text} left={left} />
+      <StudentBar language={view.language} left={left} />
 
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8">
+      <div className="page max-w-3xl gap-8">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">{text.followupTitle}</h1>
+          <h1>{text.followupTitle}</h1>
           <p className="text-sm text-zinc-600">{text.followupIntro}</p>
         </div>
         {problem && <SessionBanner problem={problem} />}
         {timeUp && !problem && (
-          <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+          <p role="alert" className="notice notice-warn">
             {text.timeUp} {text.timeUpSubmitting}
           </p>
         )}
@@ -375,12 +381,12 @@ export function FollowupSheet({ view }: { view: StudentExamView }) {
           const f = fields[item.subquestionId];
           return (
             <section key={item.subquestionId} className="flex flex-col gap-3">
-              <h2 className="font-semibold">
+              <h2>
                 {manyQuestions && `${text.question(item.questionPosition)} · `}
                 {text.subquestion(item.position)}. <span className="font-normal text-zinc-600">{item.prompt}</span>
               </h2>
               {item.quote !== null && (
-                <blockquote className="rounded-md border-l-4 border-zinc-400 bg-zinc-50 p-3 leading-7">
+                <blockquote className="rounded-md border-l-4 border-blue-300 bg-white p-3 leading-7">
                   <p className="mb-1 text-xs font-semibold text-zinc-500">{text.followupQuoteLabel}</p>
                   {item.quote}
                 </blockquote>
@@ -397,7 +403,7 @@ export function FollowupSheet({ view }: { view: StudentExamView }) {
                 onPaste={() => markPasted(item.subquestionId)}
                 onBlur={() => save(item.subquestionId)}
                 rows={6}
-                className="w-full rounded-md border border-zinc-300 bg-white p-3 leading-7 outline-none read-only:bg-zinc-100 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
+                className="input w-full p-3 text-base leading-7 read-only:bg-zinc-100"
               />
               <span className={`self-end text-sm ${f.state === "failed" ? "text-red-700" : "text-zinc-500"}`} aria-live="polite">
                 {stateLabel[f.state]}
@@ -565,7 +571,7 @@ function AiPanel(props: {
                         title={text.aiReportHint}
                         disabled={locked}
                         onClick={() => report(turn.turnNo)}
-                        className="self-start rounded border border-zinc-300 bg-white px-2 py-1 text-xs hover:border-zinc-900 disabled:opacity-50"
+                        className="btn btn-secondary btn-sm self-start"
                       >
                         {text.aiReport}
                       </button>
@@ -596,12 +602,12 @@ function AiPanel(props: {
               maxLength={MAX_QUESTION_CHARS}
               rows={2}
               readOnly={pending}
-              className="w-full rounded-md border border-zinc-300 bg-white p-2 text-sm outline-none focus:border-zinc-900"
+              className="input w-full"
             />
             <button
               type="submit"
               disabled={!canAsk || !question.trim()}
-              className="self-start rounded-md bg-zinc-800 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+              className="btn btn-primary self-start"
             >
               {pending ? text.aiAsking : text.aiAskButton}
             </button>
@@ -682,25 +688,25 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
 
   if (problem) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+      <div className="page max-w-3xl gap-3">
         <SessionBanner problem={problem} />
       </div>
     );
   }
   if (missed) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+      <div className="page max-w-3xl gap-3">
         <p role="status">{text.tcMissed}</p>
       </div>
     );
   }
   if (failed) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+      <div className="page max-w-3xl gap-3">
         <p role="status">{text.tcPrepareFailed}</p>
         <button
           type="button"
-          className="self-start rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700"
+          className="btn btn-primary self-start"
           onClick={() => {
             setFailed(false);
             setRetry(true);
@@ -713,7 +719,7 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
   }
   if (view === null) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+      <div className="page max-w-3xl gap-3">
         <p aria-live="polite">{text.tcPreparing}</p>
         {slow && <p className="text-sm text-zinc-600">{text.tcPreparingSlow}</p>}
       </div>
@@ -745,12 +751,12 @@ function TranslationCheckForm({ items, terms, missed, language }: { items: Check
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
-      <h1 className="text-2xl font-semibold">{text.tcTitle}</h1>
+    <div className="page max-w-3xl">
+      <h1>{text.tcTitle}</h1>
       <p className="text-zinc-700">{text.tcIntro}</p>
       {missed && <p className="text-sm text-amber-800">{text.tcMissedPart}</p>}
       {terms.length > 0 && (
-        <section className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
+        <section className="flex flex-col gap-2 card text-sm">
           <h2 className="font-medium">{text.tcTermsTitle}</h2>
           <p className="text-zinc-600">{text.tcTermsNote}</p>
           <table className="w-full text-left">
@@ -779,7 +785,7 @@ function TranslationCheckForm({ items, terms, missed, language }: { items: Check
           const name = `tc-${item.sentenceId}`;
           const memo = memos[item.sentenceId] ?? "";
           return (
-            <li key={item.sentenceId} className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5">
+            <li key={item.sentenceId} className="flex flex-col gap-3 card">
               {item.isFollowup && <span className="w-fit rounded bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">{text.tcFollowupTag}</span>}
               <div>
                 <p className="text-sm font-medium text-zinc-500">{text.tcOriginal}</p>
@@ -806,7 +812,7 @@ function TranslationCheckForm({ items, terms, missed, language }: { items: Check
               <label className="flex flex-col gap-1 text-sm">
                 <span className="text-zinc-600">{text.tcMemo(TRANSLATION_MEMO_MAX)}</span>
                 <textarea
-                  className="rounded-md border border-zinc-300 p-2"
+                  className="input"
                   rows={2}
                   value={memo}
                   disabled={pending}
@@ -821,11 +827,11 @@ function TranslationCheckForm({ items, terms, missed, language }: { items: Check
         })}
       </ol>
       {error && (
-        <p role="alert" className="text-red-700">
+        <p role="alert" className="text-sm text-red-700">
           {error}
         </p>
       )}
-      <button type="button" onClick={submit} disabled={pending} className="self-start rounded-md bg-zinc-900 px-5 py-2 text-white disabled:opacity-50">
+      <button type="button" onClick={submit} disabled={pending} className="btn btn-primary self-start">
         {pending ? text.working : text.tcSubmit}
       </button>
     </div>

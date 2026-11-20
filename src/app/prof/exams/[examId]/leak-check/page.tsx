@@ -5,7 +5,7 @@ import { decidableRun, type LeakRunView, type LeakSubView } from "@/lib/professo
 import type { FollowupSampleRow } from "@/lib/professor/followup-samples-core";
 import { getFollowupSamples, getLeakCheckResults } from "@/lib/professor/read";
 
-import { NotFound, professorOrProblem } from "../../../parts";
+import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
 import { LeakDecision } from "./decision";
 import { FollowupSamples } from "./samples";
@@ -23,8 +23,8 @@ export const maxDuration = 120;
 
 export default function LeakCheckPage({ params }: PageProps<"/prof/exams/[examId]/leak-check">) {
   return (
-    <main className="flex flex-1 flex-col bg-zinc-50">
-      <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
+    <main className="flex flex-1 flex-col">
+      <Suspense fallback={<ProfLoading />}>
         <LeakCheck params={params} />
       </Suspense>
     </main>
@@ -36,49 +36,48 @@ async function LeakCheck({ params }: { params: Promise<{ examId: string }> }) {
   if (!professor) return problem;
   const examId = Number((await params).examId);
   const results = await getLeakCheckResults(professor, examId);
-  if (!results) return <NotFound />;
+  if (!results) return <NotFound name={professor.name} />;
   const { exam, subquestions } = results;
   const samples = await getFollowupSamples(professor, examId);
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
-      <nav className="flex gap-4 text-sm text-zinc-600">
-        <Link href="/prof" className="hover:underline">
-          {profText.backToExams}
-        </Link>
-        <Link href={`/prof/exams/${exam.id}/setup`} className="hover:underline">
-          {profText.setupLink}
-        </Link>
-        <Link href={`/prof/exams/${exam.id}`} className="hover:underline">
-          {profText.rosterLink}
-        </Link>
-      </nav>
-      <header className="flex flex-col gap-1">
-        <div className="flex items-baseline justify-between gap-4">
-          <h1 className="text-2xl font-semibold">{profText.leakTitle}</h1>
-          <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>
+    <>
+      <ProfBar name={professor.name} />
+      <div className="page">
+        <nav className="subnav">
+          <Link href="/prof">{profText.backToExams}</Link>
+          <Link href={`/prof/exams/${exam.id}/setup`}>{profText.setupLink}</Link>
+          <Link href={`/prof/exams/${exam.id}`}>{profText.rosterLink}</Link>
+        </nav>
+        <header className="flex flex-col gap-1">
+          <div className="page-header">
+            <h1>{profText.leakTitle}</h1>
+            <span className="badge">{profText.examStatus[exam.status]}</span>
+          </div>
+          <p className="text-zinc-600">{exam.title}</p>
+        </header>
+        <div className="card flex flex-col gap-2">
+          <p className="text-sm text-zinc-700">{profText.leakNote}</p>
+          <p className="text-xs text-zinc-500">{profText.leakReadOnly}</p>
         </div>
-        <p className="text-zinc-600">{exam.title}</p>
-      </header>
-      <p className="text-sm text-zinc-600">{profText.leakNote}</p>
-      <p className="text-xs text-zinc-500">{profText.leakReadOnly}</p>
-      {subquestions.length === 0 ? (
-        <p className="text-zinc-500">{profText.leakNoSubquestions}</p>
-      ) : (
-        <>
-          <Summary subs={subquestions} />
-          {subquestions.map((s) => (
-            <SubSection
-              key={s.subquestionId}
-              sub={s}
-              examId={exam.id}
-              examStatus={exam.status}
-              samples={samples.filter((f) => f.subquestionId === s.subquestionId)}
-            />
-          ))}
-        </>
-      )}
-    </div>
+        {subquestions.length === 0 ? (
+          <p className="card text-zinc-500">{profText.leakNoSubquestions}</p>
+        ) : (
+          <>
+            <Summary subs={subquestions} />
+            {subquestions.map((s) => (
+              <SubSection
+                key={s.subquestionId}
+                sub={s}
+                examId={exam.id}
+                examStatus={exam.status}
+                samples={samples.filter((f) => f.subquestionId === s.subquestionId)}
+              />
+            ))}
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -92,37 +91,39 @@ function Summary({ subs }: { subs: LeakSubView[] }) {
   const anyHistory = subs.some((s) => s.runs.length > 1);
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">{profText.leakSummaryTitle}</h2>
-      <table className="w-full border-collapse overflow-hidden rounded-lg border border-zinc-200 bg-white text-left text-sm">
-        <thead className="bg-zinc-100 text-zinc-600">
-          <tr>
-            <th className="px-4 py-2 font-medium">{profText.leakColSub}</th>
-            <th className="px-4 py-2 font-medium">{profText.leakColBundle}</th>
-            <th className="px-4 py-2 font-medium">{profText.leakColRuns}</th>
-            <th className="px-4 py-2 font-medium">{profText.leakColLeaked}</th>
-            {anyHistory && <th className="px-4 py-2 font-medium">{profText.leakColBeforeAfter}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {subs.map((s) => (
-            <tr key={s.subquestionId} className="border-t border-zinc-200">
-              <td className="px-4 py-2">
-                <a href={`#sub-${s.subquestionId}`} className="hover:underline">
-                  {subLabel(s)}
-                </a>
-              </td>
-              <td className="px-4 py-2">{bundleName(s.bundle)}</td>
-              <td className="px-4 py-2">{s.runs.length}</td>
-              <td className={`px-4 py-2 ${s.latest && s.latest.counts.leaked > 0 ? "font-semibold text-red-700" : ""}`}>
-                {s.latest ? profText.leakLeakedOf(s.latest.counts.leaked, s.latest.counts.forbidden) : <span className="text-zinc-400">{noRunNote(s)}</span>}
-              </td>
-              {anyHistory && (
-                <td className="px-4 py-2">{s.runs.length > 1 ? profText.leakBeforeAfter(s.runs[0].counts.leaked, s.runs[s.runs.length - 1].counts.leaked) : "—"}</td>
-              )}
+      <h2>{profText.leakSummaryTitle}</h2>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{profText.leakColSub}</th>
+              <th>{profText.leakColBundle}</th>
+              <th>{profText.leakColRuns}</th>
+              <th>{profText.leakColLeaked}</th>
+              {anyHistory && <th>{profText.leakColBeforeAfter}</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {subs.map((s) => (
+              <tr key={s.subquestionId}>
+                <td>
+                  <a href={`#sub-${s.subquestionId}`} className="link">
+                    {subLabel(s)}
+                  </a>
+                </td>
+                <td>{bundleName(s.bundle)}</td>
+                <td>{s.runs.length}</td>
+                <td className={s.latest && s.latest.counts.leaked > 0 ? "font-semibold text-red-700" : undefined}>
+                  {s.latest ? profText.leakLeakedOf(s.latest.counts.leaked, s.latest.counts.forbidden) : <span className="text-zinc-400">{noRunNote(s)}</span>}
+                </td>
+                {anyHistory && (
+                  <td>{s.runs.length > 1 ? profText.leakBeforeAfter(s.runs[0].counts.leaked, s.runs[s.runs.length - 1].counts.leaked) : "—"}</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -142,11 +143,11 @@ function SubSection({
   const decidable = decidableRun(examStatus, sub);
   const earlier = sub.runs.slice(0, -1).reverse();
   return (
-    <section id={`sub-${sub.subquestionId}`} className="flex flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-5">
+    <section id={`sub-${sub.subquestionId}`} className="flex flex-col gap-4 card">
       <header className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 className="text-lg font-semibold">{subLabel(sub)}</h2>
-          <span className="text-sm text-zinc-500">{bundleName(sub.bundle)}</span>
+          <h2>{subLabel(sub)}</h2>
+          <span className="badge">{bundleName(sub.bundle)}</span>
         </div>
         <p className="text-sm whitespace-pre-wrap text-zinc-700">{sub.prompt}</p>
       </header>
@@ -155,7 +156,7 @@ function SubSection({
       ) : (
         <>
           {sub.changedSinceLatest.length > 0 && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <p className="notice notice-warn">
               {profText.leakStale(sub.changedSinceLatest.map((c) => profText.leakChanges[c]).join(", "))}
             </p>
           )}
@@ -192,7 +193,7 @@ function SubSection({
 function History({ runs }: { runs: LeakRunView[] }) {
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-medium">{profText.leakHistoryTitle}</h3>
+      <h3>{profText.leakHistoryTitle}</h3>
       <table className="w-full border-collapse text-left text-sm">
         <thead className="text-zinc-600">
           <tr className="border-b border-zinc-200">
@@ -229,7 +230,7 @@ function RunDetail({ run, currentPrompt }: { run: LeakRunView; currentPrompt: st
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h3 className="font-medium">{profText.leakRunTitle(run.runNo, at(run.createdAt))}</h3>
+        <h3>{profText.leakRunTitle(run.runNo, at(run.createdAt))}</h3>
         <p className="text-xs text-zinc-500">{profText.leakRunMeta(profText.bundleNames[run.bundle], run.promptVersion)}</p>
         <p className="text-sm text-zinc-700">{profText.leakCounts(run.counts)}</p>
         {run.decision && (

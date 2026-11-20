@@ -82,7 +82,7 @@ export function ScoreForm({
       {!disabled && (
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1">
-            <span className="font-medium text-zinc-600">{profText.scoreLabel(maxPoints)}</span>
+            <span className="label">{profText.scoreLabel(maxPoints)}</span>
             <input
               type="number"
               inputMode="decimal"
@@ -96,11 +96,11 @@ export function ScoreForm({
               }}
               disabled={disabled}
               required
-              className="w-28 rounded-md border border-zinc-300 px-3 py-2 outline-none focus:border-zinc-900 disabled:bg-zinc-100"
+              className="input w-28"
             />
           </label>
           <label className="flex min-w-48 flex-1 flex-col gap-1">
-            <span className="font-medium text-zinc-600">{profText.memoLabel}</span>
+            <span className="label">{profText.memoLabel}</span>
             <input
               value={memo}
               onChange={(e) => {
@@ -109,13 +109,13 @@ export function ScoreForm({
               }}
               maxLength={2000}
               disabled={disabled}
-              className="rounded-md border border-zinc-300 px-3 py-2 outline-none focus:border-zinc-900 disabled:bg-zinc-100"
+              className="input"
             />
           </label>
           <button
             type="submit"
             disabled={disabled || pending || (current !== null && !dirty)}
-            className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+            className="btn btn-primary"
           >
             {profText.saveScore}
           </button>

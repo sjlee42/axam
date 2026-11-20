@@ -28,13 +28,13 @@ export function ContentTranslations({ examId, missing, glossary }: { examId: num
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
-      <h2 className="font-semibold">{profText.translationsTitle}</h2>
+    <section className="flex flex-col gap-3 card text-sm">
+      <h2>{profText.translationsTitle}</h2>
       <p className="text-zinc-600">{profText.translationsNote}</p>
       <p className={missing.en + missing.zh > 0 ? "text-amber-800" : "text-emerald-700"}>{profText.translationsMissing(missing.en, missing.zh)}</p>
       {todo && (
         <div className="flex items-center gap-3">
-          <button type="button" disabled={pending} onClick={run} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-40">
+          <button type="button" disabled={pending} onClick={run} className="btn btn-primary">
             {profText.translationsButton}
           </button>
           {pending && <span className="text-zinc-500">{profText.translationsWorking}</span>}

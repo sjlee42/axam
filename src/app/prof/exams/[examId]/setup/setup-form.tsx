@@ -138,12 +138,10 @@ function move<T>(list: T[], i: number, by: -1 | 1): T[] {
   return next;
 }
 
-const inputCls = (ok = true) =>
-  `rounded-md border bg-white px-3 py-2 outline-none focus:ring-2 disabled:bg-zinc-100 disabled:text-zinc-500 ${
-    ok ? "border-zinc-300 focus:border-zinc-900 focus:ring-zinc-900/10" : "border-red-500 focus:border-red-600 focus:ring-red-600/10"
-  }`;
-const smallBtn = "rounded-md border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-40";
-const addBtn = "self-start rounded-md border border-dashed border-zinc-400 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100";
+const inputCls = (ok = true) => (ok ? "input" : "input input-invalid");
+const smallBtn = "btn btn-secondary btn-sm";
+const removeBtn = "btn btn-danger btn-sm";
+const addBtn = "btn btn-secondary self-start border-dashed";
 
 /**
  * S1 작업 시간 (FRD 9절 "교수의 준비 시간"): 작성 중인 설정 화면이 보이는 동안 기록을 하나 연다. 숨겨지거나 닫히면 브라우저가 끝을 보낸다
@@ -255,14 +253,14 @@ export function SetupForm({
       }}
     >
       <StatusPanel examId={examId} status={status} unfinishedAttempts={unfinishedAttempts} dirty={dirty} setupSessionId={setupSessionId} />
-      {status === "checking" && <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">{profText.lockedChecking}</p>}
-      {!editable && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.lockedReady(profText.examStatus[status])}</p>}
+      {status === "checking" && <p className="notice notice-warn">{profText.lockedChecking}</p>}
+      {!editable && <p className="notice notice-info">{profText.lockedReady(profText.examStatus[status])}</p>}
 
       {children}
 
-      <section className="flex flex-wrap items-end gap-4 rounded-lg border border-zinc-200 bg-white p-5">
+      <section className="flex flex-wrap items-end gap-4 card">
         <label className="flex min-w-64 flex-1 flex-col gap-1 text-sm">
-          <span className="font-medium text-zinc-700">{profText.examTitleLabel}</span>
+          <span className="label">{profText.examTitleLabel}</span>
           <input
             value={form.title}
             maxLength={L.title}
@@ -272,7 +270,7 @@ export function SetupForm({
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-zinc-700">{profText.durationLabel}</span>
+          <span className="label">{profText.durationLabel}</span>
           <input
             type="number"
             min={L.durationMinutes.min}
@@ -287,9 +285,9 @@ export function SetupForm({
       </section>
 
       {form.questions.map((q, qi) => (
-        <section key={q.key} className="flex flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-5">
+        <section key={q.key} className="flex flex-col gap-4 card">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{profText.question(qi + 1)}</h2>
+            <h2>{profText.question(qi + 1)}</h2>
             {canEditAll && (
               <div className="flex gap-1">
                 <button type="button" className={smallBtn} disabled={qi === 0} onClick={() => edit((d) => void (d.questions = move(d.questions, qi, -1)))}>
@@ -303,14 +301,14 @@ export function SetupForm({
                 >
                   {profText.moveDown}
                 </button>
-                <button type="button" className={smallBtn} onClick={() => edit((d) => void d.questions.splice(qi, 1))}>
+                <button type="button" className={removeBtn} onClick={() => edit((d) => void d.questions.splice(qi, 1))}>
                   {profText.remove}
                 </button>
               </div>
             )}
           </div>
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-zinc-700">{profText.passageLabel}</span>
+            <span className="label">{profText.passageLabel}</span>
             <textarea
               rows={5}
               value={q.passage}
@@ -355,11 +353,11 @@ export function SetupForm({
       <MissingBox missing={missing} />
 
       {editable && (
-        <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-4 border-t border-zinc-200 bg-zinc-50/95 px-4 py-3 backdrop-blur">
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-4 rounded-t-lg border border-b-0 border-zinc-200 bg-white/95 px-5 py-3 shadow-sm backdrop-blur">
           <button
             type="submit"
             disabled={!valid || pending || !dirty}
-            className="rounded-md bg-zinc-900 px-5 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
+            className="btn btn-primary"
           >
             {pending ? profText.saving : profText.saveSetup}
           </button>
@@ -413,7 +411,7 @@ function Subquestion({
   return (
     <div className="flex flex-col gap-4 rounded-md border border-zinc-200 bg-zinc-50 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold">{label}</h3>
+        <h3>{label}</h3>
         {canEditAll && (
           <div className="flex gap-1">
             <button type="button" className={smallBtn} disabled={isFirst} onClick={() => onMove(-1)}>
@@ -422,7 +420,7 @@ function Subquestion({
             <button type="button" className={smallBtn} disabled={isLast} onClick={() => onMove(1)}>
               {profText.moveDown}
             </button>
-            <button type="button" className={smallBtn} onClick={onRemove}>
+            <button type="button" className={removeBtn} onClick={onRemove}>
               {profText.remove}
             </button>
           </div>
@@ -430,13 +428,13 @@ function Subquestion({
       </div>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-zinc-700">{profText.promptLabel}</span>
+        <span className="label">{profText.promptLabel}</span>
         <textarea rows={3} value={s.prompt} maxLength={L.prompt} disabled={!canEditAll} onChange={(e) => edit((d) => void (d.prompt = e.target.value))} className={inputCls()} />
       </label>
 
       <div className="flex flex-wrap gap-4">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-zinc-700">{profText.charLimitLabel}</span>
+          <span className="label">{profText.charLimitLabel}</span>
           <input
             type="number"
             min={L.charLimit.min}
@@ -450,7 +448,7 @@ function Subquestion({
         </label>
         {s.bundle !== "A" && (
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-zinc-700">{profText.aiLimitLabel}</span>
+            <span className="label">{profText.aiLimitLabel}</span>
             <input
               type="number"
               min={L.aiQuestionLimit.min}
@@ -468,7 +466,7 @@ function Subquestion({
       <BundlePicker bundle={s.bundle} rules={rules} disabled={!canEditBundle} onChange={(b) => edit((d) => void (d.bundle = b))} />
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 flex w-full items-baseline justify-between text-sm font-medium text-zinc-700">
+        <legend className="label mb-1 flex w-full items-baseline justify-between">
           <span>{profText.rubricLabel}</span>
           <span className="font-normal text-zinc-500">{profText.rubricTotal(Math.round(total * 10) / 10)}</span>
         </legend>
@@ -516,7 +514,7 @@ function Subquestion({
               className={`${inputCls(pointsOk(r.points))} text-sm`}
             />
             {canEditAll && (
-              <button type="button" className={smallBtn} onClick={() => edit((d) => void d.rubric.splice(ri, 1))}>
+              <button type="button" className={removeBtn} onClick={() => edit((d) => void d.rubric.splice(ri, 1))}>
                 {profText.remove}
               </button>
             )}
@@ -530,7 +528,7 @@ function Subquestion({
       </fieldset>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium text-zinc-700">{profText.followupLabel}</legend>
+        <legend className="label mb-1">{profText.followupLabel}</legend>
         <p className="text-xs text-zinc-500">{profText.followupNote}</p>
         {s.commonFollowups.map((f, fi) => {
           const kindOk = allowedKinds.includes(f.kind);
@@ -558,7 +556,7 @@ function Subquestion({
                 className={`${inputCls()} flex-1 text-sm`}
               />
               {canEditAll && (
-                <button type="button" className={smallBtn} onClick={() => edit((d) => void d.commonFollowups.splice(fi, 1))}>
+                <button type="button" className={removeBtn} onClick={() => edit((d) => void d.commonFollowups.splice(fi, 1))}>
                   {profText.remove}
                 </button>
               )}
@@ -620,7 +618,7 @@ function RubricSplit({ examId, passage, sub, edit }: { examId: number; passage: 
   return (
     <div className="flex flex-col gap-2 rounded-md border border-dashed border-zinc-300 bg-white p-3 text-sm">
       <label className="flex flex-col gap-1">
-        <span className="font-medium text-zinc-700">{profText.rubricSplitLabel}</span>
+        <span className="label">{profText.rubricSplitLabel}</span>
         <textarea rows={3} value={sentence} maxLength={L.rubricSentence} onChange={(e) => setSentence(e.target.value)} className={inputCls()} />
       </label>
       <p className="text-xs text-zinc-500">{profText.rubricSplitNote}</p>
@@ -656,13 +654,13 @@ function RubricSplit({ examId, passage, sub, edit }: { examId: number; passage: 
 function BundlePicker({ bundle, rules, disabled, onChange }: { bundle: Bundle | null; rules: Rulebook; disabled: boolean; onChange: (b: Bundle) => void }) {
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium text-zinc-700">{profText.bundleLabel}</legend>
+      <legend className="label mb-1">{profText.bundleLabel}</legend>
       <div className="flex flex-wrap gap-2">
         {BUNDLES.map((b) => (
           <label
             key={b}
-            className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-zinc-900/20 ${
-              bundle === b ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 bg-white hover:bg-zinc-100"
+            className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-600/30 ${
+              bundle === b ? "border-blue-600 bg-blue-600 text-white" : "border-zinc-300 bg-white hover:bg-zinc-50"
             } ${disabled ? "cursor-default opacity-60" : ""}`}
           >
             <input type="radio" className="sr-only" checked={bundle === b} disabled={disabled} onChange={() => onChange(b)} />
@@ -717,7 +715,7 @@ const TYPES: [string, string, Bundle][] = [
 function TypeGuide() {
   return (
     <details className="text-sm">
-      <summary className="cursor-pointer text-zinc-600 hover:underline">{profText.typeGuide}</summary>
+      <summary className="link cursor-pointer">{profText.typeGuide}</summary>
       <table className="mt-2 w-full border-collapse text-left">
         <tbody>
           {TYPES.map(([name, what, b]) => (
@@ -735,8 +733,8 @@ function TypeGuide() {
 
 function MissingBox({ missing }: { missing: Missing[] }) {
   return (
-    <section className="rounded-lg border border-zinc-200 bg-white p-5 text-sm">
-      <h2 className="mb-2 font-semibold">{profText.missingTitle}</h2>
+    <section className="card text-sm">
+      <h2 className="mb-2">{profText.missingTitle}</h2>
       {missing.length === 0 ? (
         <p className="text-emerald-700">{profText.missingNone}</p>
       ) : (

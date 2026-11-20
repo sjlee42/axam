@@ -53,8 +53,8 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5">
-      <h2 className="font-semibold">{profText.materialsTitle}</h2>
+    <section className="flex flex-col gap-3 card">
+      <h2>{profText.materialsTitle}</h2>
       <p className="text-sm text-zinc-500">{profText.materialsNote}</p>
       {materials.length === 0 ? (
         <p className="text-sm text-zinc-500">{profText.noMaterials}</p>
@@ -73,7 +73,7 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
                   type="button"
                   disabled={pending}
                   onClick={() => remove(m)}
-                  className="shrink-0 rounded-md border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 disabled:opacity-40"
+                  className="btn btn-danger btn-sm shrink-0"
                 >
                   {profText.deleteMaterial}
                 </button>
@@ -85,12 +85,12 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
       {editable && (
         <div className="flex flex-wrap items-end gap-3 text-sm">
           <label className="flex flex-col gap-1">
-            <span className="font-medium text-zinc-700">{profText.chooseFile}</span>
+            <span className="label">{profText.chooseFile}</span>
             <input ref={fileRef} type="file" accept="application/pdf,.pdf" disabled={pending} className="text-sm" />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-medium text-zinc-700">{profText.kindLabel}</span>
-            <select value={kind} disabled={pending} onChange={(e) => setKind(e.target.value as MaterialKind)} className="rounded-md border border-zinc-300 bg-white px-2 py-1.5">
+            <span className="label">{profText.kindLabel}</span>
+            <select value={kind} disabled={pending} onChange={(e) => setKind(e.target.value as MaterialKind)} className="input">
               {MATERIAL_KINDS.map((k) => (
                 <option key={k} value={k}>
                   {profText.materialKinds[k]}
@@ -98,7 +98,7 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
               ))}
             </select>
           </label>
-          <button type="button" disabled={pending} onClick={upload} className="rounded-md bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-700 disabled:opacity-40">
+          <button type="button" disabled={pending} onClick={upload} className="btn btn-primary">
             {pending ? profText.uploading : profText.upload}
           </button>
         </div>

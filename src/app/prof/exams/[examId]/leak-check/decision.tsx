@@ -50,7 +50,7 @@ export function LeakDecision({
     if (decided === "change_bundle") {
       return (
         <p className="text-sm">
-          <Link href={`/prof/exams/${examId}/setup`} className="font-medium underline">
+          <Link href={`/prof/exams/${examId}/setup`} className="link font-medium">
             {profText.leakGoBundle}
           </Link>
           <span className="ml-2 text-xs text-zinc-500">{profText.leakGoBundleNote}</span>
@@ -65,7 +65,7 @@ export function LeakDecision({
               type="button"
               disabled={pending}
               onClick={reopen}
-              className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:opacity-40"
+              className="btn btn-secondary"
             >
               {profText.actions.reopen.label}
             </button>
@@ -93,7 +93,7 @@ export function LeakDecision({
                 type="button"
                 disabled={pending}
                 onClick={() => decide(d)}
-                className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:opacity-40"
+                className="btn btn-secondary"
               >
                 {profText.leakDecisions[d]}
               </button>

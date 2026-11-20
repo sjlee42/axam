@@ -22,8 +22,8 @@ export function ExamCode({ examId, examCode, editable }: { examId: number; examC
   };
 
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
-      <h2 className="text-lg font-semibold">
+    <section className="flex flex-col gap-2 card text-sm">
+      <h2>
         {profText.examCodeLabel} <span className="font-mono">{examCode}</span>
       </h2>
       <p className="text-zinc-500">{editable ? profText.examCodeHint : profText.examCodeLocked}</p>
@@ -36,13 +36,13 @@ export function ExamCode({ examId, examCode, editable }: { examId: number; examC
             maxLength={EXAM_CODE_LIMITS.max}
             spellCheck={false}
             onChange={(e) => setValue(e.target.value)}
-            className="w-64 rounded-md border border-zinc-300 px-3 py-2 font-mono outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
+            className="input w-64 font-mono"
           />
           <button
             type="button"
             disabled={pending || value.trim() === examCode}
             onClick={submit}
-            className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
+            className="btn btn-primary"
           >
             {profText.changeExamCode}
           </button>

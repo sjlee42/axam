@@ -22,7 +22,7 @@ export function ExcludeHighlights({ attemptId }: { attemptId: number }) {
   return (
     <div className="flex flex-col gap-2 text-sm">
       <div>
-        <button type="button" disabled={pending} onClick={run} className="rounded-md border border-zinc-300 bg-white px-4 py-2 hover:bg-zinc-100 disabled:opacity-40">
+        <button type="button" disabled={pending} onClick={run} className="btn btn-secondary">
           {profText.excludeButton}
         </button>
       </div>

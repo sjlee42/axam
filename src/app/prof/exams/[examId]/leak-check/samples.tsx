@@ -58,7 +58,7 @@ export function FollowupSamples({
             type="button"
             onClick={runMake}
             disabled={pending}
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+            className="btn btn-primary"
           >
             {pending ? T.making : T.make}
           </button>
@@ -109,7 +109,7 @@ export function FollowupSamples({
                   type="button"
                   onClick={() => toggle(f.id, !f.isCommon)}
                   disabled={pending}
-                  className="shrink-0 rounded-md border border-zinc-300 px-2 py-1 text-xs disabled:opacity-50"
+                  className="btn btn-secondary btn-sm shrink-0"
                 >
                   {f.isCommon ? T.unpick : T.pick}
                 </button>

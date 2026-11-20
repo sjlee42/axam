@@ -19,32 +19,69 @@ export async function professorOrProblem(): Promise<{ professor: Professor; prob
   }
 }
 
+/** 교수 화면 맨 위 바. 로그인한 교수면 이름과 로그아웃을 보인다. */
+export function ProfBar({ name }: { name?: string }) {
+  return (
+    <header className="topbar">
+      <div className="topbar-inner">
+        <Link href="/prof" className="topbar-title">
+          {profText.appName}
+        </Link>
+        {name !== undefined && (
+          <div className="flex items-center gap-3 text-sm text-zinc-600">
+            <span>{name}</span>
+            <LogoutButton />
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
+
+/** 교수 화면을 불러오는 동안 (Suspense fallback). */
+export function ProfLoading() {
+  return (
+    <>
+      <ProfBar />
+      <p className="page text-zinc-500">…</p>
+    </>
+  );
+}
+
 function NotProfessor() {
   return (
-    <div className="mx-auto flex w-full max-w-sm flex-col gap-4 px-4 py-16">
-      <p>{profText.notProfessor}</p>
-      <LogoutButton />
-    </div>
+    <>
+      <ProfBar />
+      <div className="page max-w-md py-16">
+        <p>{profText.notProfessor}</p>
+        <div>
+          <LogoutButton />
+        </div>
+      </div>
+    </>
   );
 }
 
 export function LogoutButton() {
   return (
     <form action={logoutAction}>
-      <button type="submit" className="rounded-md border border-zinc-300 px-3 py-1 hover:bg-zinc-100">
+      <button type="submit" className="btn btn-secondary btn-sm">
         {profText.logoutButton}
       </button>
     </form>
   );
 }
 
-export function NotFound() {
+export function NotFound({ name }: { name?: string }) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-16 text-zinc-600">
-      <p>{profText.notFound}</p>
-      <Link href="/prof" className="text-sm hover:underline">
-        {profText.backToExams}
-      </Link>
-    </div>
+    <>
+      <ProfBar name={name} />
+      <div className="page py-16 text-zinc-600">
+        <p>{profText.notFound}</p>
+        <Link href="/prof" className="link text-sm">
+          {profText.backToExams}
+        </Link>
+      </div>
+    </>
   );
 }

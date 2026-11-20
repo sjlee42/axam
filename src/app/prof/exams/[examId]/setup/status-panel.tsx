@@ -52,8 +52,8 @@ export function StatusPanel({
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5">
-      <h2 className="font-semibold">{profText.statusTitle}</h2>
+    <section className="flex flex-col gap-3 card">
+      <h2>{profText.statusTitle}</h2>
       <div className="flex flex-wrap gap-3">
         {actions.map((action) => {
           const blockedByDirty = action === "select_done" && dirty;
@@ -64,9 +64,7 @@ export function StatusPanel({
                 type="button"
                 disabled={pending || blockedByDirty}
                 onClick={() => run(action)}
-                className={`rounded-md px-4 py-2 text-sm font-medium disabled:opacity-40 ${
-                  action === "reopen" ? "border border-zinc-300 bg-white hover:bg-zinc-100" : "bg-zinc-900 text-white hover:bg-zinc-700"
-                }`}
+                className={`btn ${action === "reopen" ? "btn-secondary" : "btn-primary"}`}
               >
                 {profText.actions[action].label}
               </button>
@@ -110,7 +108,7 @@ function Result({ outcome }: { outcome: Outcome }) {
     }
   };
   return (
-    <div role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+    <div role="alert" className="notice notice-warn">
       <p className="mb-1 font-medium">{profText.blockersTitle}</p>
       <ul className="list-disc pl-5">
         {outcome.blockers.map((b, i) => (

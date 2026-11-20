@@ -5,7 +5,7 @@ import { getExamView } from "@/lib/student/exam";
 import { StudentSessionError } from "@/lib/student/session";
 
 import { entryText, t } from "./i18n";
-import { AnswerSheet, FollowupPreparing, FollowupSheet, LanguageChooser, StartButton, TranslationCheck } from "./screens";
+import { AnswerSheet, FollowupPreparing, FollowupSheet, LanguageChooser, StartButton, StudentBar, TranslationCheck } from "./screens";
 
 /** 이 화면의 서버 액션 한도. Claude를 부르는 것은 번역 확인 답의 메모 번역(한 번, 최대 30초, 다시 부르지 않음)뿐이다. AI 질문·확인 질문·번역 확인 준비는 각자의 route가 한도를 정한다. */
 export const maxDuration = 60;
@@ -13,8 +13,15 @@ export const maxDuration = 60;
 // 응시 화면 (S3). 쿠키를 읽으므로 Suspense 안에서 그린다 (cacheComponents). 남은 시간은 서버 시각으로 센 값을 내려보낸다.
 export default function ExamPage() {
   return (
-    <main className="flex flex-1 flex-col bg-zinc-50">
-      <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
+    <main className="flex flex-1 flex-col">
+      <Suspense
+        fallback={
+          <>
+            <StudentBar language={null} />
+            <p className="page max-w-3xl text-zinc-500">…</p>
+          </>
+        }
+      >
         <ExamScreen />
       </Suspense>
     </main>
@@ -26,37 +33,56 @@ async function ExamScreen() {
   try {
     view = await getExamView();
   } catch (e) {
-    if (e instanceof StudentSessionError) return <SessionProblem problem={e.problem} />;
+    if (e instanceof StudentSessionError) {
+      return (
+        <>
+          <StudentBar language={null} />
+          <SessionProblem problem={e.problem} />
+        </>
+      );
+    }
     throw e;
   }
   const text = t(view.language);
+  // 응시·확인 질문 화면은 남은 시간이 붙은 바를 스스로 그린다.
+  const bar = <StudentBar language={view.language} />;
 
-  if (view.status === "entered" && view.language === null) return <LanguageChooser />;
+  if (view.status === "entered" && view.language === null) {
+    return (
+      <>
+        {bar}
+        <LanguageChooser />
+      </>
+    );
+  }
 
   if (view.status === "entered") {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
-        <h1 className="text-2xl font-semibold">{text.guideTitle}</h1>
-        <p>{text.durationNote(view.durationMinutes)}</p>
-        {/* 소문항 원문은 보여 주지 않는다: 시작 시각은 [시작]을 누를 때 적히므로, 여기서 문제를 읽으면 시간 밖에서 구상하게 된다. */}
-        {view.questions.flatMap((q) =>
-          q.subquestions.map((s) => (
-            <section key={s.subquestionId} className="rounded-lg border border-zinc-200 bg-white p-5">
-              <h2 className="font-semibold">
-                {view.questions.length > 1 && `${text.question(q.position)} · `}
-                {text.subquestion(s.position)}
-              </h2>
-              <AiScope scope={s.aiScope} limit={s.aiQuestionsLeft} text={text} />
-            </section>
-          )),
-        )}
-        <ul className="flex list-disc flex-col gap-2 pl-5 text-sm text-zinc-700">
-          <li>{text.followupNotice}</li>
-          <li>{text.refusalNotice}</li>
-          <li>{text.translationCheckNotice}</li>
-        </ul>
-        <StartButton language={view.language!} />
-      </div>
+      <>
+        {bar}
+        <div className="page max-w-3xl">
+          <h1>{text.guideTitle}</h1>
+          <p>{text.durationNote(view.durationMinutes)}</p>
+          {/* 소문항 원문은 보여 주지 않는다: 시작 시각은 [시작]을 누를 때 적히므로, 여기서 문제를 읽으면 시간 밖에서 구상하게 된다. */}
+          {view.questions.flatMap((q) =>
+            q.subquestions.map((s) => (
+              <section key={s.subquestionId} className="card">
+                <h2>
+                  {view.questions.length > 1 && `${text.question(q.position)} · `}
+                  {text.subquestion(s.position)}
+                </h2>
+                <AiScope scope={s.aiScope} limit={s.aiQuestionsLeft} text={text} />
+              </section>
+            )),
+          )}
+          <ul className="card flex list-disc flex-col gap-2 pl-9 text-sm text-zinc-700">
+            <li>{text.followupNotice}</li>
+            <li>{text.refusalNotice}</li>
+            <li>{text.translationCheckNotice}</li>
+          </ul>
+          <StartButton language={view.language!} />
+        </div>
+      </>
     );
   }
 
@@ -64,12 +90,32 @@ async function ExamScreen() {
 
   // 확인 질문 (S4): 준비 중이면 화면이 준비를 부르고, 다 되면 10분이 시작된 화면을 다시 그린다.
   if (view.status === "followup") {
-    return view.followup?.ready ? <FollowupSheet view={view} /> : <FollowupPreparing language={view.language} />;
+    if (view.followup?.ready) return <FollowupSheet view={view} />;
+    return (
+      <>
+        {bar}
+        <FollowupPreparing language={view.language} />
+      </>
+    );
   }
 
   // 번역 확인 (B-7 기본): 화면이 번역·뜻 비교를 부르고, 확인할 문장이 없으면 서버가 완료로 넘긴다.
-  if (view.status === "translation_check") return <TranslationCheck language={view.language} />;
-  return <p className="mx-auto max-w-3xl px-4 py-10">{text.finished}</p>;
+  if (view.status === "translation_check") {
+    return (
+      <>
+        {bar}
+        <TranslationCheck language={view.language} />
+      </>
+    );
+  }
+  return (
+    <>
+      {bar}
+      <div className="page max-w-3xl">
+        <p className="card">{text.finished}</p>
+      </div>
+    </>
+  );
 }
 
 function AiScope(props: {
@@ -110,9 +156,11 @@ function AiScope(props: {
 
 function SessionProblem({ problem }: { problem: keyof typeof entryText.session }) {
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-4 px-4 py-16">
-      <p role="alert">{entryText.session[problem]}</p>
-      <Link href="/" className="underline">
+    <div className="page max-w-md py-16">
+      <p role="alert" className="notice notice-error">
+        {entryText.session[problem]}
+      </p>
+      <Link href="/" className="link">
         {entryText.backToEntry}
       </Link>
     </div>

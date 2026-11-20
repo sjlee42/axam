@@ -61,7 +61,7 @@ export function SentencePairs({
                   {s.earlierKo.length > 0 && (
                     <p className="text-xs text-zinc-500">
                       {profText.sheetRetranslateDoubt}{" "}
-                      <a href="#direct-ask" className="underline hover:text-zinc-800">
+                      <a href="#direct-ask" className="link">
                         {profText.sheetRetranslateDoubtLink}
                       </a>
                     </p>
@@ -108,7 +108,7 @@ function RetranslateButton({ examId, attemptId, sentenceId }: { examId: number; 
   };
   return (
     <div className="flex items-center gap-2 text-xs">
-      <button type="button" disabled={pending} onClick={run} className="rounded border border-zinc-300 bg-white px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 disabled:opacity-40">
+      <button type="button" disabled={pending} onClick={run} className="btn btn-secondary btn-sm">
         {pending ? profText.sheetRetranslateWorking : profText.sheetRetranslateButton}
       </button>
       {error && (
@@ -133,10 +133,10 @@ export function TranslateAttemptButton({ examId, attemptId, missing }: { examId:
     });
   };
   return (
-    <div className="flex flex-col gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <div className="notice notice-warn flex flex-col gap-2">
       <p>{profText.sheetMissing(missing)}</p>
       <div className="flex items-center gap-3">
-        <button type="button" disabled={pending} onClick={run} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-40">
+        <button type="button" disabled={pending} onClick={run} className="btn btn-primary">
           {profText.sheetTranslateButton}
         </button>
         {pending && <span className="text-zinc-600">{profText.sheetTranslateWorking}</span>}

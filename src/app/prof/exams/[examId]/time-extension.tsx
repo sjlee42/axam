@@ -63,26 +63,26 @@ export function TimeExtension({ examId, formId }: { examId: number; formId: stri
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
-      <h2 className="font-semibold">{profText.extensionTitle}</h2>
+    <section className="flex flex-col gap-3 card text-sm">
+      <h2>{profText.extensionTitle}</h2>
       <p className="text-zinc-600">{profText.extensionNote}</p>
       <p className="text-xs text-zinc-500">{profText.extensionScreenNote}</p>
       <form id={formId} ref={formRef} onSubmit={submit} className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1">
-          <span className="text-zinc-600">{profText.extensionMinutesLabel}</span>
-          <input name="minutes" type="number" step={1} required className="w-28 rounded-md border border-zinc-300 px-3 py-2" />
+          <span className="label">{profText.extensionMinutesLabel}</span>
+          <input name="minutes" type="number" step={1} required className="input w-28" />
         </label>
         <label className="flex min-w-64 flex-1 flex-col gap-1">
-          <span className="text-zinc-600">{profText.extensionReasonLabel}</span>
-          <input name="reason" type="text" required maxLength={EXTENSION_REASON_MAX} placeholder={profText.extensionReasonPlaceholder} className="rounded-md border border-zinc-300 px-3 py-2" />
+          <span className="label">{profText.extensionReasonLabel}</span>
+          <input name="reason" type="text" required maxLength={EXTENSION_REASON_MAX} placeholder={profText.extensionReasonPlaceholder} className="input" />
         </label>
-        <button type="submit" disabled={pending || selected === 0} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-40">
+        <button type="submit" disabled={pending || selected === 0} className="btn btn-primary">
           {profText.extensionButton}
         </button>
       </form>
       <div className="flex flex-wrap items-center gap-3 text-zinc-600">
         <span>{profText.extensionSelected(selected)}</span>
-        <button type="button" onClick={selectAll} className="underline hover:text-zinc-900">
+        <button type="button" onClick={selectAll} className="link">
           {profText.extensionSelectAll}
         </button>
       </div>

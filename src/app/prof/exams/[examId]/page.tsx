@@ -5,7 +5,7 @@ import { attemptAllowsExtension, examAllowsExtension, formatExtension } from "@/
 import { getExamRoster } from "@/lib/professor/read";
 import { examCodeEditable } from "@/lib/professor/setup-core";
 
-import { NotFound, professorOrProblem } from "../../parts";
+import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
 import { HighlightSplit } from "./highlight-split";
 import { ExamCode } from "./exam-code";
@@ -21,8 +21,8 @@ const EXTENSION_FORM_ID = "time-extension-form";
 // 시간 연장(B-8): 준비 완료·응시 중에 제출 전 응시를 골라 넣는다. 연장 합은 늘 보인다 (넣은 줄은 칸에 마우스를 올리면).
 export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
   return (
-    <main className="flex flex-1 flex-col bg-zinc-50">
-      <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
+    <main className="flex flex-1 flex-col">
+      <Suspense fallback={<ProfLoading />}>
         <Roster params={params} />
       </Suspense>
     </main>
@@ -34,109 +34,108 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
   if (!professor) return problem;
   const examId = Number((await params).examId);
   const roster = await getExamRoster(professor, examId);
-  if (!roster) return <NotFound />;
+  if (!roster) return <NotFound name={professor.name} />;
   const { exam, attempts, canSplit } = roster;
   const assigned = attempts.some((a) => a.highlightsOn !== null);
   const extendable = examAllowsExtension(exam.status) && attempts.some((a) => attemptAllowsExtension(a.status));
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
-      <nav className="flex gap-4 text-sm text-zinc-600">
-        <Link href="/prof" className="hover:underline">
-          {profText.backToExams}
-        </Link>
-        <Link href={`/prof/exams/${exam.id}/setup`} className="hover:underline">
-          {profText.setupLink}
-        </Link>
-        <Link href={`/prof/exams/${exam.id}/leak-check`} className="hover:underline">
-          {profText.leakCheckLink}
-        </Link>
-      </nav>
-      <header className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-semibold">{exam.title}</h1>
-        <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>
-      </header>
-      <ExamCode examId={exam.id} examCode={exam.examCode} editable={examCodeEditable(exam.status)} />
-      {canSplit && <HighlightSplit examId={exam.id} />}
-      {extendable && <TimeExtension examId={exam.id} formId={EXTENSION_FORM_ID} />}
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-lg font-semibold">{profText.rosterTitle}</h2>
-        {(exam.status === "grading" || exam.status === "graded") && (
-          <a href={`/prof/exams/${exam.id}/scores.csv`} className="text-sm text-zinc-700 underline hover:text-zinc-900" title={profText.scoresCsvNote}>
-            {profText.scoresCsv}
-          </a>
+    <>
+      <ProfBar name={professor.name} />
+      <div className="page">
+        <nav className="subnav">
+          <Link href="/prof">{profText.backToExams}</Link>
+          <Link href={`/prof/exams/${exam.id}/setup`}>{profText.setupLink}</Link>
+          <Link href={`/prof/exams/${exam.id}/leak-check`}>{profText.leakCheckLink}</Link>
+        </nav>
+        <header className="page-header">
+          <h1>{exam.title}</h1>
+          <span className="badge">{profText.examStatus[exam.status]}</span>
+        </header>
+        <ExamCode examId={exam.id} examCode={exam.examCode} editable={examCodeEditable(exam.status)} />
+        {canSplit && <HighlightSplit examId={exam.id} />}
+        {extendable && <TimeExtension examId={exam.id} formId={EXTENSION_FORM_ID} />}
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2>{profText.rosterTitle}</h2>
+          {(exam.status === "grading" || exam.status === "graded") && (
+            <a href={`/prof/exams/${exam.id}/scores.csv`} className="btn btn-secondary btn-sm" title={profText.scoresCsvNote}>
+              {profText.scoresCsv}
+            </a>
+          )}
+        </div>
+        {attempts.length === 0 ? (
+          <p className="card text-zinc-500">{profText.noAttempts}</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  {extendable && <th className="w-8" aria-label={profText.extensionTitle} />}
+                  <th>{profText.pseudonym}</th>
+                  <th>{profText.attemptStatusLabel}</th>
+                  <th>{profText.languageLabel}</th>
+                  <th>{profText.extensionColumn}</th>
+                  <th>{profText.scoredLabel}</th>
+                  <th>{profText.rosterVerdictLabel}</th>
+                  <th>{profText.rosterRefusedLabel}</th>
+                  <th>{profText.rosterReportedLabel}</th>
+                  <th>{profText.rosterDirectAskLabel}</th>
+                  {assigned && <th>{profText.highlightsLabel}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {attempts.map((a) => (
+                  <tr key={a.attemptId} className="hover:bg-zinc-50">
+                    {extendable && (
+                      <td>
+                        {attemptAllowsExtension(a.status) && (
+                          <input type="checkbox" name="attemptId" value={a.attemptId} form={EXTENSION_FORM_ID} aria-label={profText.extensionSelectLabel(a.pseudonym)} />
+                        )}
+                      </td>
+                    )}
+                    <td>
+                      <Link href={`/prof/exams/${exam.id}/attempts/${a.attemptId}`} className="link font-mono font-medium">
+                        {a.pseudonym}
+                      </Link>
+                    </td>
+                    <td>{profText.attemptStatus[a.status]}</td>
+                    <td>{a.language ? profText.language[a.language] : "—"}</td>
+                    <td
+                      className="whitespace-nowrap"
+                      title={a.extensions.length > 0 ? profText.extensionHistory(a.extensions.map((x) => ({ text: formatExtension(x.seconds) ?? "", reason: x.reason }))) : undefined}
+                    >
+                      {formatExtension(a.extensionTotal) ?? "—"}
+                    </td>
+                    <td>{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
+                    {a.signals ? (
+                      <>
+                        <td className="text-xs">
+                          {profText.verdictTally(a.signals.verdicts)}
+                          {a.signals.verdicts.unjudged > 0 && <span className="text-zinc-500"> · {profText.verdictUnjudged(a.signals.verdicts.unjudged)}</span>}
+                        </td>
+                        <td>{a.signals.refused}</td>
+                        <td>{a.signals.reported}</td>
+                      </>
+                    ) : (
+                      <td colSpan={3} className="text-xs text-zinc-400" title={profText.rosterSignalsLockedNote}>
+                        {profText.rosterSignalsLocked}
+                      </td>
+                    )}
+                    <td className="text-xs">{a.directAsks.map((r) => profText.directAskReasons[r]).join(", ") || "—"}</td>
+                    {assigned && <td>{profText.highlightsValue(a.highlightsOn)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {attempts.length > 0 && (
+          <p className="text-xs text-zinc-500">
+            {profText.rosterSignalsNote}
+            {attempts.some((a) => a.signals === null) && ` ${profText.rosterSignalsLocked}: ${profText.rosterSignalsLockedNote}`}
+          </p>
         )}
       </div>
-      {attempts.length === 0 ? (
-        <p className="text-zinc-500">{profText.noAttempts}</p>
-      ) : (
-        <table className="w-full border-collapse overflow-hidden rounded-lg border border-zinc-200 bg-white text-left text-sm">
-          <thead className="bg-zinc-100 text-zinc-600">
-            <tr>
-              {extendable && <th className="w-8 px-2 py-2" aria-label={profText.extensionTitle} />}
-              <th className="px-4 py-2 font-medium">{profText.pseudonym}</th>
-              <th className="px-4 py-2 font-medium">{profText.attemptStatusLabel}</th>
-              <th className="px-4 py-2 font-medium">{profText.languageLabel}</th>
-              <th className="px-4 py-2 font-medium">{profText.extensionColumn}</th>
-              <th className="px-4 py-2 font-medium">{profText.scoredLabel}</th>
-              <th className="px-4 py-2 font-medium">{profText.rosterVerdictLabel}</th>
-              <th className="px-4 py-2 font-medium">{profText.rosterRefusedLabel}</th>
-              <th className="px-4 py-2 font-medium">{profText.rosterReportedLabel}</th>
-              <th className="px-4 py-2 font-medium">{profText.rosterDirectAskLabel}</th>
-              {assigned && <th className="px-4 py-2 font-medium">{profText.highlightsLabel}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {attempts.map((a) => (
-              <tr key={a.attemptId} className="border-t border-zinc-200 hover:bg-zinc-50">
-                {extendable && (
-                  <td className="px-2 py-2">
-                    {attemptAllowsExtension(a.status) && (
-                      <input type="checkbox" name="attemptId" value={a.attemptId} form={EXTENSION_FORM_ID} aria-label={profText.extensionSelectLabel(a.pseudonym)} />
-                    )}
-                  </td>
-                )}
-                <td className="px-4 py-2">
-                  <Link href={`/prof/exams/${exam.id}/attempts/${a.attemptId}`} className="font-mono font-medium hover:underline">
-                    {a.pseudonym}
-                  </Link>
-                </td>
-                <td className="px-4 py-2">{profText.attemptStatus[a.status]}</td>
-                <td className="px-4 py-2">{a.language ? profText.language[a.language] : "—"}</td>
-                <td
-                  className="px-4 py-2 whitespace-nowrap"
-                  title={a.extensions.length > 0 ? profText.extensionHistory(a.extensions.map((x) => ({ text: formatExtension(x.seconds) ?? "", reason: x.reason }))) : undefined}
-                >
-                  {formatExtension(a.extensionTotal) ?? "—"}
-                </td>
-                <td className="px-4 py-2">{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
-                {a.signals ? (
-                  <>
-                    <td className="px-4 py-2 text-xs">
-                      {profText.verdictTally(a.signals.verdicts)}
-                      {a.signals.verdicts.unjudged > 0 && <span className="text-zinc-500"> · {profText.verdictUnjudged(a.signals.verdicts.unjudged)}</span>}
-                    </td>
-                    <td className="px-4 py-2">{a.signals.refused}</td>
-                    <td className="px-4 py-2">{a.signals.reported}</td>
-                  </>
-                ) : (
-                  <td colSpan={3} className="px-4 py-2 text-xs text-zinc-400" title={profText.rosterSignalsLockedNote}>
-                    {profText.rosterSignalsLocked}
-                  </td>
-                )}
-                <td className="px-4 py-2 text-xs">{a.directAsks.map((r) => profText.directAskReasons[r]).join(", ") || "—"}</td>
-                {assigned && <td className="px-4 py-2">{profText.highlightsValue(a.highlightsOn)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {attempts.length > 0 && (
-        <p className="text-xs text-zinc-500">
-          {profText.rosterSignalsNote}
-          {attempts.some((a) => a.signals === null) && ` ${profText.rosterSignalsLocked}: ${profText.rosterSignalsLockedNote}`}
-        </p>
-      )}
-    </div>
+    </>
   );
 }

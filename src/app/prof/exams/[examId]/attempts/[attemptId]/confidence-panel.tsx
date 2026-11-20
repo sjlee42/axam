@@ -33,8 +33,8 @@ export function ConfidencePanel({ attemptId, phase, confidence }: { attemptId: n
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-5 text-sm">
-      <h2 className="font-semibold">{profText.confidenceTitle}</h2>
+    <section className="flex flex-col gap-3 rounded-lg border border-blue-200 bg-blue-50/60 p-5 text-sm">
+      <h2>{profText.confidenceTitle}</h2>
       {confidence.before !== null && (
         <p className="text-zinc-700">
           {profText.confidenceBefore(confidence.before)} · {profText.confidenceAfter(confidence.after)}
@@ -56,7 +56,7 @@ export function ConfidencePanel({ attemptId, phase, confidence }: { attemptId: n
               type="button"
               disabled={pending || value === null}
               onClick={record}
-              className="rounded-md bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
+              className="btn btn-primary"
             >
               {profText.confidenceRecord}
             </button>

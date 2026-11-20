@@ -8,7 +8,7 @@ import { canGrade } from "@/lib/professor/grading-core";
 import { getAnswerSheet, type SheetClues } from "@/lib/professor/read";
 import { segmentAnswer } from "@/lib/professor/signals-core";
 
-import { NotFound, professorOrProblem } from "../../../../parts";
+import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
 import { ConfidencePanel } from "./confidence-panel";
 import { ExcludeHighlights } from "./exclude-highlights";
@@ -26,8 +26,8 @@ export const maxDuration = 120;
 // 그 시험의 하이라이트가 다 준비되기 전에는 원문만 읽기로 보이고 채점 기록·확신·점수 칸을 열지 않는다 (grading-core, 보안 점검 중요 7).
 export default function AnswerSheetPage({ params, searchParams }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (
-    <main className="flex flex-1 flex-col bg-zinc-50">
-      <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
+    <main className="flex flex-1 flex-col">
+      <Suspense fallback={<ProfLoading />}>
         <Sheet params={params} searchParams={searchParams} />
       </Suspense>
     </main>
@@ -45,7 +45,7 @@ async function Sheet({
   if (!professor) return problem;
   const p = await params;
   const sheet = await getAnswerSheet(professor, Number(p.examId), Number(p.attemptId));
-  if (!sheet) return <NotFound />;
+  if (!sheet) return <NotFound name={professor.name} />;
   const { exam, attempt, highlightsGate, questions, confidence, clues, translation, verdictTally, directAsks, materials } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
   const notReady = gradable && highlightsGate.pending > 0;
@@ -57,150 +57,158 @@ async function Sheet({
   // 나눠 채점 비교는 시범의 측정이라 막지 않고 고르게 한다.
   if (grading && sheet.splitOpen && (await searchParams).nosplit !== "1") {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-16">
-        <h1 className="text-xl font-semibold">{profText.splitGateTitle}</h1>
-        <p className="text-sm text-zinc-600">{profText.splitGateNote}</p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          <Link href={`/prof/exams/${exam.id}`} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700">
-            {profText.splitGateGo}
-          </Link>
-          <Link href={`/prof/exams/${exam.id}/attempts/${attempt.attemptId}?nosplit=1`} className="rounded-md border border-zinc-300 bg-white px-4 py-2 hover:bg-zinc-100">
-            {profText.splitGateSkip}
-          </Link>
+      <>
+        <ProfBar name={professor.name} />
+        <div className="page max-w-2xl py-12">
+          <div className="card flex flex-col gap-4">
+            <h1 className="text-xl">{profText.splitGateTitle}</h1>
+            <p className="text-sm text-zinc-600">{profText.splitGateNote}</p>
+            <div className="flex flex-wrap gap-3">
+              <Link href={`/prof/exams/${exam.id}`} className="btn btn-primary">
+                {profText.splitGateGo}
+              </Link>
+              <Link href={`/prof/exams/${exam.id}/attempts/${attempt.attemptId}?nosplit=1`} className="btn btn-secondary">
+                {profText.splitGateSkip}
+              </Link>
+            </div>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
-      <Link href={`/prof/exams/${exam.id}`} className="text-sm text-zinc-600 hover:underline">
-        {profText.backToRoster}
-      </Link>
-      <header className="flex flex-wrap items-baseline justify-between gap-4">
-        <h1 className="font-mono text-2xl font-semibold">{attempt.pseudonym}</h1>
-        <span className="text-sm text-zinc-500">
-          {exam.title} · {profText.attemptStatus[attempt.status]}
-          {attempt.language && ` · ${profText.language[attempt.language]}`}
-        </span>
-      </header>
-      {!gradable && (
-        <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {profText.gradingLocked(profText.examStatus[exam.status], profText.attemptStatus[attempt.status])}
-        </p>
-      )}
-      {notReady && (
-        <div className="flex flex-col gap-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <p>{profText.highlightsPendingNote(highlightsGate.pending, highlightsGate.mineReady)}</p>
-          {!highlightsGate.mineReady && <ExcludeHighlights attemptId={attempt.attemptId} />}
-        </div>
-      )}
-      {attempt.highlightsExcluded && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.highlightsExcludedNote}</p>}
-      {verdictTally && (
-        <p className="rounded-md border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700">
-          <span className="mr-2 font-medium">{profText.verdictTitle}</span>
-          {profText.verdictTally(verdictTally)}
-          {verdictTally.unjudged > 0 && ` · ${profText.verdictUnjudged(verdictTally.unjudged)}`}
-        </p>
-      )}
-      {attempt.highlightsOn === false && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.highlightsOffNote}</p>}
-      {attempt.translationCheckMissed && <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">{profText.translationCheckMissedNote}</p>}
-      {translation && translation.missing > 0 && attempt.status === "completed" && (
-        <TranslateAttemptButton examId={exam.id} attemptId={attempt.attemptId} missing={translation.missing} />
-      )}
-      <GradingSession attemptId={attempt.attemptId} enabled={grading}>
-        {phase === "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
-        {questions.map((q) => (
-          <section key={q.position} className="flex flex-col gap-4">
-            {questions.length > 1 && <h2 className="text-lg font-semibold">{profText.question(q.position)}</h2>}
-            <details className="rounded-lg border border-zinc-200 bg-white px-5 py-3 text-sm text-zinc-700">
-              <summary className="cursor-pointer font-medium">제시문</summary>
-              <p className="mt-3 whitespace-pre-wrap">{q.passage}</p>
-            </details>
-            {q.subquestions.map((s) => (
-              <article key={s.subquestionId} className="flex flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-5">
-                <h3 className="font-semibold">
-                  {profText.subquestion(s.position)} <span className="font-normal text-zinc-700">{s.prompt}</span>
-                </h3>
-                <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-baseline justify-between text-sm">
-                      <span className="font-medium text-zinc-600">{profText.answerTitle}</span>
-                      {s.answer && (
-                        <span className={s.overLimit ? "text-red-700" : "text-zinc-500"}>
-                          {profText.charCount([...s.answer.body].length, s.charLimit)}
-                          {s.overLimit && ` · ${profText.overLimit(s.charLimit)}`}
-                        </span>
+    <>
+      <ProfBar name={professor.name} />
+      <div className="page">
+        <nav className="subnav">
+          <Link href={`/prof/exams/${exam.id}`}>{profText.backToRoster}</Link>
+        </nav>
+        <header className="page-header">
+          <h1 className="font-mono">{attempt.pseudonym}</h1>
+          <span className="text-sm text-zinc-500">
+            {exam.title} · {profText.attemptStatus[attempt.status]}
+            {attempt.language && ` · ${profText.language[attempt.language]}`}
+          </span>
+        </header>
+        {!gradable && (
+          <p className="notice notice-warn">
+            {profText.gradingLocked(profText.examStatus[exam.status], profText.attemptStatus[attempt.status])}
+          </p>
+        )}
+        {notReady && (
+          <div className="notice notice-warn flex flex-col gap-3">
+            <p>{profText.highlightsPendingNote(highlightsGate.pending, highlightsGate.mineReady)}</p>
+            {!highlightsGate.mineReady && <ExcludeHighlights attemptId={attempt.attemptId} />}
+          </div>
+        )}
+        {attempt.highlightsExcluded && <p className="notice notice-info">{profText.highlightsExcludedNote}</p>}
+        {verdictTally && (
+          <p className="card py-3 text-sm text-zinc-700">
+            <span className="mr-2 font-medium">{profText.verdictTitle}</span>
+            {profText.verdictTally(verdictTally)}
+            {verdictTally.unjudged > 0 && ` · ${profText.verdictUnjudged(verdictTally.unjudged)}`}
+          </p>
+        )}
+        {attempt.highlightsOn === false && <p className="notice notice-info">{profText.highlightsOffNote}</p>}
+        {attempt.translationCheckMissed && <p className="notice notice-warn">{profText.translationCheckMissedNote}</p>}
+        {translation && translation.missing > 0 && attempt.status === "completed" && (
+          <TranslateAttemptButton examId={exam.id} attemptId={attempt.attemptId} missing={translation.missing} />
+        )}
+        <GradingSession attemptId={attempt.attemptId} enabled={grading}>
+          {phase === "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
+          {questions.map((q) => (
+            <section key={q.position} className="flex flex-col gap-4">
+              {questions.length > 1 && <h2>{profText.question(q.position)}</h2>}
+              <details className="card py-3 text-sm text-zinc-700">
+                <summary className="cursor-pointer font-medium">제시문</summary>
+                <p className="mt-3 whitespace-pre-wrap">{q.passage}</p>
+              </details>
+              {q.subquestions.map((s) => (
+                <article key={s.subquestionId} className="flex flex-col gap-4 card">
+                  <h3>
+                    {profText.subquestion(s.position)} <span className="font-normal text-zinc-700">{s.prompt}</span>
+                  </h3>
+                  <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-baseline justify-between text-sm">
+                        <span className="font-medium text-zinc-600">{profText.answerTitle}</span>
+                        {s.answer && (
+                          <span className={s.overLimit ? "text-red-700" : "text-zinc-500"}>
+                            {profText.charCount([...s.answer.body].length, s.charLimit)}
+                            {s.overLimit && ` · ${profText.overLimit(s.charLimit)}`}
+                          </span>
+                        )}
+                      </div>
+                      {s.answer && s.answer.body && clues?.get(s.subquestionId) ? (
+                        <AnswerWithSignals
+                          segments={segmentAnswer(s.answer.body, clues.get(s.subquestionId)!.signals.sentences)}
+                          sentences={clues.get(s.subquestionId)!.signals.sentences}
+                          state={clues.get(s.subquestionId)!.signals.highlights}
+                          clues={clues.get(s.subquestionId)!}
+                          materials={materials}
+                        />
+                      ) : (
+                        <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 leading-relaxed">
+                          {s.answer ? s.answer.body || <span className="text-zinc-400">{profText.emptyAnswer}</span> : <span className="text-zinc-400">{profText.noAnswer}</span>}
+                        </p>
                       )}
                     </div>
-                    {s.answer && s.answer.body && clues?.get(s.subquestionId) ? (
-                      <AnswerWithSignals
-                        segments={segmentAnswer(s.answer.body, clues.get(s.subquestionId)!.signals.sentences)}
-                        sentences={clues.get(s.subquestionId)!.signals.sentences}
-                        state={clues.get(s.subquestionId)!.signals.highlights}
-                        clues={clues.get(s.subquestionId)!}
-                        materials={materials}
-                      />
-                    ) : (
-                      <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 leading-relaxed">
-                        {s.answer ? s.answer.body || <span className="text-zinc-400">{profText.emptyAnswer}</span> : <span className="text-zinc-400">{profText.noAnswer}</span>}
-                      </p>
-                    )}
+                    <div className="flex flex-col gap-2 text-sm">
+                      <span className="font-medium text-zinc-600">{profText.rubricTitle}</span>
+                      <ul className="flex flex-col gap-2">
+                        {s.rubric.map((r, i) => (
+                          <li key={i} className="rounded-md border border-zinc-200 p-3">
+                            <div className="flex justify-between gap-2 font-medium">
+                              <span>{r.name}</span>
+                              <span className="shrink-0 text-zinc-500">{profText.points(r.points)}</span>
+                            </div>
+                            {r.description && <p className="mt-1 text-zinc-600">{r.description}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
-                  <div className="flex flex-col gap-2 text-sm">
-                    <span className="font-medium text-zinc-600">{profText.rubricTitle}</span>
-                    <ul className="flex flex-col gap-2">
-                      {s.rubric.map((r, i) => (
-                        <li key={i} className="rounded-md border border-zinc-200 p-3">
-                          <div className="flex justify-between gap-2 font-medium">
-                            <span>{r.name}</span>
-                            <span className="shrink-0 text-zinc-500">{profText.points(r.points)}</span>
-                          </div>
-                          {r.description && <p className="mt-1 text-zinc-600">{r.description}</p>}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-                {s.answer && translation?.bySubquestion.get(s.subquestionId) && (
-                  <SentencePairs
-                    title={profText.sheetTranslationTitle}
-                    sentences={translation.bySubquestion.get(s.subquestionId)!.answer}
-                    marks={clues?.get(s.subquestionId)?.signals.sentences}
-                    terms={translation.bySubquestion.get(s.subquestionId)!.answerTerms}
-                    retranslate={retranslate}
-                  />
-                )}
-                {clues ? (
-                  <Clues clues={clues.get(s.subquestionId)} materials={materials} />
-                ) : (
-                  !notReady && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>
-                )}
-                {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
-                  <SentencePairs
-                    title={profText.sheetFollowupTranslation}
-                    sentences={translation.bySubquestion.get(s.subquestionId)!.followup!}
-                    terms={translation.bySubquestion.get(s.subquestionId)!.followupTerms ?? undefined}
-                    retranslate={retranslate}
-                  />
-                ) : null}
-                {s.answer && (
-                  <ScoreForm
-                    answerId={s.answer.answerId}
-                    maxPoints={s.maxPoints}
-                    current={s.answer.current}
-                    history={s.answer.history}
-                    disabled={!grading}
-                  />
-                )}
-              </article>
-            ))}
-          </section>
-        ))}
-        {phase !== "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
-      </GradingSession>
-      <DirectAskPanel attemptId={attempt.attemptId} reasons={directAskReasons(attempt.language)} asks={directAsks} enabled={attempt.status === "completed"} />
-    </div>
+                  {s.answer && translation?.bySubquestion.get(s.subquestionId) && (
+                    <SentencePairs
+                      title={profText.sheetTranslationTitle}
+                      sentences={translation.bySubquestion.get(s.subquestionId)!.answer}
+                      marks={clues?.get(s.subquestionId)?.signals.sentences}
+                      terms={translation.bySubquestion.get(s.subquestionId)!.answerTerms}
+                      retranslate={retranslate}
+                    />
+                  )}
+                  {clues ? (
+                    <Clues clues={clues.get(s.subquestionId)} materials={materials} />
+                  ) : (
+                    !notReady && <p className="notice notice-info">{profText.cluesLocked}</p>
+                  )}
+                  {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
+                    <SentencePairs
+                      title={profText.sheetFollowupTranslation}
+                      sentences={translation.bySubquestion.get(s.subquestionId)!.followup!}
+                      terms={translation.bySubquestion.get(s.subquestionId)!.followupTerms ?? undefined}
+                      retranslate={retranslate}
+                    />
+                  ) : null}
+                  {s.answer && (
+                    <ScoreForm
+                      answerId={s.answer.answerId}
+                      maxPoints={s.maxPoints}
+                      current={s.answer.current}
+                      history={s.answer.history}
+                      disabled={!grading}
+                    />
+                  )}
+                </article>
+              ))}
+            </section>
+          ))}
+          {phase !== "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
+        </GradingSession>
+        <DirectAskPanel attemptId={attempt.attemptId} reasons={directAskReasons(attempt.language)} asks={directAsks} enabled={attempt.status === "completed"} />
+      </div>
+    </>
   );
 }
 

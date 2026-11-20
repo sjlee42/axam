@@ -111,7 +111,7 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
     <section className="flex flex-col gap-3 rounded-md border border-zinc-300 bg-white p-4 text-sm shadow-sm">
       <div className="flex items-baseline justify-between gap-3">
         <h4 className="font-medium">{profText.hlEvidenceTitle(sentence.position)}</h4>
-        <button type="button" onClick={onClose} className="text-xs text-zinc-500 hover:underline">
+        <button type="button" onClick={onClose} className="link text-xs">
           {profText.hlClose}
         </button>
       </div>
@@ -190,8 +190,8 @@ export function DirectAskPanel({
   };
 
   return (
-    <section id="direct-ask" className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
-      <h2 className="font-semibold">{profText.directAskTitle}</h2>
+    <section id="direct-ask" className="flex flex-col gap-3 card text-sm">
+      <h2>{profText.directAskTitle}</h2>
       <p className="text-zinc-600">{enabled ? profText.directAskNote : profText.directAskLocked}</p>
       <ul className="flex flex-col gap-3">
         {shown.map((reason) => {
@@ -221,7 +221,7 @@ export function DirectAskPanel({
                     onChange={(e) => setDrafts({ ...drafts, [reason]: e.target.value })}
                     placeholder={profText.directAskResultPlaceholder}
                     disabled={pending}
-                    className="min-w-64 flex-1 rounded-md border border-zinc-300 px-3 py-1.5"
+                    className="input min-w-64 flex-1"
                   />
                   <button
                     type="button"
@@ -230,7 +230,7 @@ export function DirectAskPanel({
                       if (!window.confirm(profText.directAskResultConfirm)) return;
                       run(() => writeDirectAskResultAction({ attemptId, reason, result: drafts[reason] ?? "" }), () => setDrafts({ ...drafts, [reason]: "" }));
                     }}
-                    className="rounded-md bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
+                    className="btn btn-primary"
                   >
                     {profText.directAskResultSave}
                   </button>

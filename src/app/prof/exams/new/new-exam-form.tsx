@@ -8,8 +8,6 @@ import { DEFAULT_DURATION_MINUTES, SETUP_LIMITS } from "@/lib/professor/setup-co
 import { createExamAction, type CreateExamState } from "../../actions";
 import { profText } from "../../text";
 
-const input = "rounded-md border border-zinc-300 bg-white px-3 py-2 outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10";
-
 export function NewExamForm() {
   const [state, formAction, pending] = useActionState<CreateExamState, FormData>(createExamAction, {
     error: null,
@@ -18,12 +16,12 @@ export function NewExamForm() {
     examCode: "",
   });
   return (
-    <form action={formAction} className="flex flex-col gap-3">
-      <label htmlFor="title" className="text-sm font-medium text-zinc-700">
+    <form action={formAction} className="flex flex-col gap-2">
+      <label htmlFor="title" className="label mt-2 first:mt-0">
         {profText.examTitleLabel}
       </label>
-      <input id="title" name="title" required maxLength={SETUP_LIMITS.title} defaultValue={state.title} autoFocus className={input} />
-      <label htmlFor="examCode" className="text-sm font-medium text-zinc-700">
+      <input id="title" name="title" required maxLength={SETUP_LIMITS.title} defaultValue={state.title} autoFocus className="input" />
+      <label htmlFor="examCode" className="label mt-2 first:mt-0">
         {profText.examCodeLabel}
       </label>
       <input
@@ -36,10 +34,10 @@ export function NewExamForm() {
         maxLength={EXAM_CODE_LIMITS.max}
         pattern="[A-Za-z0-9\-]+"
         defaultValue={state.examCode}
-        className={`${input} w-64 font-mono`}
+        className="input w-64 font-mono"
       />
-      <p className="text-sm text-zinc-500">{profText.examCodeHint}</p>
-      <label htmlFor="durationMinutes" className="text-sm font-medium text-zinc-700">
+      <p className="hint">{profText.examCodeHint}</p>
+      <label htmlFor="durationMinutes" className="label mt-2 first:mt-0">
         {profText.durationLabel}
       </label>
       <input
@@ -51,10 +49,10 @@ export function NewExamForm() {
         max={SETUP_LIMITS.durationMinutes.max}
         step={1}
         defaultValue={state.durationMinutes}
-        className={`${input} w-32`}
+        className="input w-32"
       />
-      <p className="text-sm text-zinc-500">{profText.createExamNote}</p>
-      <button type="submit" disabled={pending} className="mt-2 self-start rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50">
+      <p className="hint">{profText.createExamNote}</p>
+      <button type="submit" disabled={pending} className="btn btn-primary mt-3 self-start">
         {profText.createExam}
       </button>
       {state.error && (
