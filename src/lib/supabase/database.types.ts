@@ -1182,6 +1182,10 @@ export type Database = {
         Args: { p_exam_id: number; p_rows: Json }
         Returns: undefined
       }
+      record_leak_check: {
+        Args: { p_exam_id: number; p_runs: Json }
+        Returns: number[]
+      }
       save_answer_highlights: {
         Args: { p_answer_id: number; p_copies: Json; p_rubric: Json }
         Returns: undefined

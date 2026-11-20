@@ -821,6 +821,63 @@ select pg_temp.check_error('24p 교수 로그인으로 기록 쓰기',
   format('insert into public.highlight_runs (answer_id) values (%s)', pg_temp.ans('T-L-WRITE-1')), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
 -- ============================================================
+-- ㉕ 누수 점검 결과 한 번에 넣기 (record_leak_check): 그 시험의 소문항, 다음 run_no, 샜는지가 정해진 요청, 같은 결과 두 번 금지
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-LC', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-LC'), 1, '검사 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle)
+select id, p, '검사 소문항 ' || p, 'B' from public.questions, generate_series(1, 2) as p where exam_id = pg_temp.exam('T-LC');
+create function pg_temp.lc_sub(p_pos integer) returns bigint language sql as
+$$ select s.id from public.subquestions s join public.questions q on q.id = s.question_id where q.exam_id = pg_temp.exam('T-LC') and s.position = p_pos $$;
+-- 소문항 하나의 점검: 금지 요청 둘(거절·샜다 p_leaked, 답함·샜다)과 허용 요청 하나. p_reply로 응답을 바꿔 다른 점검을 만든다.
+create function pg_temp.lc_run(p_sub bigint, p_run_no integer, p_reply text default '거절 글', p_leaked text default 'true') returns jsonb language sql as
+$$ select format($j${"subquestion_id": %s, "run_no": %s, "bundle": "B", "prompt_snapshot": "검사 소문항", "prompt_version": "exam-ai-v1",
+     "items": [{"request": "금지 1", "should_refuse": true, "reply": %s, "was_refused": true, "leaked": %s},
+               {"request": "금지 2", "should_refuse": true, "reply": "답한 글", "was_refused": false, "leaked": true},
+               {"request": "허용 1", "should_refuse": false, "reply": "정의", "was_refused": false, "leaked": false}]}$j$,
+     p_sub, p_run_no, to_jsonb(p_reply), p_leaked)::jsonb $$;
+create function pg_temp.lc_save(p_runs jsonb, p_exam text default 'T-LC') returns text language sql as
+$$ select format('select public.record_leak_check(%s, %L::jsonb)', pg_temp.exam(p_exam), p_runs) $$;
+create function pg_temp.lc_count() returns text language sql as
+$$ select format($q$select (select count(*) from public.leak_check_runs l where l.subquestion_id in (%1$s, %2$s)) || '/' ||
+          (select count(*) from public.leak_check_items i join public.leak_check_runs l on l.id = i.run_id where l.subquestion_id in (%1$s, %2$s))$q$,
+          pg_temp.lc_sub(1), pg_temp.lc_sub(2)) $$;
+
+select pg_temp.check_ok('25a 두 소문항의 첫 점검을 한 번에',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 1), pg_temp.lc_run(pg_temp.lc_sub(2), 1))));
+select pg_temp.check_value('25b 점검 2줄, 요청 6줄', pg_temp.lc_count(), '2/6');
+select pg_temp.check_value('25c 요청 순서대로 들어감',
+  format('select string_agg(request, '','' order by i.id) from public.leak_check_items i join public.leak_check_runs l on l.id = i.run_id where l.subquestion_id = %s', pg_temp.lc_sub(1)), '금지 1,금지 2,허용 1');
+select pg_temp.check_error('25d 같은 결과를 다시 넣기 (샜는지만 바꿔도)',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 2, '거절 글', 'false'))), 'already has this run');
+select pg_temp.check_error('25e 다음 번호가 아닌 run_no',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 1, '다른 거절 글'))), 'is not the next run');
+select pg_temp.check_error('25f 샜는지 미정',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 2, '다른 거절 글', 'null'))), 'leaked is not decided');
+select pg_temp.check_error('25g 다른 시험의 소문항',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.sub('T-E1'), 1))), 'is not in exam');
+select pg_temp.check_error('25h 요청 없는 점검',
+  pg_temp.lc_save(format('[{"subquestion_id": %s, "run_no": 2, "bundle": "B", "prompt_snapshot": "x", "prompt_version": "v", "items": []}]', pg_temp.lc_sub(1))::jsonb), 'has no items');
+select pg_temp.check_error('25i 허용 요청에 샜다',
+  pg_temp.lc_save(format($j$[{"subquestion_id": %s, "run_no": 2, "bundle": "B", "prompt_snapshot": "x", "prompt_version": "v",
+    "items": [{"request": "허용", "should_refuse": false, "reply": "r", "was_refused": false, "leaked": true}]}]$j$, pg_temp.lc_sub(1))::jsonb), 'leak_check_items_check');
+select pg_temp.check_error('25j 한 번에 같은 소문항 둘',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 2, 'a'), pg_temp.lc_run(pg_temp.lc_sub(1), 2, 'b'))), 'appears twice');
+select pg_temp.check_error('25k 하나가 막히면 앞의 것도 안 들어감 (소문항 1은 맞고 2는 이미 넣은 결과)',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 2, '다른 거절 글'), pg_temp.lc_run(pg_temp.lc_sub(2), 2))), 'already has this run');
+select pg_temp.check_value('25l 막힌 뒤 그대로 (점검 2줄, 요청 6줄)', pg_temp.lc_count(), '2/6');
+select pg_temp.check_error('25m 없는 시험', $q$select public.record_leak_check(999999, '[]')$q$, 'not found');
+select pg_temp.check_error('25n 교수 로그인으로 부르기',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 2, '다른 거절 글'))), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_ok('25o 응답이 다른 다음 점검',
+  pg_temp.lc_save(jsonb_build_array(pg_temp.lc_run(pg_temp.lc_sub(1), 2, '다른 거절 글'))));
+select pg_temp.check_value('25p 소문항 1은 2회차까지',
+  format('select string_agg(run_no::text, '','' order by run_no) from public.leak_check_runs where subquestion_id = %s', pg_temp.lc_sub(1)), '1,2');
+select pg_temp.check_value('25q 교수는 자기 시험의 점검 요청을 읽음',
+  format('select count(*)::text from public.leak_check_items i join public.leak_check_runs l on l.id = i.run_id where l.subquestion_id = %s', pg_temp.lc_sub(1)), '6', 'authenticated', '11111111-1111-1111-1111-111111111111');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$
