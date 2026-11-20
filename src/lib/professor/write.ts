@@ -16,6 +16,7 @@ import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
 import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
 import { recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
+import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "./direct-ask-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
 import { assignHighlightsCore, type AssignResult, type HighlightsRepo } from "./highlights-core";
 import {
@@ -396,6 +397,46 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
       if (!error) return "ok";
       if (/grading has started|already assigned|not grading|do not match/.test(error.message)) return "conflict";
       throw error;
+    },
+  };
+}
+
+/** 직접 물어볼 학생 체크 (direct-ask-core). 한 번 적으면 풀 수 없다. */
+export async function markDirectAsk(input: { attemptId: unknown; reason: unknown }): Promise<DirectAskResult> {
+  return markDirectAskCore(input, directAskRepo(await requireProfessor()));
+}
+
+/** 직접 물어본 결과 한 줄 (한 번만). */
+export async function writeDirectAskResult(input: { attemptId: unknown; reason: unknown; result: unknown }): Promise<DirectAskResult> {
+  return writeDirectAskResultCore(input, directAskRepo(await requireProfessor()));
+}
+
+/** 확인은 교수의 로그인 정보로, 적기는 서버 열쇠로. 같은 이유는 DB의 유일 규칙이, 결과 두 번 적기는 "비어 있을 때만"이 막는다. */
+function directAskRepo(professor: Professor): DirectAskRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findAttempt(attemptId) {
+      const { data, error } = await db.from("attempts").select("status, language").eq("id", attemptId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async insert(attemptId, reason) {
+      const { error } = await admin.from("direct_asks").insert({ attempt_id: attemptId, reason });
+      if (error?.code === "23505") return false;
+      if (error) throw error;
+      return true;
+    },
+    async setResult(attemptId, reason, result) {
+      const { data, error } = await admin
+        .from("direct_asks")
+        .update({ result, result_at: new Date().toISOString() })
+        .eq("attempt_id", attemptId)
+        .eq("reason", reason)
+        .is("result", null)
+        .select("id");
+      if (error) throw error;
+      return data.length === 1;
     },
   };
 }

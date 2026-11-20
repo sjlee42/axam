@@ -9,6 +9,7 @@ import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
 import type { IssueResult } from "@/lib/professor/codes-core";
 import type { AssignResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
+import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import type { TranslateContentResult } from "@/lib/professor/translation-core";
@@ -18,6 +19,7 @@ import {
   createExam,
   deleteMaterial,
   issueAccessCodes,
+  markDirectAsk,
   prepareMaterialUpload,
   recordConfidence,
   registerMaterial,
@@ -27,6 +29,7 @@ import {
   startSetupSession,
   translateAttempt,
   translateExamContent,
+  writeDirectAskResult,
 } from "@/lib/professor/write";
 import { createProfessorClient } from "@/lib/supabase/professor";
 
@@ -191,4 +194,14 @@ export async function translateAttemptAction(input: { examId: number; attemptId:
   return guarded("translateAttemptAction", () => translateAttempt(input), (r) => {
     if (r.ok) refresh();
   });
+}
+
+/** 직접 물어볼 학생 체크 (이유 하나). 한 번 적으면 풀 수 없다. */
+export async function markDirectAskAction(input: { attemptId: number; reason: string }): Promise<DirectAskResult | Failed> {
+  return guarded("markDirectAskAction", () => markDirectAsk(input), refreshIfOk);
+}
+
+/** 직접 물어본 결과 한 줄 (한 번만). */
+export async function writeDirectAskResultAction(input: { attemptId: number; reason: string; result: string }): Promise<DirectAskResult | Failed> {
+  return guarded("writeDirectAskResultAction", () => writeDirectAskResult(input), refreshIfOk);
 }

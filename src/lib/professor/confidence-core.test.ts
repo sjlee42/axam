@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cluesOpen, nextPhase, recordConfidenceCore, type ConfidenceRepo } from "./confidence-core";
+import { cluesOpen, confidenceFromSessions, nextPhase, recordConfidenceCore, type ConfidenceRepo } from "./confidence-core";
 
 function fakeRepo(init: {
   exam?: "grading" | "graded" | "open";
@@ -84,5 +84,18 @@ describe("recordConfidenceCore", () => {
   it("채점 기록이 없거나, 다른 요청이 먼저 적었으면 conflict", async () => {
     expect(await recordConfidenceCore({ attemptId: 1, phase: "before", value: 3 }, fakeRepo({ latest: null }).repo)).toEqual({ ok: false, reason: "conflict" });
     expect(await recordConfidenceCore({ attemptId: 1, phase: "before", value: 3 }, fakeRepo({ raced: true }).repo)).toEqual({ ok: false, reason: "conflict" });
+  });
+});
+
+describe("confidenceFromSessions", () => {
+  it("채점 기록 중 전을 적은 줄의 한 쌍을 고르고, 없으면 둘 다 null", () => {
+    expect(
+      confidenceFromSessions([
+        { stage: "grading", confidence_before: null, confidence_after: null },
+        { stage: "grading", confidence_before: 2, confidence_after: 4 },
+      ]),
+    ).toEqual({ before: 2, after: 4 });
+    expect(confidenceFromSessions([{ stage: "setup_once", confidence_before: 3, confidence_after: null }])).toEqual({ before: null, after: null });
+    expect(confidenceFromSessions([])).toEqual({ before: null, after: null });
   });
 });

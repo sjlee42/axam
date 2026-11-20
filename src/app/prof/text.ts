@@ -97,7 +97,7 @@ export const profText = {
   // 확신 전·후 (구현순서 C-5 2, PRD 8절 교수 판단 변화)
   confidenceTitle: "이 학생이 사람의 몫을 직접 했다는 확신",
   confidenceScale: "1 전혀 아니다 · 3 모르겠다 · 5 매우 그렇다",
-  confidenceBeforeNote: "먼저 답안만 보고 적습니다. 적으면 단서(시험 AI 대화, 확인 질문과 답변)가 열립니다. 한 번 적으면 고칠 수 없습니다.",
+  confidenceBeforeNote: "먼저 답안만 보고 적습니다. 적으면 단서(시험 AI 대화, 확인 질문과 답변, 확인 답 일치, 하이라이트)가 열립니다. 한 번 적으면 고칠 수 없습니다.",
   confidenceAfterNote: "단서를 본 뒤 다시 적습니다. 한 번 적으면 고칠 수 없습니다.",
   confidenceRecord: "적기",
   confidenceBefore: (n: number) => `답안만 보고: ${n}`,
@@ -123,6 +123,61 @@ export const profText = {
   followupAnswer: "확인 답변",
   noFollowup: "확인 질문이 없습니다.",
   noFollowupAnswer: "(답 없음)",
+
+  // 확인 답 일치 (C-5-4). 백분율로 보이지 않는다. 점수가 아니라 교수 참고다.
+  verdictTitle: "확인 답 일치 (교수 참고)",
+  verdictNames: { match: "맞음", partial: "일부 맞음", mismatch: "안 맞음", no_answer: "답 없음" } as Record<string, string>,
+  verdictTally: (t: { match: number; partial: number; mismatch: number; no_answer: number }) =>
+    `맞음 ${t.match} · 일부 맞음 ${t.partial} · 안 맞음 ${t.mismatch} · 답 없음 ${t.no_answer}`,
+  verdictUnjudged: (n: number) => `아직 판정 없음 ${n}`,
+  verdictNone: "아직 판정하지 않았습니다.",
+  verdictNote: "점수가 아닙니다. 확인 답변이 인용한 답안 문장과 맞는지 AI가 본 것입니다.",
+  rosterVerdictLabel: "확인 답 일치",
+  rosterRefusedLabel: "거절된 질문",
+  rosterReportedLabel: "AI 거절 신고",
+  rosterDirectAskLabel: "직접 물어볼",
+  rosterSignalsLocked: "확신 전",
+  rosterSignalsLockedNote: "답안지에서 답안만 보고 확신을 적으면 보입니다.",
+  rosterSignalsNote: "신호는 점수에 반영하지 않습니다. 신호가 없는 학생도 똑같이 채점합니다.",
+
+  // 하이라이트 3종과 근거 (C-5-6). 하이라이트는 점수가 아니라 볼 곳을 알려 주는 표시다.
+  hlLegendRubric: "기준 관련",
+  hlLegendCopiedStrong: "AI 답을 옮김 · 사람의 몫 문장",
+  hlLegendCopiedLight: "AI 답을 옮김 · 개념 설명 문장",
+  hlLegendMismatch: "확인 답과 어긋남",
+  hlLegendFirst: "가장 먼저 볼 문장",
+  hlNotMade: "하이라이트: 아직 만들어지지 않음",
+  hlNote: "하이라이트는 점수가 아닙니다. 문장을 누르면 근거가 열립니다. 기준 관련은 충족 여부를 뜻하지 않습니다.",
+  hlEvidenceTitle: (n: number) => `${n}번째 문장의 근거`,
+  hlRubricTitle: "관련된 채점 기준 항목",
+  hlCopiedTitle: (n: number) => `옮긴 것으로 보이는 시험 AI 대화 ${n}`,
+  hlMismatchTitle: "확인 질문과 답변",
+  hlHumanPart: (v: boolean | null) => (v === null ? "" : v ? "사람의 몫(적용·판단) 문장" : "개념 설명 문장"),
+  hlClose: "닫기",
+  hlNoPages: "관련 쪽이 적혀 있지 않습니다.",
+  profPage: (n: number) => `${n}쪽`,
+  profCited: (pages: string) => `근거 자료 ${pages}`,
+  aiTurnNumber: (n: number) => `대화 ${n}`,
+
+  // 직접 물어볼 학생 (FRD 9절). 물어보는 일은 시스템 밖에서 한다.
+  directAskTitle: "직접 물어볼 학생",
+  directAskNote: "따로 불러 물어볼 학생이면 이유를 골라 체크합니다. 체크와 결과는 한 번 적으면 고칠 수 없습니다.",
+  directAskReasons: { followup_mismatch: "확인 답이 안 맞음", translation_doubt: "번역이 의심스러움" } as Record<string, string>,
+  directAskMark: "체크",
+  directAskMarkConfirm: (reason: string) => `"${reason}"(으)로 체크할까요? 체크는 풀 수 없습니다.`,
+  directAskResultPlaceholder: "물어본 결과 한 줄",
+  directAskResultSave: "결과 적기",
+  directAskResultConfirm: "결과를 적을까요? 한 번 적으면 고칠 수 없습니다.",
+  directAskResult: (r: string) => `결과: ${r}`,
+  directAskLocked: "끝난 응시에서 체크합니다.",
+  directAskErrors: {
+    invalid: "결과를 한 줄(200자까지)로 적어 주세요.",
+    not_found: "이 응시를 찾을 수 없습니다.",
+    conflict: "이미 적었거나 지금은 적을 수 없습니다. 화면을 새로 고쳐 주세요.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "적지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } as Record<string, string>,
+
   gradingLocked: (examStatus: string, attemptStatus: string) =>
     `점수는 시험이 채점 중이고 응시가 완료일 때 넣습니다. (지금: 시험 ${examStatus}, 응시 ${attemptStatus})`,
 

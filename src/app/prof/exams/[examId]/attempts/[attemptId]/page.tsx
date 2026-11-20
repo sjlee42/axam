@@ -1,21 +1,26 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { citedLabel } from "@/app/exam/cited";
 import { nextPhase } from "@/lib/professor/confidence-core";
+import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
 import { getAnswerSheet, type SheetClues } from "@/lib/professor/read";
+import { segmentAnswer } from "@/lib/professor/signals-core";
 
 import { NotFound, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
 import { ConfidencePanel } from "./confidence-panel";
 import { GradingSession, ScoreForm } from "./score-form";
+import { AnswerWithSignals, DirectAskPanel } from "./signals";
 import { SentencePairs, TranslateAttemptButton } from "./translation";
 
 /** [번역 만들기]가 답안 칸마다 번역을 기다린다 (Claude 30초, 실패하면 한 번 더). */
 export const maxDuration = 120;
 
-// S5 답안지 (C-5 1·2): 문항·채점 기준, 제출한 원문, 점수 넣기, 확신 전·후와 단서. 외국어 응시는 원문 옆에 AI 번역을 문장마다 보인다 (C-5-5). 하이라이트·확인 답 일치는 C-5 뒤 항목에서 더한다.
-// 단서(AI 대화·확인 질문과 답변)는 채점할 수 있는 답안지에서 "전" 확신을 적은 뒤에만 서버가 보낸다 (confidence-core).
+// S5 답안지 (C-5): 문항·채점 기준, 제출한 원문, 점수 넣기, 확신 전·후와 단서. 외국어 응시는 원문 옆에 AI 번역을 문장마다 보인다 (C-5-5).
+// 확인 답 일치(C-5-4)와 하이라이트 3종·근거(C-5-6)는 signals-core가 계산하고 단서와 같이 연다. 직접 물어볼 학생도 여기서 체크한다.
+// 단서(AI 대화·확인 질문과 답변·확인 답 일치·하이라이트)는 채점할 수 있는 답안지에서 "전" 확신을 적은 뒤에만 서버가 보낸다 (confidence-core).
 // AI가 점수를 제안하거나 미리 채우지 않는다 (FRD 9절).
 export default function AnswerSheetPage({ params, searchParams }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (
@@ -39,7 +44,7 @@ async function Sheet({
   const p = await params;
   const sheet = await getAnswerSheet(professor, Number(p.examId), Number(p.attemptId));
   if (!sheet) return <NotFound />;
-  const { exam, attempt, questions, confidence, clues, translation } = sheet;
+  const { exam, attempt, questions, confidence, clues, translation, verdictTally, directAsks, materials } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
   const phase = nextPhase(exam.status, attempt.status, confidence);
 
@@ -79,6 +84,13 @@ async function Sheet({
           {profText.gradingLocked(profText.examStatus[exam.status], profText.attemptStatus[attempt.status])}
         </p>
       )}
+      {verdictTally && (
+        <p className="rounded-md border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700">
+          <span className="mr-2 font-medium">{profText.verdictTitle}</span>
+          {profText.verdictTally(verdictTally)}
+          {verdictTally.unjudged > 0 && ` · ${profText.verdictUnjudged(verdictTally.unjudged)}`}
+        </p>
+      )}
       {attempt.highlightsOn === false && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.highlightsOffNote}</p>}
       {translation && translation.missing > 0 && attempt.status === "completed" && (
         <TranslateAttemptButton examId={exam.id} attemptId={attempt.attemptId} missing={translation.missing} />
@@ -108,9 +120,19 @@ async function Sheet({
                         </span>
                       )}
                     </div>
-                    <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 leading-relaxed">
-                      {s.answer ? s.answer.body || <span className="text-zinc-400">{profText.emptyAnswer}</span> : <span className="text-zinc-400">{profText.noAnswer}</span>}
-                    </p>
+                    {s.answer && s.answer.body && clues?.get(s.subquestionId) ? (
+                      <AnswerWithSignals
+                        segments={segmentAnswer(s.answer.body, clues.get(s.subquestionId)!.signals.sentences)}
+                        sentences={clues.get(s.subquestionId)!.signals.sentences}
+                        state={clues.get(s.subquestionId)!.signals.highlights}
+                        clues={clues.get(s.subquestionId)!}
+                        materials={materials}
+                      />
+                    ) : (
+                      <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 leading-relaxed">
+                        {s.answer ? s.answer.body || <span className="text-zinc-400">{profText.emptyAnswer}</span> : <span className="text-zinc-400">{profText.noAnswer}</span>}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-col gap-2 text-sm">
                     <span className="font-medium text-zinc-600">{profText.rubricTitle}</span>
@@ -128,9 +150,13 @@ async function Sheet({
                   </div>
                 </div>
                 {s.answer && translation?.bySubquestion.get(s.subquestionId) && (
-                  <SentencePairs title={profText.sheetTranslationTitle} sentences={translation.bySubquestion.get(s.subquestionId)!.answer} />
+                  <SentencePairs
+                    title={profText.sheetTranslationTitle}
+                    sentences={translation.bySubquestion.get(s.subquestionId)!.answer}
+                    marks={clues?.get(s.subquestionId)?.signals.sentences}
+                  />
                 )}
-                {clues ? <Clues clues={clues.get(s.subquestionId)} /> : <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>}
+                {clues ? <Clues clues={clues.get(s.subquestionId)} materials={materials} /> : <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>}
                 {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
                   <SentencePairs title={profText.sheetFollowupTranslation} sentences={translation.bySubquestion.get(s.subquestionId)!.followup!} />
                 ) : null}
@@ -149,13 +175,14 @@ async function Sheet({
         ))}
         {phase !== "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
       </GradingSession>
+      <DirectAskPanel attemptId={attempt.attemptId} reasons={directAskReasons(attempt.language)} asks={directAsks} enabled={attempt.status === "completed"} />
     </div>
   );
 }
 
-function Clues({ clues }: { clues: SheetClues | undefined }) {
+function Clues({ clues, materials }: { clues: SheetClues | undefined; materials: { materialId: number; title: string }[] }) {
   if (!clues) return null;
-  const { aiTurns, followup } = clues;
+  const { aiTurns, followup, signals } = clues;
   return (
     <div className="flex flex-col gap-3 text-sm">
       <details className="rounded-md border border-zinc-200 px-4 py-2">
@@ -175,6 +202,9 @@ function Clues({ clues }: { clues: SheetClues | undefined }) {
                   {t.reported && ` · ${profText.aiReported}`}
                 </p>
                 {t.reply && <p className="whitespace-pre-wrap rounded bg-zinc-50 p-2 text-zinc-700">{t.reply}</p>}
+                {t.citedPages.length > 0 && (
+                  <p className="text-xs text-zinc-500">{citedLabel(t.citedPages, materials, { aiPage: profText.profPage, aiCited: profText.profCited })}</p>
+                )}
                 {t.reason && (
                   <p className="text-xs text-zinc-500">
                     {profText.aiReason}: {t.reason}
@@ -204,6 +234,10 @@ function Clues({ clues }: { clues: SheetClues | undefined }) {
             <p className="whitespace-pre-wrap rounded bg-zinc-50 p-2">
               <span className="mr-2 text-xs text-zinc-400">{profText.followupAnswer}</span>
               {followup.answer || <span className="text-zinc-400">{profText.noFollowupAnswer}</span>}
+            </p>
+            <p className="text-zinc-700">
+              <span className="mr-2 text-xs text-zinc-400">{profText.verdictTitle}</span>
+              {signals.verdict ? `${profText.verdictNames[signals.verdict.verdict]} · ${signals.verdict.reason}` : profText.verdictNone}
             </p>
           </div>
         )}

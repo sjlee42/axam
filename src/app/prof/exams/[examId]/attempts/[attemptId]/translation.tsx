@@ -3,12 +3,18 @@
 import { useState, useTransition } from "react";
 
 import type { SheetSentence } from "@/lib/professor/read";
+import type { SentenceSignal } from "@/lib/professor/signals-core";
 
 import { translateAttemptAction } from "../../../../actions";
 import { profText } from "../../../../text";
+import { markClass } from "./signals";
 
-/** 원문과 AI 번역을 문장마다 나란히 (C-5-5). 번역 확인 줄이 있는 문장은 학생의 답과 메모를 함께 보인다. */
-export function SentencePairs({ title, sentences }: { title: string; sentences: SheetSentence[] }) {
+/**
+ * 원문과 AI 번역을 문장마다 나란히 (C-5-5). 번역 확인 줄이 있는 문장은 학생의 답과 메모를 함께 보인다.
+ * marks(답안 문장의 하이라이트)를 주면 원문과 번역문에 같은 표시를 칠한다 (FRD: 외국어 답안은 번역문의 대응 문장에도). 근거는 위 원문에서 연다.
+ */
+export function SentencePairs({ title, sentences, marks }: { title: string; sentences: SheetSentence[]; marks?: SentenceSignal[] }) {
+  const markOf = new Map((marks ?? []).map((m) => [m.position, markClass(m)]));
   if (sentences.length === 0) return <p className="text-sm text-zinc-500">{profText.sheetNoSentences}</p>;
   return (
     <div className="flex flex-col gap-2 text-sm">
@@ -22,8 +28,12 @@ export function SentencePairs({ title, sentences }: { title: string; sentences: 
           {sentences.map((s) => (
             <li key={s.position} className={`border-t border-zinc-100 px-3 py-2 first:border-t-0 ${s.check ? "bg-amber-50" : ""}`}>
               <div className="grid gap-1 md:grid-cols-2 md:gap-4">
-                <p className="whitespace-pre-wrap text-zinc-700">{s.original}</p>
-                <p className="whitespace-pre-wrap">{s.ko ?? <span className="text-zinc-400">{profText.sheetNoKo}</span>}</p>
+                <p className="whitespace-pre-wrap text-zinc-700">
+                  <span className={markOf.get(s.position)}>{s.original}</span>
+                </p>
+                <p className="whitespace-pre-wrap">
+                  {s.ko ? <span className={markOf.get(s.position)}>{s.ko}</span> : <span className="text-zinc-400">{profText.sheetNoKo}</span>}
+                </p>
               </div>
               {s.check && (
                 <div className="mt-2 flex flex-col gap-1 border-l-2 border-amber-400 pl-3 text-xs text-amber-900">

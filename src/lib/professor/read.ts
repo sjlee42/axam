@@ -5,11 +5,14 @@ import { connection } from "next/server";
 import type { Database } from "../supabase/database.types";
 import { createProfessorClient, type ProfessorClient } from "../supabase/professor";
 import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
-import { cluesOpen, type Confidence } from "./confidence-core";
+import { cluesOpen, confidenceFromSessions, type Confidence } from "./confidence-core";
+import type { DirectAsk, DirectAskReason } from "./direct-ask-core";
 import type { ExportSource } from "./export-core";
 import { splitAvailable } from "./highlights-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
+import { buildAnswerSignals, rosterSignals, tallyAttempt, type AnswerSignals, type PageRef, type RosterSignals, type VerdictTally, verdictRows } from "./signals-core";
+import { latestById, latestByKey } from "../latest";
 import { FOREIGN_LANGUAGES, neededSlots, rowKey } from "./translation-core";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
@@ -72,6 +75,10 @@ export type RosterRow = {
   answers: number;
   /** 나눠 채점 비교 배정. null이면 배정 안 함 (화면은 하이라이트 켬). */
   highlightsOn: boolean | null;
+  /** 신호 개수 (확인 답 일치 네 칸·거절·신고). 채점할 수 있는 응시에서 확신 "전"을 적기 전에는 null (단서라서 보내지 않는다, confidence-core). */
+  signals: RosterSignals | null;
+  /** 직접 물어볼 학생으로 체크한 이유. */
+  directAsks: DirectAskReason[];
 };
 
 /** 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 기본 정렬은 하지 않는다: 코드를 발급한 순서. 안 보이는 시험이면 null. */
@@ -85,7 +92,9 @@ export async function getExamRoster(
   if (!exam) return null;
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
-    .select("id, pseudonym, access_code, status, language, highlights_on, answers (id, scores (id)), work_sessions (stage)")
+    .select(
+      "id, pseudonym, access_code, status, language, highlights_on, direct_asks (reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
+    )
     .eq("exam_id", examId)
     .order("id");
   if (attemptsError) throw attemptsError;
@@ -101,6 +110,13 @@ export async function getExamRoster(
       answers: a.answers.length,
       scored: a.answers.filter((x) => x.scores.length > 0).length,
       highlightsOn: a.highlights_on,
+      signals: cluesOpen(exam.status, a.status, confidenceFromSessions(a.work_sessions))
+        ? rosterSignals({
+            followups: a.answers.flatMap((w) => (w.followup_questions ? [{ verdicts: verdictRows(w.followup_questions.followup_verdicts) }] : [])),
+            turns: a.answers.flatMap((w) => w.ai_turns.map((t) => ({ outcome: t.outcome, reported: t.ai_refusal_reports !== null }))),
+          })
+        : null,
+      directAsks: a.direct_asks.map((d) => d.reason as DirectAskReason),
     })),
   };
 }
@@ -125,6 +141,12 @@ export type AnswerSheet = {
   clues: Map<number, SheetClues> | null;
   /** 외국어 응시의 원문·한국어 번역 (C-5-5). 한국어 응시면 null. */
   translation: SheetTranslation | null;
+  /** 응시 전체의 확인 답 일치 네 칸 (교수 참고). 단서가 닫혀 있으면 null. */
+  verdictTally: VerdictTally | null;
+  /** 직접 물어볼 학생: 체크한 이유와 결과 한 줄. 단서가 아니라 교수가 적은 것이라 늘 보낸다. */
+  directAsks: DirectAsk[];
+  /** 그 시험의 근거 자료 이름 (쪽 번호를 "파일 이름 · 쪽"으로 보이려고). */
+  materials: { materialId: number; title: string }[];
 };
 
 /** 문장 하나: 학생이 쓴 원문, 가장 최근 AI 번역(없으면 null), 번역 확인 줄(뜻이 달라졌다고 본 문장만). */
@@ -142,10 +164,11 @@ export type SheetTranslation = {
   missing: number;
 };
 
-/** 답안 한 칸의 단서: 시험 AI 대화(오래된 것부터)와 확인 질문·답변. 하이라이트·확인 답 일치는 C-5 뒤 항목에서 더한다. */
+/** 답안 한 칸의 단서: 시험 AI 대화(오래된 것부터), 확인 질문·답변, 확인 답 일치와 하이라이트 (signals-core). */
 export type SheetClues = {
-  aiTurns: { question: string; outcome: string; reason: string | null; reply: string | null; reported: boolean }[];
+  aiTurns: { question: string; outcome: string; reason: string | null; reply: string | null; reported: boolean; citedPages: PageRef[] }[];
   followup: { kind: Database["public"]["Enums"]["followup_kind"]; question: string; quoted: string | null; answer: string | null } | null;
+  signals: AnswerSignals;
 };
 
 /** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
@@ -154,22 +177,24 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const db = professor.client;
   const { data: attempt, error } = await db
     .from("attempts")
-    .select("id, pseudonym, status, language, highlights_on, exams!inner (id, title, status)")
+    .select("id, pseudonym, status, language, highlights_on, exams!inner (id, title, status), work_sessions (stage, confidence_before, confidence_after), direct_asks (reason, result, result_at)")
     .eq("id", attemptId)
     .eq("exam_id", examId)
     .maybeSingle();
   if (error) throw error;
   if (!attempt) return null;
 
-  const [questionsRes, answersRes] = await Promise.all([
+  const [questionsRes, answersRes, materialsRes] = await Promise.all([
     db
       .from("questions")
-      .select("id, position, passage, subquestions (id, position, prompt, char_limit, rubric_items (id, position, name, description, points))")
+      .select("id, position, passage, subquestions (id, position, prompt, char_limit, rubric_items (id, position, name, description, points, related_pages))")
       .eq("exam_id", examId),
     db.from("answers").select("id, subquestion_id, scores (id, points, memo, created_at)").eq("attempt_id", attemptId),
+    db.from("materials").select("id, file_name").eq("exam_id", examId).order("id"),
   ]);
   if (questionsRes.error) throw questionsRes.error;
   if (answersRes.error) throw answersRes.error;
+  if (materialsRes.error) throw materialsRes.error;
 
   // 제출한 글 = 확인 답변이 아닌 가장 최근 줄. 수정 이력은 자동 저장마다 쌓여 길어지므로 칸마다 한 줄만 받는다.
   const bodies = await Promise.all(
@@ -212,15 +237,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     ),
   });
 
-  const { data: confidenceRow, error: confidenceError } = await db
-    .from("work_sessions")
-    .select("confidence_before, confidence_after")
-    .eq("attempt_id", attemptId)
-    .eq("stage", "grading")
-    .not("confidence_before", "is", null)
-    .maybeSingle();
-  if (confidenceError) throw confidenceError;
-  const confidence: Confidence = { before: confidenceRow?.confidence_before ?? null, after: confidenceRow?.confidence_after ?? null };
+  const confidence: Confidence = confidenceFromSessions(attempt.work_sessions);
   const open = cluesOpen(attempt.exams.status, attempt.status, confidence);
   let splitOpen = false;
   if (attempt.exams.status === "grading") {
@@ -232,15 +249,38 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     splitOpen = splitAvailable(attempt.exams.status, all.map(splitRow));
   }
 
+  const rubricBySub = new Map(
+    questionsRes.data.flatMap((q) =>
+      q.subquestions.map((s) => [
+        s.id,
+        s.rubric_items.map((r) => ({ id: r.id, position: r.position, name: r.name, description: r.description, relatedPages: pageRefs(r.related_pages) })),
+      ]),
+    ),
+  );
+  const clues = open ? await loadClues(db, answersRes.data, rubricBySub, attempt.highlights_on) : null;
+
   return {
     exam: attempt.exams,
     attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language, highlightsOn: attempt.highlights_on },
     questions,
     splitOpen,
     confidence,
-    clues: open ? await loadClues(db, answersRes.data) : null,
+    clues: clues?.bySubquestion ?? null,
     translation: attempt.language === "en" || attempt.language === "zh" ? await loadTranslation(db, answersRes.data, open) : null,
+    verdictTally: clues?.tally ?? null,
+    directAsks: attempt.direct_asks.map((d) => ({ reason: d.reason as DirectAskReason, result: d.result, resultAt: d.result_at })),
+    materials: materialsRes.data.map((m) => ({ materialId: m.id, title: m.file_name })),
   };
+}
+
+/** 쪽 목록 jsonb ([{material_id, page}]). 모양이 다른 줄은 버린다. */
+function pageRefs(v: unknown): PageRef[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((p) =>
+    p && typeof p === "object" && Number.isSafeInteger((p as PageRef).material_id) && Number.isSafeInteger((p as PageRef).page)
+      ? [{ material_id: (p as PageRef).material_id, page: (p as PageRef).page }]
+      : [],
+  );
 }
 
 async function loadTranslation(db: ProfessorClient, answers: { id: number; subquestion_id: number }[], withFollowup: boolean): Promise<SheetTranslation> {
@@ -260,7 +300,7 @@ async function loadTranslation(db: ProfessorClient, answers: { id: number; subqu
       return {
         position: r.position,
         original: r.body,
-        ko: [...r.sentence_translations].sort((x, y) => y.id - x.id)[0]?.body ?? null,
+        ko: latestById(r.sentence_translations)?.body ?? null,
         check: c ? { backTranslation: c.back_translation, agrees: c.agrees, memo: c.memo, memoKo: c.memo_ko } : null,
       };
     };
@@ -272,33 +312,67 @@ async function loadTranslation(db: ProfessorClient, answers: { id: number; subqu
   return out;
 }
 
-async function loadClues(db: ProfessorClient, answers: { id: number; subquestion_id: number }[]): Promise<Map<number, SheetClues>> {
+async function loadClues(
+  db: ProfessorClient,
+  answers: { id: number; subquestion_id: number }[],
+  rubricBySub: Map<number, { id: number; position: number; name: string; description: string; relatedPages: PageRef[] }[]>,
+  highlightsOn: boolean | null,
+): Promise<{ bySubquestion: Map<number, SheetClues>; tally: VerdictTally }> {
   const ids = answers.map((a) => a.id);
-  if (ids.length === 0) return new Map();
-  const [turns, followups, followupAnswers] = await Promise.all([
-    db.from("ai_turns").select("answer_id, question, outcome, reason, reply, ai_refusal_reports (ai_turn_id)").in("answer_id", ids).order("id"),
-    db.from("followup_questions").select("answer_id, kind, body, sentences!followup_questions_sentence_id_answer_id_fkey (body)").in("answer_id", ids),
+  if (ids.length === 0) return { bySubquestion: new Map(), tally: tallyAttempt([]) };
+  const [turns, followups, followupAnswers, sentences, runs] = await Promise.all([
+    db.from("ai_turns").select("id, answer_id, question, outcome, reason, reply, cited_pages, ai_refusal_reports (ai_turn_id)").in("answer_id", ids).order("id"),
+    db
+      .from("followup_questions")
+      .select("answer_id, kind, body, sentence_id, sentences!followup_questions_sentence_id_answer_id_fkey (body), followup_verdicts (id, verdict, reason)")
+      .in("answer_id", ids),
     // 확인 답변 = 확인 질문 칸의 가장 최근 줄. 칸마다 한 줄이면 되지만 자동 저장 줄이 적어(10분) 한 번에 받아 고른다.
-    db.from("answer_revisions").select("id, answer_id, body").in("answer_id", ids).eq("is_followup", true).order("id"),
+    db.from("answer_revisions").select("id, answer_id, body").in("answer_id", ids).eq("is_followup", true),
+    // 하이라이트는 제출한 답안 문장(확인 답변 문장 말고)에만 붙는다.
+    db.from("sentences").select("id, answer_id, position, body, is_human_part, highlights (rubric_item_id, ai_turn_id)").in("answer_id", ids).eq("is_followup", false),
+    db.from("highlight_runs").select("answer_id").in("answer_id", ids),
   ]);
   if (turns.error) throw turns.error;
   if (followups.error) throw followups.error;
   if (followupAnswers.error) throw followupAnswers.error;
+  if (sentences.error) throw sentences.error;
+  if (runs.error) throw runs.error;
 
-  const lastAnswer = new Map<number, string>();
-  for (const r of followupAnswers.data) lastAnswer.set(r.answer_id, r.body);
-  const out = new Map<number, SheetClues>();
+  const lastAnswer = latestByKey(followupAnswers.data, (r) => r.answer_id);
+  const made = new Set(runs.data.map((r) => r.answer_id));
+  const bySubquestion = new Map<number, SheetClues>();
+  const verdictSets: Parameters<typeof tallyAttempt>[0][number][] = [];
   for (const a of answers) {
     const f = followups.data.find((x) => x.answer_id === a.id);
     const quoted = f?.sentences as unknown as { body: string } | null | undefined;
-    out.set(a.subquestion_id, {
-      aiTurns: turns.data
-        .filter((t) => t.answer_id === a.id)
-        .map((t) => ({ question: t.question, outcome: t.outcome, reason: t.reason, reply: t.reply, reported: t.ai_refusal_reports !== null })),
-      followup: f ? { kind: f.kind, question: f.body, quoted: quoted?.body ?? null, answer: lastAnswer.get(a.id) ?? null } : null,
+    const myTurns = turns.data.filter((t) => t.answer_id === a.id);
+    const mySentences = sentences.data.filter((x) => x.answer_id === a.id);
+    const verdicts = f ? verdictRows(f.followup_verdicts) : [];
+    if (f) verdictSets.push({ verdicts });
+    bySubquestion.set(a.subquestion_id, {
+      aiTurns: myTurns.map((t) => ({
+        question: t.question,
+        outcome: t.outcome,
+        reason: t.reason,
+        reply: t.reply,
+        reported: t.ai_refusal_reports !== null,
+        citedPages: pageRefs(t.cited_pages),
+      })),
+      followup: f ? { kind: f.kind, question: f.body, quoted: quoted?.body ?? null, answer: lastAnswer.get(a.id)?.body ?? null } : null,
+      signals: buildAnswerSignals(
+        {
+          sentences: mySentences.map((x) => ({ id: x.id, position: x.position, body: x.body, isHumanPart: x.is_human_part })),
+          highlights: mySentences.flatMap((x) => x.highlights.map((h) => ({ sentenceId: x.id, rubricItemId: h.rubric_item_id, aiTurnId: h.ai_turn_id }))),
+          highlightsMade: made.has(a.id),
+          rubric: rubricBySub.get(a.subquestion_id) ?? [],
+          aiTurnIds: myTurns.map((t) => t.id),
+          followup: f ? { quotedSentenceId: f.sentence_id, verdicts } : null,
+        },
+        highlightsOn,
+      ),
     });
   }
-  return out;
+  return { bySubquestion, tally: tallyAttempt(verdictSets) };
 }
 
 export type ExamSetup = {
@@ -406,25 +480,21 @@ export async function getScoresExport(
   const { data: exam, error } = await db.from("exams").select("id, title").eq("id", examId).maybeSingle();
   if (error) throw error;
   if (!exam) return null;
-  const [questions, attempts, sessions] = await Promise.all([
+  const [questions, attempts] = await Promise.all([
     db.from("questions").select("id, position, subquestions (id, position)").eq("exam_id", examId),
-    db.from("attempts").select("id, pseudonym, status, highlights_on, answers (subquestion_id, scores (id, points))").eq("exam_id", examId).order("id"),
     db
-      .from("work_sessions")
-      .select("attempt_id, confidence_before, confidence_after, attempts!inner (exam_id)")
-      .eq("attempts.exam_id", examId)
-      .eq("stage", "grading")
-      .not("confidence_before", "is", null),
+      .from("attempts")
+      .select("id, pseudonym, status, highlights_on, answers (subquestion_id, scores (id, points)), work_sessions (stage, confidence_before, confidence_after)")
+      .eq("exam_id", examId)
+      .order("id"),
   ]);
   if (questions.error) throw questions.error;
   if (attempts.error) throw attempts.error;
-  if (sessions.error) throw sessions.error;
 
   const byPos = (a: { position: number; id: number }, b: { position: number; id: number }) => a.position - b.position || a.id - b.id;
   const subquestions = [...questions.data]
     .sort(byPos)
     .flatMap((q) => [...q.subquestions].sort(byPos).map((s) => ({ subquestionId: s.id, questionPosition: q.position, position: s.position })));
-  const confidence = new Map(sessions.data.map((w) => [w.attempt_id, { before: w.confidence_before, after: w.confidence_after }]));
   return {
     title: exam.title,
     source: {
@@ -434,10 +504,10 @@ export async function getScoresExport(
         status: a.status,
         statusLabel: statusLabel(a.status),
         highlightsOn: a.highlights_on,
-        confidence: confidence.get(a.id) ?? { before: null, after: null },
+        confidence: confidenceFromSessions(a.work_sessions),
         scores: new Map(
           a.answers.flatMap((w) => {
-            const latest = [...w.scores].sort((x, y) => x.id - y.id).at(-1);
+            const latest = latestById(w.scores);
             return latest ? [[w.subquestion_id, Number(latest.points)] as [number, number]] : [];
           }),
         ),

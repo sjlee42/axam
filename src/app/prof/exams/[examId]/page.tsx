@@ -9,7 +9,8 @@ import { HighlightSplit } from "./highlight-split";
 import { IssueCodes } from "./issue-codes";
 
 // S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서. 발급할 때 섞어서 넣으므로 학번 순서가 드러나지 않는다).
-// 응시 코드 발급도 여기서 한다 (채점 중 전까지). 신호 개수(확인 답 일치·거절·신고)는 C-5 4에서 더한다.
+// 응시 코드 발급도 여기서 한다 (채점 중 전까지). 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시 (C-5 4).
+// 신호는 단서라서, 채점할 수 있는 응시에서 확신 "전"을 적기 전에는 서버가 보내지 않는다 (confidence-core). AI 옮김 문장 수는 세지 않는다 (FRD 9절).
 // 채점 중에는 나눠 채점 비교(하이라이트 켬·끔 나누기, 답안지를 하나도 열기 전에 한 번)와 점수 CSV.
 export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
   return (
@@ -65,6 +66,10 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
               <th className="px-4 py-2 font-medium">{profText.attemptStatusLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.languageLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.scoredLabel}</th>
+              <th className="px-4 py-2 font-medium">{profText.rosterVerdictLabel}</th>
+              <th className="px-4 py-2 font-medium">{profText.rosterRefusedLabel}</th>
+              <th className="px-4 py-2 font-medium">{profText.rosterReportedLabel}</th>
+              <th className="px-4 py-2 font-medium">{profText.rosterDirectAskLabel}</th>
               {assigned && <th className="px-4 py-2 font-medium">{profText.highlightsLabel}</th>}
             </tr>
           </thead>
@@ -80,11 +85,32 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
                 <td className="px-4 py-2">{profText.attemptStatus[a.status]}</td>
                 <td className="px-4 py-2">{a.language ? profText.language[a.language] : "—"}</td>
                 <td className="px-4 py-2">{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
+                {a.signals ? (
+                  <>
+                    <td className="px-4 py-2 text-xs">
+                      {profText.verdictTally(a.signals.verdicts)}
+                      {a.signals.verdicts.unjudged > 0 && <span className="text-zinc-500"> · {profText.verdictUnjudged(a.signals.verdicts.unjudged)}</span>}
+                    </td>
+                    <td className="px-4 py-2">{a.signals.refused}</td>
+                    <td className="px-4 py-2">{a.signals.reported}</td>
+                  </>
+                ) : (
+                  <td colSpan={3} className="px-4 py-2 text-xs text-zinc-400" title={profText.rosterSignalsLockedNote}>
+                    {profText.rosterSignalsLocked}
+                  </td>
+                )}
+                <td className="px-4 py-2 text-xs">{a.directAsks.map((r) => profText.directAskReasons[r]).join(", ") || "—"}</td>
                 {assigned && <td className="px-4 py-2">{profText.highlightsValue(a.highlightsOn)}</td>}
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {attempts.length > 0 && (
+        <p className="text-xs text-zinc-500">
+          {profText.rosterSignalsNote}
+          {attempts.some((a) => a.signals === null) && ` ${profText.rosterSignalsLocked}: ${profText.rosterSignalsLockedNote}`}
+        </p>
       )}
     </div>
   );

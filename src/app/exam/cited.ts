@@ -4,7 +4,8 @@ import type { PageRef } from "@/lib/exam-ai/judge";
 
 import type { t } from "./i18n";
 
-type Text = ReturnType<typeof t>;
+/** 쪽 표시에 쓰는 글만 받는다 (교수 답안지도 같은 함수로 "파일 이름 · 쪽"을 만든다). */
+type Text = Pick<ReturnType<typeof t>, "aiPage" | "aiCited">;
 
 /** 자료는 시험의 자료 순서대로, 쪽은 인용한 순서대로. 목록에 없는 자료는 이름 없이 쪽만. */
 export function citedLabel(pages: PageRef[], materials: { materialId: number; title: string }[], text: Text): string {

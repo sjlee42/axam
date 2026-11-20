@@ -20,6 +20,14 @@ export type ConfidencePhase = "before" | "after";
 
 export const CONFIDENCE_SCALE = [1, 2, 3, 4, 5] as const;
 
+/** 응시의 채점 기록 줄들에서 확신 한 쌍을 고른다 ("전"을 적은 줄은 응시마다 하나, DB 규칙). 읽는 쪽이 모두 이것을 쓴다. */
+export function confidenceFromSessions(
+  sessions: readonly { stage: string; confidence_before: number | null; confidence_after: number | null }[],
+): Confidence {
+  const row = sessions.find((w) => w.stage === "grading" && w.confidence_before !== null);
+  return { before: row?.confidence_before ?? null, after: row?.confidence_after ?? null };
+}
+
 /** 단서를 보여 줄지. 채점할 수 있는 답안지에서는 "전"을 적은 뒤에만. */
 export function cluesOpen(examStatus: ExamStatus, attemptStatus: AttemptStatus, confidence: Confidence): boolean {
   return !canGrade(examStatus, attemptStatus) || confidence.before !== null;
