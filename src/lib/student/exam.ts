@@ -1,14 +1,13 @@
 import "server-only";
 
-import { callClaude } from "../ai/claude";
-import { getAnthropicClient } from "../ai/server";
+import { createClaudeCall } from "../ai/server";
+import { runAttemptTranslation } from "../attempt-translation";
 import { generateFollowupQuestion } from "../exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
 import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
-import { backTranslate, checkMeaning, translateSentences } from "../exam-ai/translate";
-import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, MEANING_CHECK_PROMPT } from "../exam-ai/translate-prompt";
-import { translateAttemptCore } from "../attempt-translation-core";
+import { translateSentences } from "../exam-ai/translate";
+import { ANSWER_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
 import { isForeignLanguage } from "../languages";
 import { createAdminClient } from "../supabase/admin";
 import type { Database } from "../supabase/database.types";
@@ -21,7 +20,7 @@ import {
   type WriteResult,
 } from "./exam-core";
 import { askExamAiCore, reportRefusalCore, type AskRepo, type AskResult } from "./ask-core";
-import { createAiCallLogger, createAskRepo, createRefusalRepo } from "./ask-repo";
+import { createAskRepo, createRefusalRepo } from "./ask-repo";
 import { createExamRepo, createSubmitRepo } from "./exam-repo";
 import { prepareFollowupCore, saveFollowupAnswerCore, type PrepareResult } from "./followup-core";
 import { createFollowupRepo, createFollowupWriteRepo } from "./followup-repo";
@@ -35,7 +34,7 @@ import {
 } from "./submit-core";
 import { requireStudentSession } from "./session";
 import { prepareTranslationCheckCore, replyTranslationChecksCore, type TranslationCheckView } from "./translation-check-core";
-import { createAttemptTranslationRepo, createTranslationCheckRepo } from "./translation-repo";
+import { createTranslationCheckRepo } from "./translation-repo";
 
 // 학생이 하는 일 전부 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5). 판단은 exam-core.ts, DB는 exam-repo.ts.
 // 모든 함수는 먼저 requireStudentSession()으로 응시를 꺼낸다. 매개값에는 응시 번호·답안 칸 번호가 없다 (서버 규칙 1).
@@ -87,11 +86,10 @@ export async function askExamAi(input: { subquestionId: number; question: string
   const session = await requireStudentSession();
   const db = createAdminClient();
   const repo = withPdfCache(createAskRepo(db));
-  const log = createAiCallLogger(db);
-  const client = getAnthropicClient();
+  const call = createClaudeCall(db);
   return askExamAiCore(session, input, {
     repo,
-    judge: (judgeInput, scope) => judgeExamQuestion(judgeInput, scope, { call: (req) => callClaude(req, { client, log }) }),
+    judge: (judgeInput, scope) => judgeExamQuestion(judgeInput, scope, { call }),
     prompt: CURRENT_EXAM_AI_PROMPT,
     now: () => new Date(),
   });
@@ -153,11 +151,10 @@ const preparing = new Map<number, Promise<PrepareResult>>();
 async function runPrepare(session: Awaited<ReturnType<typeof requireStudentSession>>): Promise<PrepareResult> {
   const db = createAdminClient();
   const submitRepo = createSubmitRepo(db);
-  const log = createAiCallLogger(db);
-  const client = getAnthropicClient();
+  const call = createClaudeCall(db);
   return prepareFollowupCore(session, {
     repo: createFollowupRepo(db),
-    generate: (input, scope) => generateFollowupQuestion(input, scope, { call: (req) => callClaude(req, { client, log }) }),
+    generate: (input, scope) => generateFollowupQuestion(input, scope, { call }),
     prompt: CURRENT_FOLLOWUP_PROMPT,
     splitAnswers: () => splitIntoSentences(session.attemptId, false, submitRepo),
     // 10분을 막 시작했으므로 세션을 다시 읽어 그 시각이 든 세션으로 끝낸다
@@ -195,7 +192,7 @@ export async function prepareTranslationCheck(): Promise<TranslationCheckView> {
     // 같은 응시의 번역이 이미 돌고 있으면 그것을 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행)
     let running = translating.get(session.attemptId);
     if (!running) {
-      running = runTranslation(session.attemptId).finally(() => translating.delete(session.attemptId));
+      running = runAttemptTranslation(db, session.attemptId, { check: true }).finally(() => translating.delete(session.attemptId));
       translating.set(session.attemptId, running);
     }
     return running;
@@ -204,32 +201,11 @@ export async function prepareTranslationCheck(): Promise<TranslationCheckView> {
 
 const translating = new Map<number, Promise<unknown>>();
 
-function translationCall() {
-  const db = createAdminClient();
-  const log = createAiCallLogger(db);
-  const client = getAnthropicClient();
-  return { db, call: (req: Parameters<typeof callClaude>[0]) => callClaude(req, { client, log }) };
-}
-
-async function runTranslation(attemptId: number) {
-  const { db, call } = translationCall();
-  return translateAttemptCore(
-    attemptId,
-    createAttemptTranslationRepo(db),
-    {
-      prompts: { answer: ANSWER_TRANSLATION_PROMPT, back: BACK_TRANSLATION_PROMPT, check: MEANING_CHECK_PROMPT },
-      translate: (input, scope) => translateSentences(input, scope, { call }),
-      back: (input, scope) => backTranslate(input, scope, { call }),
-      check: (input, scope) => checkMeaning(input, scope, { call }),
-    },
-    { check: true },
-  );
-}
-
 /** 번역 확인 답 (줄마다 내 뜻이 맞다/아니다 + 짧은 메모) → 메모를 한국어로 옮기고 완료로 넘긴다. */
 export async function replyTranslationChecks(input: unknown): Promise<WriteResult> {
   const session = await requireStudentSession();
-  const { db, call } = translationCall();
+  const db = createAdminClient();
+  const call = createClaudeCall(db);
   return replyTranslationChecksCore(session, input, createTranslationCheckRepo(db, "student"), async (memos) => {
     if (!isForeignLanguage(session.language)) return new Map();
     const r = await translateSentences(

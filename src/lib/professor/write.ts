@@ -4,14 +4,11 @@ import { randomInt, randomUUID } from "node:crypto";
 
 import { PDFDocument } from "pdf-lib";
 
-import { callClaude } from "../ai/claude";
-import { getAnthropicClient } from "../ai/server";
-import { translateAttemptCore } from "../attempt-translation-core";
-import { backTranslate, checkMeaning, translateContent, translateSentences } from "../exam-ai/translate";
-import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, MEANING_CHECK_PROMPT } from "../exam-ai/translate-prompt";
-import { createAiCallLogger } from "../student/ask-repo";
+import { createClaudeCall } from "../ai/server";
+import { runAttemptTranslation } from "../attempt-translation";
+import { translateContent } from "../exam-ai/translate";
+import { CONTENT_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
 import { createSubmitRepo } from "../student/exam-repo";
-import { createAttemptTranslationRepo } from "../student/translation-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
 import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
@@ -41,6 +38,7 @@ import {
   type RegisterResult,
 } from "./materials-core";
 import { sumPoints } from "./sheet-core";
+import { translateSheetCore, type SheetTranslationRepo, type SheetTranslationResult } from "./sheet-translation-core";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
 import { existingTranslationKeys, getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
 import { missingTranslationCounts, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
@@ -65,44 +63,28 @@ export async function changeExamStatus(input: { examId: unknown; action: unknown
  */
 export async function translateExamContent(input: { examId: unknown }): Promise<TranslateContentResult> {
   const professor = await requireProfessor();
-  const admin = createAdminClient();
-  const client = getAnthropicClient();
-  const log = createAiCallLogger(admin);
+  const call = createClaudeCall(createAdminClient());
   return translateExamContentCore(input, contentRepo(professor), {
     prompt: CONTENT_TRANSLATION_PROMPT,
-    translate: (inp, scope) => translateContent(inp, scope, { call: (req) => callClaude(req, { client, log }) }),
+    translate: (inp, scope) => translateContent(inp, scope, { call }),
   });
 }
 
-/**
- * 답안지의 [번역 만들기] (C-5-5): 끝난 외국어 응시에서 번역이 빠진 문장만 옮긴다 (번역 확인 단계에서 AI가 실패했거나 마감으로 건너뛴 응시).
- * 번역 확인(학생에게 묻기)은 하지 않는다. 응시가 교수에게 보이는지 먼저 확인한다.
- */
-export async function translateAttempt(input: { examId: unknown; attemptId: unknown }): Promise<{ ok: true; translated: number; failed: number } | { ok: false; reason: "not_found" | "not_completed" }> {
+/** 답안지의 [번역 만들기] (sheet-translation-core). 끝난 외국어 응시에서 번역이 빠진 문장만 옮긴다. 번역 확인은 하지 않는다. */
+export async function translateAttempt(input: { examId: unknown; attemptId: unknown }): Promise<SheetTranslationResult> {
   const professor = await requireProfessor();
-  const { examId, attemptId } = input;
-  if (typeof examId !== "number" || typeof attemptId !== "number" || !Number.isSafeInteger(examId) || !Number.isSafeInteger(attemptId)) return { ok: false, reason: "not_found" };
-  const { data: attempt, error } = await professor.client.from("attempts").select("status").eq("id", attemptId).eq("exam_id", examId).maybeSingle();
-  if (error) throw error;
-  if (!attempt) return { ok: false, reason: "not_found" };
-  if (attempt.status !== "completed") return { ok: false, reason: "not_completed" };
-  const admin = createAdminClient();
-  const client = getAnthropicClient();
-  const log = createAiCallLogger(admin);
-  const call = (req: Parameters<typeof callClaude>[0]) => callClaude(req, { client, log });
-  const r = await translateAttemptCore(
-    attemptId,
-    createAttemptTranslationRepo(admin),
-    {
-      prompts: { answer: ANSWER_TRANSLATION_PROMPT, back: BACK_TRANSLATION_PROMPT, check: MEANING_CHECK_PROMPT },
-      translate: (inp, scope) => translateSentences(inp, scope, { call }),
-      back: (inp, scope) => backTranslate(inp, scope, { call }),
-      check: (inp, scope) => checkMeaning(inp, scope, { call }),
+  return translateSheetCore(input, sheetTranslationRepo(professor), (attemptId) => runAttemptTranslation(createAdminClient(), attemptId, { check: false }));
+}
+
+/** 응시가 보이는지는 교수의 로그인 정보로 (RLS가 자기 시험의 응시만 보여 준다). 번역 쓰기는 서버 열쇠로. */
+function sheetTranslationRepo(professor: Professor): SheetTranslationRepo {
+  return {
+    async findAttemptStatus(examId, attemptId) {
+      const { data, error } = await professor.client.from("attempts").select("status").eq("id", attemptId).eq("exam_id", examId).maybeSingle();
+      if (error) throw error;
+      return data?.status ?? null;
     },
-    { check: false },
-  );
-  if (!r.ok) return r;
-  return r.skipped ? { ok: true, translated: 0, failed: 0 } : { ok: true, translated: r.translated, failed: r.failed };
+  };
 }
 
 function contentRepo(professor: Professor): ContentRepo {

@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Bundle, BundleRules } from "../exam-ai/judge";
 import { attemptDeadline } from "../rules";
-import type { Database, TablesInsert } from "../supabase/database.types";
+import type { Database } from "../supabase/database.types";
 import type { AskContext, AskRepo, RefusalRepo } from "./ask-core";
 import { byPosition, materialTitle } from "./common";
 
@@ -151,13 +151,5 @@ export function createRefusalRepo(db: Db): RefusalRepo {
       if (error.code === "23505") return "duplicate";
       fail("ai_refusal_reports insert", error);
     },
-  };
-}
-
-/** Claude 호출 기록 한 줄 (callClaude의 deps.log). */
-export function createAiCallLogger(db: Db) {
-  return async (row: TablesInsert<"ai_calls">) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) fail("ai_calls insert", error);
   };
 }
