@@ -74,51 +74,56 @@ export function ScoreForm({
     });
   };
 
+  // 점수를 넣을 수 없는 때(채점 중·응시 완료가 아님)에는 입력 칸을 그리지 않는다. 이미 넣은 점수와 이력만 읽기로 보인다.
+  if (disabled && !current && history.length === 0) return null;
+
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 border-t border-zinc-200 pt-4 text-sm">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="font-medium text-zinc-600">{profText.scoreLabel(maxPoints)}</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={maxPoints}
-            step={0.1}
-            value={points}
-            onChange={(e) => {
-              setPoints(e.target.value);
-              setResult(null);
-            }}
-            disabled={disabled}
-            required
-            className="w-28 rounded-md border border-zinc-300 px-3 py-2 outline-none focus:border-zinc-900 disabled:bg-zinc-100"
-          />
-        </label>
-        <label className="flex min-w-48 flex-1 flex-col gap-1">
-          <span className="font-medium text-zinc-600">{profText.memoLabel}</span>
-          <input
-            value={memo}
-            onChange={(e) => {
-              setMemo(e.target.value);
-              setResult(null);
-            }}
-            maxLength={2000}
-            disabled={disabled}
-            className="rounded-md border border-zinc-300 px-3 py-2 outline-none focus:border-zinc-900 disabled:bg-zinc-100"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={disabled || pending || (current !== null && !dirty)}
-          className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
-        >
-          {profText.saveScore}
-        </button>
-        {result?.ok && !dirty && <span className="text-emerald-700">{profText.saved}</span>}
-        {dirty && !disabled && (current !== null || points !== "") && <span className="text-amber-700">{profText.unsaved}</span>}
-      </div>
-      {result && !result.ok && (
+      {!disabled && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="font-medium text-zinc-600">{profText.scoreLabel(maxPoints)}</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={maxPoints}
+              step={0.1}
+              value={points}
+              onChange={(e) => {
+                setPoints(e.target.value);
+                setResult(null);
+              }}
+              disabled={disabled}
+              required
+              className="w-28 rounded-md border border-zinc-300 px-3 py-2 outline-none focus:border-zinc-900 disabled:bg-zinc-100"
+            />
+          </label>
+          <label className="flex min-w-48 flex-1 flex-col gap-1">
+            <span className="font-medium text-zinc-600">{profText.memoLabel}</span>
+            <input
+              value={memo}
+              onChange={(e) => {
+                setMemo(e.target.value);
+                setResult(null);
+              }}
+              maxLength={2000}
+              disabled={disabled}
+              className="rounded-md border border-zinc-300 px-3 py-2 outline-none focus:border-zinc-900 disabled:bg-zinc-100"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={disabled || pending || (current !== null && !dirty)}
+            className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
+          >
+            {profText.saveScore}
+          </button>
+          {result?.ok && !dirty && <span className="text-emerald-700">{profText.saved}</span>}
+          {dirty && (current !== null || points !== "") && <span className="text-amber-700">{profText.unsaved}</span>}
+        </div>
+      )}
+      {!disabled && result && !result.ok && (
         <p role="alert" className="text-red-700">
           {profText.scoreErrors[result.reason]}
         </p>
