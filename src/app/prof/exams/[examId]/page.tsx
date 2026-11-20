@@ -27,9 +27,14 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
-      <Link href="/prof" className="text-sm text-zinc-600 hover:underline">
-        {profText.backToExams}
-      </Link>
+      <nav className="flex gap-4 text-sm text-zinc-600">
+        <Link href="/prof" className="hover:underline">
+          {profText.backToExams}
+        </Link>
+        <Link href={`/prof/exams/${exam.id}/setup`} className="hover:underline">
+          {profText.setupLink}
+        </Link>
+      </nav>
       <header className="flex items-baseline justify-between gap-4">
         <h1 className="text-2xl font-semibold">{exam.title}</h1>
         <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>

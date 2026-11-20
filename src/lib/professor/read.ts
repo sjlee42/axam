@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import type { Database } from "../supabase/database.types";
 import { createProfessorClient, type ProfessorClient } from "../supabase/professor";
 import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
+import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
@@ -162,4 +163,58 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language },
     questions,
   };
+}
+
+export type ExamSetup = {
+  exam: { id: number; status: Database["public"]["Enums"]["exam_status"]; rulebookVersion: string };
+  doc: SetupDoc;
+  rules: Rulebook;
+};
+
+/** S1 설정 화면: 시험 제목·시간, 문항·소문항·채점 기준·공통 확인 질문, 그 시험이 쓰는 규칙표. 안 보이는 시험이면 null. */
+export async function getExamSetup(professor: Professor, examId: number): Promise<ExamSetup | null> {
+  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  const db = professor.client;
+  const { data: exam, error } = await db
+    .from("exams")
+    .select("id, title, status, duration_minutes, rulebook_version, rulebooks (rules)")
+    .eq("id", examId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!exam) return null;
+  const doc = await loadSetupDoc(db, examId, { title: exam.title, durationMinutes: exam.duration_minutes });
+  return {
+    exam: { id: exam.id, status: exam.status, rulebookVersion: exam.rulebook_version },
+    doc,
+    rules: (exam.rulebooks as unknown as { rules: Rulebook }).rules,
+  };
+}
+
+/** 저장된 설정 (교수의 로그인 정보로). write.ts의 점검 중 비교도 이것을 쓴다. */
+export async function loadSetupDoc(db: ProfessorClient, examId: number, exam: { title: string; durationMinutes: number }): Promise<SetupDoc> {
+  const { data, error } = await db
+    .from("questions")
+    .select(
+      "id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit, rubric_items (id, position, name, description, points), followup_samples (id, kind, body, is_common))",
+    )
+    .eq("exam_id", examId);
+  if (error) throw error;
+  return buildSetupDoc(
+    exam,
+    data.map((q) => ({
+      id: q.id,
+      position: q.position,
+      passage: q.passage,
+      subquestions: q.subquestions.map((s) => ({
+        id: s.id,
+        position: s.position,
+        prompt: s.prompt,
+        charLimit: s.char_limit,
+        bundle: s.bundle,
+        aiQuestionLimit: s.ai_question_limit,
+        rubric: s.rubric_items.map((r) => ({ id: r.id, position: r.position, name: r.name, description: r.description, points: Number(r.points) })),
+        followups: s.followup_samples.map((f) => ({ id: f.id, kind: f.kind, body: f.body, isCommon: f.is_common })),
+      })),
+    })),
+  );
 }

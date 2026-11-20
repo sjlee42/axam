@@ -3,8 +3,17 @@ import "server-only";
 import { createAdminClient } from "../supabase/admin";
 import type { Database } from "../supabase/database.types";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
+import {
+  classifySetupError,
+  DEFAULT_DURATION_MINUTES,
+  parseExamBasics,
+  saveSetupCore,
+  toSetupPayload,
+  type SetupRepo,
+  type SetupSaveResult,
+} from "./setup-core";
 import { sumPoints } from "./sheet-core";
-import { requireProfessor, type Professor } from "./read";
+import { loadSetupDoc, requireProfessor, type Professor } from "./read";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
@@ -107,6 +116,67 @@ function gradingRepo(professor: Professor): GradingRepo {
       const { data, error } = await admin.from("work_sessions").insert({ attempt_id: attemptId, stage: "grading" }).select("id").single();
       if (error) throw error;
       return data.id;
+    },
+  };
+}
+
+/**
+ * 새 시험 만들기 (작성 중). 규칙표는 가장 최근 버전을 쓴다. 시험은 지울 수 없으므로(데이터구조 "지울 수 없는 것들")
+ * 화면은 제목을 먼저 받고 만든다. 시험 시간은 기본 60분, 설정 화면에서 고친다.
+ */
+export async function createExam(input: { title: unknown; durationMinutes?: unknown }): Promise<{ ok: true; examId: number } | { ok: false; reason: "invalid" }> {
+  const basics = parseExamBasics({ title: input?.title, durationMinutes: input?.durationMinutes ?? DEFAULT_DURATION_MINUTES });
+  if (!basics) return { ok: false, reason: "invalid" };
+  const professor = await requireProfessor();
+  // 규칙표는 로그인한 교수 모두 읽을 수 있다 (rulebooks_select_all). 가장 최근 버전.
+  const { data: rulebook, error: rbError } = await professor.client
+    .from("rulebooks")
+    .select("version")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .single();
+  if (rbError) throw rbError;
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("exams")
+    .insert({ professor_id: professor.professorId, title: basics.title, duration_minutes: basics.durationMinutes, rulebook_version: rulebook.version })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return { ok: true, examId: data.id };
+}
+
+/** S1 저장 (문항·소문항·채점 기준·묶음·공통 확인 질문·시험 제목과 시간). 작성 중이면 전부, 점검 중이면 묶음만. */
+export async function saveExamSetup(input: { examId: unknown; doc: unknown }): Promise<SetupSaveResult> {
+  return saveSetupCore(input, setupRepo(await requireProfessor()));
+}
+
+/** 확인(findExam·loadDoc)은 교수의 로그인 정보로, 쓰기(save)는 서버 열쇠로 (서버 규칙 4). */
+function setupRepo(professor: Professor): SetupRepo {
+  const db = professor.client;
+  return {
+    async findExam(examId) {
+      const { data, error } = await db.from("exams").select("status").eq("id", examId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async loadDoc(examId) {
+      const { data, error } = await db.from("exams").select("title, duration_minutes").eq("id", examId).single();
+      if (error) throw error;
+      return loadSetupDoc(db, examId, { title: data.title, durationMinutes: data.duration_minutes });
+    },
+    async save(examId, doc, bundlesOnly) {
+      const { error } = await createAdminClient().rpc("save_exam_setup", {
+        p_exam_id: examId,
+        p_title: doc.title,
+        p_duration_minutes: doc.durationMinutes,
+        p_questions: toSetupPayload(doc),
+        p_bundles_only: bundlesOnly,
+      });
+      if (!error) return { ok: true };
+      const reason = classifySetupError(error.message);
+      if (reason) return { ok: false, reason };
+      throw error;
     },
   };
 }

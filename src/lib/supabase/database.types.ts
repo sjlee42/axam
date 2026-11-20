@@ -1151,6 +1151,16 @@ export type Database = {
         }
         Returns: boolean
       }
+      save_exam_setup: {
+        Args: {
+          p_bundles_only: boolean
+          p_duration_minutes: number
+          p_exam_id: number
+          p_questions: Json
+          p_title: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       attempt_status:

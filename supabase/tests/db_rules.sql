@@ -479,6 +479,102 @@ select pg_temp.check_error('19e 같은 응시에 두 번째 대응표',
   format($q$insert into public.attempt_identities (attempt_id, student_no) values (%s, '20260002')$q$, pg_temp.att('T-FU-OK-001')), 'duplicate key');
 
 -- ============================================================
+-- ⑳ S1 저장 함수 (save_exam_setup): 한 번에 다 되거나 하나도 안 된다, 남의 번호·잠긴 시험은 막는다
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-S1', 60, 'v1');
+
+create function pg_temp.s1_q(p_pos integer) returns bigint language sql as
+$$ select id from public.questions where exam_id = pg_temp.exam('T-S1') and position = p_pos $$;
+create function pg_temp.s1_s(p_qpos integer, p_spos integer) returns bigint language sql as
+$$ select id from public.subquestions where question_id = pg_temp.s1_q(p_qpos) and position = p_spos $$;
+create function pg_temp.s1_save(p_doc text, p_bundles_only boolean default false) returns text language sql as
+$$ select format('select public.save_exam_setup(%s, %L, 90, %L::jsonb, %L)', pg_temp.exam('T-S1'), 'T-S1', p_doc, p_bundles_only) $$;
+
+select pg_temp.check_ok('20a 처음 저장: 문항 2개, 소문항 3개, 기준·공통 질문',
+  pg_temp.s1_save($j$[
+    {"id": null, "passage": "제시문 1", "subquestions": [
+      {"id": null, "prompt": "1-1", "char_limit": 400, "bundle": "B", "ai_question_limit": 10,
+       "rubric": [{"id": null, "name": "기준 가", "description": "설명", "points": 3},
+                  {"id": null, "name": "기준 나", "description": "설명", "points": 2}],
+       "common_followups": [{"id": null, "kind": "reason", "body": "왜 그렇게 썼나요?"}]},
+      {"id": null, "prompt": "1-2", "char_limit": 300, "bundle": null, "ai_question_limit": 10, "rubric": [], "common_followups": []}]},
+    {"id": null, "passage": "제시문 2", "subquestions": [
+      {"id": null, "prompt": "2-1", "char_limit": 400, "bundle": "A", "ai_question_limit": 0, "rubric": [], "common_followups": []}]}
+  ]$j$));
+select pg_temp.check_value('20b 저장된 줄 수 (문항·소문항·기준·공통 질문)',
+  format($q$select (select count(*) from public.questions where exam_id = %1$s) || '/' ||
+                   (select count(*) from public.subquestions s join public.questions q on q.id = s.question_id where q.exam_id = %1$s) || '/' ||
+                   (select count(*) from public.rubric_items r join public.subquestions s on s.id = r.subquestion_id join public.questions q on q.id = s.question_id where q.exam_id = %1$s) || '/' ||
+                   (select count(*) from public.followup_samples f join public.subquestions s on s.id = f.subquestion_id join public.questions q on q.id = s.question_id where q.exam_id = %1$s)$q$,
+         pg_temp.exam('T-S1')), '2/3/2/1');
+select pg_temp.check_value('20c 시험 시간도 바뀜', format('select duration_minutes from public.exams where id = %s', pg_temp.exam('T-S1')), '90');
+
+-- 점검 때 AI가 만든 샘플(공통 질문 아님): 저장이 건드리지 않아야 한다
+insert into public.followup_samples (subquestion_id, kind, body, is_common) values (pg_temp.s1_s(1, 1), 'reason', 'AI 샘플', false);
+
+-- 다시 저장: 문항 순서 맞바꿈, 1-2 지움, 기준 나 지우고 다 추가, 공통 질문 고침
+select pg_temp.check_ok('20d 다시 저장: 순서 바꾸기·지우기·더하기·고치기',
+  pg_temp.s1_save(format($j$[
+    {"id": %1$s, "passage": "제시문 2 고침", "subquestions": [
+      {"id": %2$s, "prompt": "2-1", "char_limit": 400, "bundle": "A", "ai_question_limit": 0, "rubric": [], "common_followups": []}]},
+    {"id": %3$s, "passage": "제시문 1", "subquestions": [
+      {"id": %4$s, "prompt": "1-1 고침", "char_limit": 500, "bundle": "C", "ai_question_limit": 5,
+       "rubric": [{"id": %5$s, "name": "기준 가", "description": "설명 고침", "points": 4},
+                  {"id": null, "name": "기준 다", "description": "설명", "points": 1.5}],
+       "common_followups": [{"id": %6$s, "kind": "reason", "body": "고친 질문"}]}]}
+  ]$j$, pg_temp.s1_q(2), pg_temp.s1_s(2, 1), pg_temp.s1_q(1), pg_temp.s1_s(1, 1),
+     (select id from public.rubric_items where subquestion_id = pg_temp.s1_s(1, 1) and name = '기준 가'),
+     (select id from public.followup_samples where subquestion_id = pg_temp.s1_s(1, 1) and is_common))));
+select pg_temp.check_value('20e 순서가 바뀜 (1번 문항이 제시문 2)',
+  format('select passage from public.questions where exam_id = %s order by position limit 1', pg_temp.exam('T-S1')), '제시문 2 고침');
+select pg_temp.check_value('20f 기준 항목: 가(고침)·다, 순서대로',
+  $q$select string_agg(r.name || ':' || r.points || ':' || r.position, ',' order by r.position)
+       from public.rubric_items r join public.subquestions s on s.id = r.subquestion_id where s.prompt = '1-1 고침'$q$, '기준 가:4.0:1,기준 다:1.5:2');
+select pg_temp.check_value('20g 지운 소문항 1-2가 없음',
+  $q$select count(*) from public.subquestions where prompt = '1-2'$q$, '0');
+select pg_temp.check_value('20h AI 샘플은 그대로, 공통 질문은 고쳐짐',
+  $q$select string_agg(f.body, ',' order by f.id) from public.followup_samples f join public.subquestions s on s.id = f.subquestion_id where s.prompt = '1-1 고침'$q$, '고친 질문,AI 샘플');
+
+select pg_temp.check_error('20i 다른 교수 시험의 문항 번호',
+  pg_temp.s1_save(format($j$[{"id": %s, "passage": "x", "subquestions": []}]$j$,
+    (select q.id from public.questions q join public.exams e on e.id = q.exam_id where e.title = 'T-E1'))), 'is not in exam');
+select pg_temp.check_error('20j 소문항을 다른 문항 아래로 옮기기',
+  pg_temp.s1_save(format($j$[{"id": %s, "passage": "x", "subquestions": [{"id": %s, "prompt": "x", "char_limit": 400, "bundle": null, "ai_question_limit": 10}]}]$j$,
+    pg_temp.s1_q(1), pg_temp.s1_s(2, 1))), 'is not under question');
+select pg_temp.check_error('20k 배점이 음수 (표 제약이 막음)',
+  pg_temp.s1_save(format($j$[{"id": %s, "passage": "x", "subquestions": [{"id": %s, "prompt": "x", "char_limit": 400, "bundle": null, "ai_question_limit": 10,
+     "rubric": [{"id": null, "name": "x", "description": "x", "points": -1}]}]}]$j$, pg_temp.s1_q(1), pg_temp.s1_s(1, 1))), 'rubric_items_points_check');
+select pg_temp.check_value('20l 실패한 저장은 아무것도 바꾸지 않음 (문항 2개, 기준 2개 그대로)',
+  format($q$select (select count(*) from public.questions where exam_id = %1$s) || '/' ||
+                   (select count(*) from public.rubric_items r join public.subquestions s on s.id = r.subquestion_id join public.questions q on q.id = s.question_id where q.exam_id = %1$s)$q$,
+         pg_temp.exam('T-S1')), '2/2');
+select pg_temp.check_error('20m 교수 로그인으로 직접 부르기',
+  pg_temp.s1_save('[]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+
+-- 누수 점검 기록이 있는 소문항은 지울 수 없다
+insert into public.leak_check_runs (subquestion_id, run_no, bundle, prompt_snapshot, prompt_version)
+values (pg_temp.s1_s(1, 1), 1, 'A', '2-1', 'exam-ai-v1');
+select pg_temp.check_error('20n 점검한 소문항 지우기',
+  pg_temp.s1_save(format($j$[{"id": %s, "passage": "x", "subquestions": []}]$j$, pg_temp.s1_q(1))), 'leak checks');
+
+-- 점검 중: 묶음만
+select pg_temp.check_value('준비: T-S1 draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-S1'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_error('20o 점검 중에 전체 저장',
+  pg_temp.s1_save('[]'), 'content is locked');
+select pg_temp.check_ok('20p 점검 중에 묶음만 저장',
+  pg_temp.s1_save(format($j$[{"id": %s, "subquestions": [{"id": %s, "bundle": "B"}]}]$j$, pg_temp.s1_q(1), pg_temp.s1_s(1, 1)), true));
+select pg_temp.check_value('20q 묶음이 바뀜', format('select bundle from public.subquestions where id = %s', pg_temp.s1_s(1, 1)), 'B');
+select pg_temp.check_error('20q2 점검 중에 묶음 비우기',
+  pg_temp.s1_save(format($j$[{"id": %s, "subquestions": [{"id": %s, "bundle": null}]}]$j$, pg_temp.s1_q(1), pg_temp.s1_s(1, 1)), true), 'bundle is required');
+select pg_temp.check_error('20r 묶음만 저장에 다른 시험의 소문항',
+  pg_temp.s1_save(format($j$[{"id": %s, "subquestions": [{"id": %s, "bundle": "B"}]}]$j$, pg_temp.s1_q(1), pg_temp.sub('T-E1')), true), 'is not in exam');
+select pg_temp.check_error('20s 응시 중인 시험의 묶음',
+  format($q$select public.save_exam_setup(%s, 'T-E2', 60, %L::jsonb, true)$q$, pg_temp.exam('T-E2'),
+         format('[{"subquestions": [{"id": %s, "bundle": "C"}]}]', pg_temp.sub('T-E2'))), 'bundles are locked');
+select pg_temp.check_error('20t 없는 시험', $q$select public.save_exam_setup(999999, 'x', 60, '[]', false)$q$, 'not found');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$

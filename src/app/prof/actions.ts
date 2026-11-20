@@ -4,8 +4,9 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { parseLoginForm } from "@/lib/professor/auth-core";
-import { ProfessorAuthError } from "@/lib/professor/read";
-import { saveScore, startGrading } from "@/lib/professor/write";
+import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
+import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
+import { createExam, saveExamSetup, saveScore, startGrading } from "@/lib/professor/write";
 import { createProfessorClient } from "@/lib/supabase/professor";
 
 /** 틀렸을 때 이메일은 돌려준다 (폼이 비워지므로 다시 채운다). 비밀번호는 돌려주지 않는다. */
@@ -53,5 +54,43 @@ export async function startGradingAction(input: { attemptId: number }): Promise<
   } catch (e) {
     if (!(e instanceof ProfessorAuthError)) console.error("startGradingAction", e);
     return { workSessionId: null };
+  }
+}
+
+export type CreateExamState = { error: "invalid" | "error" | null; title: string; durationMinutes: string };
+
+/** 새 시험 만들기 → 그 시험의 문항 설정 화면으로. */
+export async function createExamAction(_prev: CreateExamState, form: FormData): Promise<CreateExamState> {
+  const title = String(form.get("title") ?? "").slice(0, 300);
+  const duration = String(form.get("durationMinutes") ?? "");
+  let examId: number;
+  try {
+    const result = await createExam({ title, durationMinutes: duration.trim() === "" ? Number.NaN : Number(duration) });
+    if (!result.ok) return { error: "invalid", title, durationMinutes: duration };
+    examId = result.examId;
+  } catch (e) {
+    if (e instanceof ProfessorAuthError) redirect("/prof/login");
+    console.error("createExamAction", e);
+    return { error: "error", title, durationMinutes: duration };
+  }
+  redirect(`/prof/exams/${examId}/setup`);
+}
+
+export type SetupActionResult = { ok: true; doc: SetupDoc } | { ok: false; reason: SetupSaveFailure | "not_logged_in" | "error" };
+
+/** S1 저장. 성공하면 DB에서 다시 읽은 설정(새 줄의 번호 포함)을 돌려준다: 화면은 이것으로 바꿔 끼운다 (다음 저장이 같은 줄을 또 넣지 않게). */
+export async function saveExamSetupAction(input: { examId: number; doc: SetupDoc }): Promise<SetupActionResult> {
+  try {
+    const result = await saveExamSetup(input);
+    if (!result.ok) return result;
+    const setup = await getExamSetup(await requireProfessor(), input.examId);
+    if (!setup) return { ok: false, reason: "not_found" };
+    refresh(); // 시험 목록의 제목 등
+    return { ok: true, doc: setup.doc };
+  } catch (e) {
+    if (e instanceof ProfessorAuthError) return { ok: false, reason: "not_logged_in" };
+    // 화면 전체가 오류 화면으로 바뀌면 고친 내용이 사라진다. 저장 칸에만 알린다.
+    console.error("saveExamSetupAction", e);
+    return { ok: false, reason: "error" };
   }
 }

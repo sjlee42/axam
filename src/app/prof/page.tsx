@@ -27,6 +27,9 @@ async function ExamList() {
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">{profText.examsTitle}</h1>
         <div className="flex items-center gap-3 text-sm text-zinc-600">
+          <Link href="/prof/exams/new" className="rounded-md bg-zinc-900 px-3 py-1 font-medium text-white hover:bg-zinc-700">
+            {profText.newExam}
+          </Link>
           <span>{professor.name}</span>
           <LogoutButton />
         </div>
@@ -38,7 +41,7 @@ async function ExamList() {
           {exams.map((e) => (
             <li key={e.id}>
               <Link
-                href={`/prof/exams/${e.id}`}
+                href={e.status === "draft" || e.status === "checking" ? `/prof/exams/${e.id}/setup` : `/prof/exams/${e.id}`}
                 className="flex items-center justify-between rounded-lg border border-zinc-200 bg-white px-5 py-4 hover:border-zinc-400"
               >
                 <span className="font-medium">{e.title}</span>
