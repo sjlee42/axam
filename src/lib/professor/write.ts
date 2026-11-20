@@ -22,8 +22,16 @@ import { confidenceRow, recordConfidenceCore, type ConfidenceRepo, type Confiden
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "./direct-ask-core";
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "./extension-core";
 import { decideLeakRunCore, type LeakDecideRepo, type LeakDecideResult } from "./leak-check-core";
-import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
-import { assignHighlightsCore, splitRow, type AssignResult, type HighlightsRepo } from "./highlights-core";
+import { readyRow, saveScoreCore, startGradingCore, type GradingRepo, type GradingWriteResult } from "./grading-core";
+import {
+  assignHighlightsCore,
+  excludeHighlightsCore,
+  splitRow,
+  type AssignResult,
+  type ExcludeRepo,
+  type ExcludeResult,
+  type HighlightsRepo,
+} from "./highlights-core";
 import { splitRubricCore, type RubricSplitResult } from "./rubric-split-core";
 import {
   classifySetupError,
@@ -431,16 +439,14 @@ function extensionRepo(professor: Professor): ExtensionRepo {
 }
 
 /** 점수 넣기 (넣을 때마다 한 줄, 가장 최근 줄이 지금 점수). workSessionId를 주면 그 응시의 점수가 다 찼을 때 채점 시간을 끝낸다. */
-export async function saveScore(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<ProfessorWriteResult> {
+export async function saveScore(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<GradingWriteResult> {
   return saveScoreCore(input, gradingRepo(await requireProfessor()));
 }
 
-/** 답안지를 열었을 때 채점 시간 시작 (FRD 9절 "시간 기록"). 채점할 수 없는 응시면 열지 않는다. */
-export async function startGrading(input: { attemptId: number }): Promise<{ ok: true; workSessionId: number } | ProfessorWriteResultError> {
+/** 답안지를 열었을 때 채점 시간 시작 (FRD 9절 "시간 기록"). 채점할 수 없는 응시이거나 하이라이트가 다 준비되기 전이면 열지 않는다. */
+export async function startGrading(input: { attemptId: number }): Promise<{ ok: true; workSessionId: number } | Extract<GradingWriteResult, { ok: false }>> {
   return startGradingCore(input, gradingRepo(await requireProfessor()));
 }
-
-type ProfessorWriteResultError = Extract<ProfessorWriteResult, { ok: false }>;
 
 /** 하이라이트 켬·끔 배정 (highlights-core). 어느 쪽인지는 서버의 crypto 난수로 정한다. */
 export async function assignHighlights(input: { examId: unknown }): Promise<AssignResult> {
@@ -460,7 +466,7 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
       // 분량 = 제출한 답안 문장(확인 답변 말고) 글자 수 합. 완료된 응시는 제출 때 문장으로 나뉘어 있다.
       const { data, error } = await db
         .from("attempts")
-        .select("id, status, highlights_on, answers (scores (id), sentences (body, is_followup)), work_sessions (stage)")
+        .select("id, status, highlights_on, highlights_excluded_at, answers (scores (id), sentences (body, is_followup)), work_sessions (stage)")
         .eq("exam_id", examId);
       if (error) throw error;
       return data.map((a) => ({
@@ -474,6 +480,44 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
       if (!error) return "ok";
       if (/grading has started|already assigned|not grading|do not match/.test(error.message)) return "conflict";
       throw error;
+    },
+  };
+}
+
+/** [하이라이트 없이 채점 (측정에서 제외)] (highlights-core). 한 번 적으면 되돌릴 수 없다. */
+export async function excludeHighlights(input: { attemptId: unknown }): Promise<ExcludeResult> {
+  return excludeHighlightsCore(input, excludeRepo(await requireProfessor()));
+}
+
+/** 확인은 교수의 로그인 정보로, 적기는 서버 열쇠로. 두 번 적기는 "비어 있을 때만"과 DB guard_attempt(한 번 적으면 고정)가 막는다. */
+function excludeRepo(professor: Professor): ExcludeRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findAttempt(attemptId) {
+      const { data, error } = await db
+        .from("attempts")
+        .select("status, highlights_excluded_at, exams!inner (status), work_sessions (stage)")
+        .eq("id", attemptId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      return {
+        examStatus: data.exams.status,
+        attemptStatus: data.status,
+        excluded: data.highlights_excluded_at !== null,
+        opened: data.work_sessions.some((w) => w.stage === "grading"),
+      };
+    },
+    async exclude(attemptId) {
+      const { data, error } = await admin
+        .from("attempts")
+        .update({ highlights_excluded_at: new Date().toISOString() })
+        .eq("id", attemptId)
+        .is("highlights_excluded_at", null)
+        .select("id");
+      if (error) throw error;
+      return data.length === 1;
     },
   };
 }
@@ -622,7 +666,7 @@ function gradingRepo(professor: Professor): GradingRepo {
     async findAnswer(answerId) {
       const { data, error } = await db
         .from("answers")
-        .select("id, attempt_id, attempts!inner (status, exams!inner (status)), subquestions!inner (rubric_items (points))")
+        .select("id, attempt_id, attempts!inner (exam_id, status, exams!inner (status)), subquestions!inner (rubric_items (points))")
         .eq("id", answerId)
         .maybeSingle();
       if (error) throw error;
@@ -630,6 +674,7 @@ function gradingRepo(professor: Professor): GradingRepo {
       return {
         answerId: data.id,
         attemptId: data.attempt_id,
+        examId: data.attempts.exam_id,
         examStatus: data.attempts.exams.status,
         attemptStatus: data.attempts.status,
         maxPoints: sumPoints(data.subquestions.rubric_items.map((r) => Number(r.points))),
@@ -666,9 +711,14 @@ function gradingRepo(professor: Professor): GradingRepo {
       if (error) throw error;
     },
     async findAttempt(attemptId) {
-      const { data, error } = await db.from("attempts").select("status, exams!inner (status)").eq("id", attemptId).maybeSingle();
+      const { data, error } = await db.from("attempts").select("exam_id, status, exams!inner (status)").eq("id", attemptId).maybeSingle();
       if (error) throw error;
-      return data ? { examStatus: data.exams.status, attemptStatus: data.status } : null;
+      return data ? { examId: data.exam_id, examStatus: data.exams.status, attemptStatus: data.status } : null;
+    },
+    async listReady(examId) {
+      const { data, error } = await db.from("attempts").select("status, highlights_excluded_at, answers (highlight_runs (answer_id))").eq("exam_id", examId);
+      if (error) throw error;
+      return data.map(readyRow);
     },
     async insertSession(attemptId) {
       const { data, error } = await admin.from("work_sessions").insert({ attempt_id: attemptId, stage: "grading" }).select("id").single();

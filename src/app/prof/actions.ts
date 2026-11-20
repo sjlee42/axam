@@ -7,7 +7,7 @@ import { parseLoginForm } from "@/lib/professor/auth-core";
 import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
 import type { IssueResult } from "@/lib/professor/codes-core";
-import type { AssignResult } from "@/lib/professor/highlights-core";
+import type { AssignResult, ExcludeResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
 import type { ExtensionResult } from "@/lib/professor/extension-core";
@@ -23,6 +23,7 @@ import {
   createExam,
   decideLeakRun,
   deleteMaterial,
+  excludeHighlights,
   issueAccessCodes,
   markDirectAsk,
   prepareMaterialUpload,
@@ -63,7 +64,7 @@ export async function logoutAction(): Promise<void> {
   redirect("/prof/login");
 }
 
-export type ScoreActionResult = { ok: true } | { ok: false; reason: "not_found" | "conflict" | "invalid" | "not_logged_in" | "error" };
+export type ScoreActionResult = { ok: true } | { ok: false; reason: "not_found" | "conflict" | "invalid" | "highlights_pending" | "not_logged_in" | "error" };
 
 /** 점수 저장. 교수 확인·대상 확인은 write.ts가 매번 한다 (서버 액션은 proxy를 믿지 않는다). */
 export async function saveScoreAction(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<ScoreActionResult> {
@@ -193,6 +194,11 @@ export async function recordConfidenceAction(input: { attemptId: number; phase: 
 /** 하이라이트 켬·끔 나누기 (나눠 채점 비교). */
 export async function assignHighlightsAction(input: { examId: number }): Promise<AssignResult | Failed> {
   return guarded("assignHighlightsAction", () => assignHighlights(input), refreshIfOk);
+}
+
+/** [하이라이트 없이 채점 (측정에서 제외)]: 하이라이트 만들기가 계속 실패하는 응시를 뺀다. 되돌릴 수 없다. */
+export async function excludeHighlightsAction(input: { attemptId: number }): Promise<ExcludeResult | Failed> {
+  return guarded("excludeHighlightsAction", () => excludeHighlights(input), refreshIfOk);
 }
 
 /** 문항 번역 만들기 (준비 완료). 개념어 대응표가 없으면 먼저 뽑고(최대 240초), 영어·중국어를 동시에 옮긴다(최대 30초). 한도는 setup/page.tsx maxDuration. */

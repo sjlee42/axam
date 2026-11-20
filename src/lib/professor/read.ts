@@ -8,6 +8,7 @@ import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
 import { cluesOpen, confidenceFromSessions, type Confidence } from "./confidence-core";
 import type { DirectAsk, DirectAskReason } from "./direct-ask-core";
 import type { ExportSource } from "./export-core";
+import { attemptReady, pendingCount, readyRow } from "./grading-core";
 import { splitAvailable, splitRow } from "./highlights-core";
 import { buildLeakCheckView, type LeakRunRow, type LeakSubSource, type LeakSubView } from "./leak-check-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
@@ -103,7 +104,7 @@ export async function getExamRoster(
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
     .select(
-      "id, pseudonym, access_code, status, language, highlights_on, direct_asks (reason), time_extensions (id, seconds, reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
+      "id, pseudonym, access_code, status, language, highlights_on, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
     )
     .eq("exam_id", examId)
     .order("id");
@@ -135,8 +136,21 @@ export async function getExamRoster(
 
 export type AnswerSheet = {
   exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };
-  /** translationCheckMissed: 외국어 학생이 번역 확인을 (일부라도) 못 받았다 (attempts.translation_check_missed_at). */
-  attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; highlightsOn: boolean | null; translationCheckMissed: boolean };
+  /** translationCheckMissed: 외국어 학생이 번역 확인을 (일부라도) 못 받았다 (attempts.translation_check_missed_at). highlightsExcluded: 측정에서 뺀 응시. */
+  attempt: {
+    attemptId: number;
+    pseudonym: string;
+    status: AttemptStatus;
+    language: ExamLanguage | null;
+    highlightsOn: boolean | null;
+    translationCheckMissed: boolean;
+    highlightsExcluded: boolean;
+  };
+  /**
+   * 하이라이트 준비 (grading-core). pending: 그 시험에서 준비 안 된 완료 응시 수 (0이 아니면 채점을 시작하지 않는다).
+   * mineReady: 이 응시가 준비됨. 채점 중이 아니면 pending 0.
+   */
+  highlightsGate: { pending: number; mineReady: boolean };
   questions: SheetQuestion[];
   /** 하이라이트 켬·끔을 아직 나눌 수 있는지 (그 시험 전체). 그렇다면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 못 나눈다). */
   splitOpen: boolean;
@@ -186,7 +200,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const db = professor.client;
   const { data: attempt, error } = await db
     .from("attempts")
-    .select("id, pseudonym, status, language, highlights_on, translation_check_missed_at, exams!inner (id, title, status), work_sessions (stage, confidence_before, confidence_after), direct_asks (reason, result, result_at)")
+    .select("id, pseudonym, status, language, highlights_on, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status), work_sessions (stage, confidence_before, confidence_after), direct_asks (reason, result, result_at)")
     .eq("id", attemptId)
     .eq("exam_id", examId)
     .maybeSingle();
@@ -247,16 +261,21 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   });
 
   const confidence: Confidence = confidenceFromSessions(attempt.work_sessions);
-  const open = cluesOpen(attempt.exams.status, attempt.status, confidence);
   let splitOpen = false;
+  const highlightsGate = { pending: 0, mineReady: true };
   if (attempt.exams.status === "grading") {
     const { data: all, error: allError } = await db
       .from("attempts")
-      .select("status, highlights_on, answers (scores (id)), work_sessions (stage)")
+      .select("id, status, highlights_on, highlights_excluded_at, answers (scores (id), highlight_runs (answer_id)), work_sessions (stage)")
       .eq("exam_id", examId);
     if (allError) throw allError;
     splitOpen = splitAvailable(attempt.exams.status, all.map(splitRow));
+    highlightsGate.pending = pendingCount(all.map(readyRow));
+    const mine = all.find((a) => a.id === attemptId);
+    highlightsGate.mineReady = mine ? attemptReady(readyRow(mine)) : true;
   }
+  // 하이라이트가 다 준비되기 전에는 단서를 보내지 않는다 (원문만 읽기로, grading-core).
+  const open = cluesOpen(attempt.exams.status, attempt.status, confidence) && highlightsGate.pending === 0;
 
   const rubricBySub = new Map(
     questionsRes.data.flatMap((q) =>
@@ -277,7 +296,9 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
       language: attempt.language,
       highlightsOn: attempt.highlights_on,
       translationCheckMissed: attempt.translation_check_missed_at !== null,
+      highlightsExcluded: attempt.highlights_excluded_at !== null,
     },
+    highlightsGate,
     questions,
     splitOpen,
     confidence,

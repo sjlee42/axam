@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   canGrade,
+  pendingCount,
   parseScoreInput,
+  readyRow,
   saveScoreCore,
   startGradingCore,
   type GradingRepo,
   type GradableAnswer,
+  type ReadyRow,
 } from "./grading-core";
 
 describe("canGrade", () => {
@@ -46,13 +49,16 @@ describe("parseScoreInput", () => {
 const answer = (over: Partial<GradableAnswer> = {}): GradableAnswer => ({
   answerId: 11,
   attemptId: 5,
+  examId: 7,
   examStatus: "grading",
   attemptStatus: "completed",
   maxPoints: 10,
   ...over,
 });
 
-function fakeRepo(init: { insertConflict?: boolean; answer?: GradableAnswer | null; allScored?: boolean; session?: { attemptId: number; ended: boolean } | null } = {}) {
+function fakeRepo(
+  init: { insertConflict?: boolean; answer?: GradableAnswer | null; allScored?: boolean; session?: { attemptId: number; ended: boolean } | null; ready?: ReadyRow[] } = {},
+) {
   const calls: string[] = [];
   const repo: GradingRepo = {
     async findAnswer(answerId) {
@@ -78,7 +84,11 @@ function fakeRepo(init: { insertConflict?: boolean; answer?: GradableAnswer | nu
     async findAttempt(attemptId) {
       calls.push(`findAttempt ${attemptId}`);
       const a = init.answer === undefined ? answer() : init.answer;
-      return a ? { examStatus: a.examStatus, attemptStatus: a.attemptStatus } : null;
+      return a ? { examId: a.examId, examStatus: a.examStatus, attemptStatus: a.attemptStatus } : null;
+    },
+    async listReady(examId) {
+      calls.push(`listReady ${examId}`);
+      return init.ready ?? [{ completed: true, excluded: false, made: true }];
     },
     async insertSession(attemptId) {
       calls.push(`insertSession ${attemptId}`);
@@ -92,13 +102,13 @@ describe("saveScoreCore", () => {
   it("확인과 넣기 사이에 [채점 완료]로 넘어가 DB가 막으면 conflict (채점 기록은 건드리지 않음)", async () => {
     const { repo, calls } = fakeRepo({ insertConflict: true, allScored: true, session: { attemptId: 5, ended: false } });
     expect(await saveScoreCore({ answerId: 11, points: 7, memo: "", workSessionId: 99 }, repo)).toEqual({ ok: false, reason: "conflict" });
-    expect(calls).toEqual(["findAnswer 11", "insertScore 11 7 null"]);
+    expect(calls).toEqual(["findAnswer 11", "listReady 7", "insertScore 11 7 null"]);
   });
 
   it("보이는 답안이면 점수 한 줄을 쌓는다", async () => {
     const { repo, calls } = fakeRepo();
     expect(await saveScoreCore({ answerId: 11, points: 7, memo: "" }, repo)).toEqual({ ok: true });
-    expect(calls).toEqual(["findAnswer 11", "insertScore 11 7 null"]);
+    expect(calls).toEqual(["findAnswer 11", "listReady 7", "insertScore 11 7 null"]);
   });
 
   it("안 보이는 답안(다른 교수의 시험, 없는 줄)은 not_found, 쓰지 않는다", async () => {
@@ -136,7 +146,7 @@ describe("saveScoreCore", () => {
   it("채점 기록을 주면, 그 응시의 소문항에 점수가 다 들어간 순간 끝 시각을 적는다", async () => {
     const { repo, calls } = fakeRepo({ allScored: true });
     expect(await saveScoreCore({ answerId: 11, points: 7, memo: "", workSessionId: 99 }, repo)).toEqual({ ok: true });
-    expect(calls).toEqual(["findAnswer 11", "insertScore 11 7 null", "findSession 99", "allScored 5", "endSession 99"]);
+    expect(calls).toEqual(["findAnswer 11", "listReady 7", "insertScore 11 7 null", "findSession 99", "allScored 5", "endSession 99"]);
   });
 
   it("아직 빈 소문항이 있으면 끝내지 않는다", async () => {
@@ -176,7 +186,7 @@ describe("startGradingCore", () => {
   it("채점할 수 있는 응시면 채점 기록을 하나 연다", async () => {
     const { repo, calls } = fakeRepo();
     expect(await startGradingCore({ attemptId: 5 }, repo)).toEqual({ ok: true, workSessionId: 99 });
-    expect(calls).toEqual(["findAttempt 5", "allScored 5", "insertSession 5"]);
+    expect(calls).toEqual(["findAttempt 5", "listReady 7", "allScored 5", "insertSession 5"]);
   });
 
   it("점수가 이미 다 찬 답안지는 보기만 하므로 열지 않는다", async () => {
@@ -191,5 +201,47 @@ describe("startGradingCore", () => {
     expect(await startGradingCore({ attemptId: 5 }, repo)).toEqual({ ok: false, reason: "conflict" });
     expect(calls).toEqual(["findAttempt 5"]);
     expect(await startGradingCore({ attemptId: 1.5 }, repo)).toEqual({ ok: false, reason: "invalid" });
+  });
+});
+
+describe("하이라이트 준비 (보안 점검 중요 7)", () => {
+  const made = (over: Partial<ReadyRow> = {}): ReadyRow => ({ completed: true, excluded: false, made: true, ...over });
+
+  it("readyRow: 답안 칸마다 highlight_runs가 있어야 만든 것", () => {
+    expect(readyRow({ status: "completed", highlights_excluded_at: null, answers: [{ highlight_runs: { answer_id: 1 } }, { highlight_runs: null }] })).toEqual({
+      completed: true,
+      excluded: false,
+      made: false,
+    });
+    expect(readyRow({ status: "completed", highlights_excluded_at: "2026-11-20T10:00:00Z", answers: [{ highlight_runs: null }] })).toEqual({
+      completed: true,
+      excluded: true,
+      made: false,
+    });
+    expect(readyRow({ status: "issued", highlights_excluded_at: null, answers: [] })).toEqual({ completed: false, excluded: false, made: true });
+  });
+
+  it("pendingCount: 완료 응시 중 만들지도 빼지도 않은 응시만 센다", () => {
+    expect(pendingCount([made(), made({ made: false }), made({ made: false, excluded: true }), made({ completed: false, made: false })])).toBe(1);
+    expect(pendingCount([made(), made({ made: false, excluded: true })])).toBe(0);
+  });
+
+  it("준비 안 된 완료 응시가 있으면 채점 기록을 열지 않는다 (highlights_pending)", async () => {
+    const { repo, calls } = fakeRepo({ ready: [made(), made({ made: false })] });
+    expect(await startGradingCore({ attemptId: 5 }, repo)).toEqual({ ok: false, reason: "highlights_pending" });
+    expect(calls).toEqual(["findAttempt 5", "listReady 7"]);
+  });
+
+  it("준비 안 된 완료 응시가 있으면 점수도 넣지 않는다 (highlights_pending)", async () => {
+    const { repo, calls } = fakeRepo({ ready: [made({ made: false })] });
+    expect(await saveScoreCore({ answerId: 11, points: 7, memo: "" }, repo)).toEqual({ ok: false, reason: "highlights_pending" });
+    expect(calls).toEqual(["findAnswer 11", "listReady 7"]);
+  });
+
+  it("모두 만들었거나 측정에서 뺐으면 채점을 시작한다 (완료가 아닌 응시는 보지 않는다)", async () => {
+    const { repo, calls } = fakeRepo({ ready: [made(), made({ made: false, excluded: true }), made({ completed: false, made: false })] });
+    expect(await startGradingCore({ attemptId: 5 }, repo)).toEqual({ ok: true, workSessionId: 99 });
+    expect(calls).toContain("insertSession 5");
+    expect(await saveScoreCore({ answerId: 11, points: 7, memo: "" }, repo)).toEqual({ ok: true });
   });
 });

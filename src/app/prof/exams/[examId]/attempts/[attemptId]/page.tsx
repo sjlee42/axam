@@ -11,6 +11,7 @@ import { segmentAnswer } from "@/lib/professor/signals-core";
 import { NotFound, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
 import { ConfidencePanel } from "./confidence-panel";
+import { ExcludeHighlights } from "./exclude-highlights";
 import { GradingSession, ScoreForm } from "./score-form";
 import { AnswerWithSignals, DirectAskPanel } from "./signals";
 import { SentencePairs, TranslateAttemptButton } from "./translation";
@@ -22,6 +23,7 @@ export const maxDuration = 120;
 // 확인 답 일치(C-5-4)와 하이라이트 3종·근거(C-5-6)는 signals-core가 계산하고 단서와 같이 연다. 직접 물어볼 학생도 여기서 체크한다.
 // 단서(AI 대화·확인 질문과 답변·확인 답 일치·하이라이트)는 채점할 수 있는 답안지에서 "전" 확신을 적은 뒤에만 서버가 보낸다 (confidence-core).
 // AI가 점수를 제안하거나 미리 채우지 않는다 (FRD 9절).
+// 그 시험의 하이라이트가 다 준비되기 전에는 원문만 읽기로 보이고 채점 기록·확신·점수 칸을 열지 않는다 (grading-core, 보안 점검 중요 7).
 export default function AnswerSheetPage({ params, searchParams }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
@@ -44,14 +46,16 @@ async function Sheet({
   const p = await params;
   const sheet = await getAnswerSheet(professor, Number(p.examId), Number(p.attemptId));
   if (!sheet) return <NotFound />;
-  const { exam, attempt, questions, confidence, clues, translation, verdictTally, directAsks, materials } = sheet;
+  const { exam, attempt, highlightsGate, questions, confidence, clues, translation, verdictTally, directAsks, materials } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
-  const phase = nextPhase(exam.status, attempt.status, confidence);
+  const notReady = gradable && highlightsGate.pending > 0;
+  const grading = gradable && !notReady;
+  const phase = notReady ? null : nextPhase(exam.status, attempt.status, confidence);
   const retranslate = attempt.status === "completed" ? { examId: exam.id, attemptId: attempt.attemptId } : undefined;
 
   // 아직 나눌 수 있으면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 이 시험은 더 나눌 수 없다, highlights-core).
   // 나눠 채점 비교는 시범의 측정이라 막지 않고 고르게 한다.
-  if (gradable && sheet.splitOpen && (await searchParams).nosplit !== "1") {
+  if (grading && sheet.splitOpen && (await searchParams).nosplit !== "1") {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-16">
         <h1 className="text-xl font-semibold">{profText.splitGateTitle}</h1>
@@ -85,6 +89,13 @@ async function Sheet({
           {profText.gradingLocked(profText.examStatus[exam.status], profText.attemptStatus[attempt.status])}
         </p>
       )}
+      {notReady && (
+        <div className="flex flex-col gap-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p>{profText.highlightsPendingNote(highlightsGate.pending, highlightsGate.mineReady)}</p>
+          {!highlightsGate.mineReady && <ExcludeHighlights attemptId={attempt.attemptId} />}
+        </div>
+      )}
+      {attempt.highlightsExcluded && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.highlightsExcludedNote}</p>}
       {verdictTally && (
         <p className="rounded-md border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700">
           <span className="mr-2 font-medium">{profText.verdictTitle}</span>
@@ -97,7 +108,7 @@ async function Sheet({
       {translation && translation.missing > 0 && attempt.status === "completed" && (
         <TranslateAttemptButton examId={exam.id} attemptId={attempt.attemptId} missing={translation.missing} />
       )}
-      <GradingSession attemptId={attempt.attemptId} enabled={gradable}>
+      <GradingSession attemptId={attempt.attemptId} enabled={grading}>
         {phase === "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
         {questions.map((q) => (
           <section key={q.position} className="flex flex-col gap-4">
@@ -160,7 +171,11 @@ async function Sheet({
                     retranslate={retranslate}
                   />
                 )}
-                {clues ? <Clues clues={clues.get(s.subquestionId)} materials={materials} /> : <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>}
+                {clues ? (
+                  <Clues clues={clues.get(s.subquestionId)} materials={materials} />
+                ) : (
+                  !notReady && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>
+                )}
                 {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
                   <SentencePairs
                     title={profText.sheetFollowupTranslation}
@@ -175,7 +190,7 @@ async function Sheet({
                     maxPoints={s.maxPoints}
                     current={s.answer.current}
                     history={s.answer.history}
-                    disabled={!gradable}
+                    disabled={!grading}
                   />
                 )}
               </article>

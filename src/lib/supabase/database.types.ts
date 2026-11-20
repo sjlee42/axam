@@ -273,6 +273,7 @@ export type Database = {
           created_at: string
           exam_id: number
           followup_started_at: string | null
+          highlights_excluded_at: string | null
           highlights_on: boolean | null
           id: number
           language: Database["public"]["Enums"]["exam_language"] | null
@@ -287,6 +288,7 @@ export type Database = {
           created_at?: string
           exam_id: number
           followup_started_at?: string | null
+          highlights_excluded_at?: string | null
           highlights_on?: boolean | null
           id?: never
           language?: Database["public"]["Enums"]["exam_language"] | null
@@ -301,6 +303,7 @@ export type Database = {
           created_at?: string
           exam_id?: number
           followup_started_at?: string | null
+          highlights_excluded_at?: string | null
           highlights_on?: boolean | null
           id?: never
           language?: Database["public"]["Enums"]["exam_language"] | null

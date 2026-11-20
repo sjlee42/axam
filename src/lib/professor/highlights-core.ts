@@ -8,6 +8,9 @@
 // - (FRD 제안) 두 묶음의 수준이 비슷하게: 답안 분량(제출한 글자 수 합) 순으로 세운 뒤 이웃한 둘씩 짝지어 하나는 켬, 하나는 끔.
 //   어느 쪽이 켬인지는 짝마다 무작위다. 홀수면 마지막 하나도 무작위.
 // - 완료된 응시만 나눈다. 입장 전·입장(시작 안 함)은 답안이 없어 채점하지 않는다.
+// - 측정에서 뺀 응시(attempts.highlights_excluded_at)는 나누지 않는다 (켬·끔 없음, highlights_on은 null).
+//   하이라이트 만들기가 계속 실패하는 응시를 교수가 "하이라이트 없이 채점"으로 뺀다 (보안 점검 중요 7, grading-core의 준비됨).
+//   시험이 채점 중이고, 응시가 완료이고, 그 답안지를 연 적(채점 기록)이 없을 때만 뺀다. 한 번 빼면 되돌릴 수 없다.
 import type { Database } from "../supabase/database.types";
 import { isPositiveInt } from "../ids";
 
@@ -38,13 +41,20 @@ export type AssignResult =
   | { ok: true; on: number; off: number }
   | { ok: false; reason: "invalid" | "not_found" | "not_grading" | "started" | "already" | "empty" | "conflict" };
 
-/** 나눌 수 있는지 볼 응시 한 줄: 완료인지, 배정 값, 점수가 있는지, 답안지를 연 적이 있는지(채점 기록). */
-export type SplitRow = { completed: boolean; highlightsOn: boolean | null; scored: boolean; opened: boolean };
+/** 나눌 수 있는지 볼 응시 한 줄: 완료인지, 측정에서 뺐는지, 배정 값, 점수가 있는지, 답안지를 연 적이 있는지(채점 기록). */
+export type SplitRow = { completed: boolean; excluded: boolean; highlightsOn: boolean | null; scored: boolean; opened: boolean };
 
 /** 응시 줄(DB 모양)에서 SplitRow. 학생 목록·답안지(read)와 배정(write listAttempts)이 같이 쓴다. */
-export function splitRow(a: { status: AttemptStatus; highlights_on: boolean | null; answers: readonly { scores: readonly unknown[] }[]; work_sessions: readonly { stage: string }[] }): SplitRow {
+export function splitRow(a: {
+  status: AttemptStatus;
+  highlights_on: boolean | null;
+  highlights_excluded_at: string | null;
+  answers: readonly { scores: readonly unknown[] }[];
+  work_sessions: readonly { stage: string }[];
+}): SplitRow {
   return {
     completed: a.status === "completed",
+    excluded: a.highlights_excluded_at !== null,
     highlightsOn: a.highlights_on,
     scored: a.answers.some((w) => w.scores.length > 0),
     opened: a.work_sessions.some((w) => w.stage === "grading"),
@@ -70,7 +80,7 @@ export async function assignHighlightsCore(input: { examId: unknown }, repo: Hig
   const attempts = await repo.listAttempts(examId);
   if (attempts.some((a) => a.highlightsOn !== null)) return { ok: false, reason: "already" };
   if (attempts.some((a) => a.scored || a.opened)) return { ok: false, reason: "started" };
-  const targets = attempts.filter((a) => a.completed).map(({ attemptId, length }) => ({ attemptId, length }));
+  const targets = attempts.filter((a) => a.completed && !a.excluded).map(({ attemptId, length }) => ({ attemptId, length }));
   if (targets.length === 0) return { ok: false, reason: "empty" };
 
   const { on, off } = balancedSplit(targets, random);
@@ -85,7 +95,26 @@ export function splitAvailable(
 ): boolean {
   return (
     examStatus === "grading" &&
-    attempts.some((a) => a.completed) &&
+    attempts.some((a) => a.completed && !a.excluded) &&
     attempts.every((a) => a.highlightsOn === null && !a.scored && !a.opened)
   );
+}
+
+export type ExcludeResult = { ok: true } | { ok: false; reason: "invalid" | "not_found" | "conflict" };
+
+export type ExcludeRepo = {
+  /** 교수의 로그인 정보로 보이는 응시: 시험·응시 상태, 이미 뺐는지, 답안지를 연 적이 있는지(채점 기록). 안 보이면 null. */
+  findAttempt(attemptId: number): Promise<{ examStatus: ExamStatus; attemptStatus: AttemptStatus; excluded: boolean; opened: boolean } | null>;
+  /** 비어 있을 때만 뺀 시각을 적는다. 다른 요청이 먼저 적었으면 false. */
+  exclude(attemptId: number): Promise<boolean>;
+};
+
+/** [하이라이트 없이 채점 (측정에서 제외)]. 채점 중·응시 완료·답안지를 열기 전에만, 한 번만. */
+export async function excludeHighlightsCore(input: { attemptId: unknown }, repo: ExcludeRepo): Promise<ExcludeResult> {
+  if (!input || typeof input !== "object" || !isPositiveInt(input.attemptId)) return { ok: false, reason: "invalid" };
+  const attempt = await repo.findAttempt(input.attemptId);
+  if (!attempt) return { ok: false, reason: "not_found" };
+  if (attempt.examStatus !== "grading" || attempt.attemptStatus !== "completed" || attempt.excluded || attempt.opened) return { ok: false, reason: "conflict" };
+  if (!(await repo.exclude(input.attemptId))) return { ok: false, reason: "conflict" };
+  return { ok: true };
 }

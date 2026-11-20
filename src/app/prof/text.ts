@@ -65,6 +65,7 @@ export const profText = {
     not_found: "이 답안을 찾을 수 없습니다.",
     conflict: "지금은 점수를 넣을 수 없습니다 (시험이 채점 중이고 응시가 완료일 때만).",
     invalid: "점수는 0부터 배점 합까지, 소수 한 자리까지 넣을 수 있습니다.",
+    highlights_pending: "하이라이트가 아직 다 만들어지지 않아 점수를 넣을 수 없습니다. 화면을 새로 고쳐 주세요.",
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
     error: "저장하지 못했습니다. 잠시 뒤 다시 저장해 주세요.",
   },
@@ -94,6 +95,22 @@ export const profText = {
   splitGateGo: "학생 목록에서 나누기",
   splitGateSkip: "나누지 않고 채점하기",
   highlightsOffNote: "이 답안지는 나눠 채점 비교에서 하이라이트 끔 쪽입니다. 하이라이트를 보여 주지 않습니다.",
+  // 하이라이트 준비 (보안 점검 중요 7): 다 준비되기 전에는 채점을 시작하지 않는다
+  highlightsPendingNote: (pending: number, mineReady: boolean) =>
+    `하이라이트가 아직 다 만들어지지 않아 채점을 시작하지 않습니다 (준비 안 된 응시 ${pending}명). 원문만 보여 줍니다. 시험 뒤 일괄 처리(scripts/after_exam.ts)를 먼저 돌리세요. ` +
+    (mineReady
+      ? "계속 실패하는 응시는 그 학생의 답안지에서 [하이라이트 없이 채점 (측정에서 제외)]을 누를 수 있습니다."
+      : "이 응시가 계속 실패하면 아래 [하이라이트 없이 채점 (측정에서 제외)]을 누를 수 있습니다."),
+  excludeButton: "하이라이트 없이 채점 (측정에서 제외)",
+  excludeConfirm: "이 응시는 하이라이트 없이 채점하고, 나눠 채점 비교(측정)에서 뺍니다. 되돌릴 수 없습니다. 뺄까요?",
+  excludeErrors: {
+    invalid: "요청이 올바르지 않습니다.",
+    not_found: "이 응시를 찾을 수 없습니다.",
+    conflict: "지금은 뺄 수 없습니다 (시험이 채점 중이고 응시가 완료이며 답안지를 열기 전에 한 번만). 화면을 새로 고쳐 주세요.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "빼지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } as Record<string, string>,
+  highlightsExcludedNote: "측정에서 뺀 응시입니다: 하이라이트를 만들지 못해 하이라이트 없이 채점합니다 (나눠 채점 비교에 넣지 않음).",
   translationCheckMissedNote: "번역 확인을 마치지 않음: AI 장애 또는 응시 닫힘으로 이 학생은 번역 확인(뜻 메모)을 (일부라도) 받지 못했습니다. 번역문은 학생이 확인하지 않은 것일 수 있습니다.",
   scoresCsv: "점수 CSV 받기",
   scoresCsvNote: "실명은 없습니다. 발급 때 받은 명단 CSV와 가명으로 맞춰 보세요.",
