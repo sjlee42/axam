@@ -94,7 +94,7 @@ export const profText = {
   splitGateGo: "학생 목록에서 나누기",
   splitGateSkip: "나누지 않고 채점하기",
   highlightsOffNote: "이 답안지는 나눠 채점 비교에서 하이라이트 끔 쪽입니다. 하이라이트를 보여 주지 않습니다.",
-  translationCheckMissedNote: "번역 확인 못 받음: AI 장애로 이 학생은 번역 확인(뜻 메모)을 (일부라도) 받지 못했습니다. 번역문은 학생이 확인하지 않은 것일 수 있습니다.",
+  translationCheckMissedNote: "번역 확인을 마치지 않음: AI 장애 또는 응시 닫힘으로 이 학생은 번역 확인(뜻 메모)을 (일부라도) 받지 못했습니다. 번역문은 학생이 확인하지 않은 것일 수 있습니다.",
   scoresCsv: "점수 CSV 받기",
   scoresCsvNote: "실명은 없습니다. 발급 때 받은 명단 CSV와 가명으로 맞춰 보세요.",
 

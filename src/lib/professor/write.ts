@@ -282,10 +282,14 @@ function statusRepo(professor: Professor): StatusRepo {
     async finishAttempt(attemptId) {
       const submit = createSubmitRepo(admin);
       await finishAttemptOnClose(attemptId, {
-        async attemptStatus(id) {
-          const { data, error } = await db.from("attempts").select("status").eq("id", id).single();
+        async attempt(id) {
+          const { data, error } = await db.from("attempts").select("status, language").eq("id", id).single();
           if (error) throw error;
-          return data.status;
+          return data;
+        },
+        async markTranslationMissed(id) {
+          const { error } = await admin.from("attempts").update({ translation_check_missed_at: new Date().toISOString() }).eq("id", id).is("translation_check_missed_at", null);
+          if (error) throw error;
         },
         changeStatus: (id, from, to) => submit.changeStatus(id, from, to, "professor"),
         split: (id, isFollowup) => splitIntoSentences(id, isFollowup, submit),

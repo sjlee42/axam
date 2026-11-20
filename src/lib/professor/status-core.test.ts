@@ -159,13 +159,19 @@ describe("changeExamStatusCore", () => {
   });
 });
 
-function finishRepo(start: Parameters<FinishRepo["changeStatus"]>[1], opts: { raceTo?: Parameters<FinishRepo["changeStatus"]>[1] } = {}) {
+function finishRepo(
+  start: Parameters<FinishRepo["changeStatus"]>[1],
+  opts: { raceTo?: Parameters<FinishRepo["changeStatus"]>[1]; language?: Awaited<ReturnType<FinishRepo["attempt"]>>["language"] } = {},
+) {
   let status = start;
   let raced = false;
   const calls: string[] = [];
   const repo: FinishRepo = {
-    async attemptStatus() {
-      return status;
+    async attempt() {
+      return { status, language: opts.language ?? "ko" };
+    },
+    async markTranslationMissed() {
+      calls.push("missed");
     },
     async changeStatus(id, from, to) {
       calls.push(`${from}->${to}`);
@@ -208,6 +214,27 @@ describe("finishAttemptOnClose", () => {
       await finishAttemptOnClose(1, f.repo);
       expect(f.status).toBe(s);
       expect(f.calls).toEqual([]);
+    }
+  });
+
+  it("외국어 응시를 확인 질문 중·번역 확인 중에서 닫으면 번역 확인을 마치지 않았다고 적는다 (상태 바꾸기 전에)", async () => {
+    const followup = finishRepo("followup", { language: "en" });
+    await finishAttemptOnClose(1, followup.repo);
+    expect(followup.status).toBe("completed");
+    expect(followup.calls).toEqual(["missed", "split answer", "followup->completed", "split answer", "split followup"]);
+
+    const check = finishRepo("translation_check", { language: "zh" });
+    await finishAttemptOnClose(1, check.repo);
+    expect(check.status).toBe("completed");
+    expect(check.calls).toEqual(["missed", "translation_check->completed", "split answer", "split followup"]);
+  });
+
+  it("한국어 응시는 닫아도 적지 않는다", async () => {
+    for (const s of ["in_progress", "followup", "translation_check"] as const) {
+      const f = finishRepo(s, { language: "ko" });
+      await finishAttemptOnClose(1, f.repo);
+      expect(f.status).toBe("completed");
+      expect(f.calls).not.toContain("missed");
     }
   });
 

@@ -12,10 +12,11 @@
 import type { Database } from "../supabase/database.types";
 import { missingForSelection, type Missing, type Rulebook, type SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
-import { FOREIGN_LANGUAGES, type ForeignLanguage } from "../languages";
+import { FOREIGN_LANGUAGES, isForeignLanguage, type ForeignLanguage } from "../languages";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
+type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export const EXAM_ACTIONS = {
   select_done: { from: "draft", to: "checking" },
@@ -173,7 +174,9 @@ async function finishAll(examId: number, repo: StatusRepo): Promise<{ done: numb
 }
 
 export type FinishRepo = {
-  attemptStatus(attemptId: number): Promise<AttemptStatus>;
+  attempt(attemptId: number): Promise<{ status: AttemptStatus; language: ExamLanguage | null }>;
+  /** translation_check_missed_at을 지금 시각으로. 이미 있으면 그대로 둔다 (translation-repo setMissed(true)와 같은 뜻). */
+  markTranslationMissed(attemptId: number): Promise<void>;
   /** change_attempt_status (actor professor). 지금 상태가 from이 아니면 false. */
   changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus): Promise<boolean>;
   /** 답안(isFollowup이면 확인 답변)을 문장으로 나눈다. 이미 나눴으면 아무것도 하지 않는다 (submit-core.splitIntoSentences). */
@@ -183,12 +186,16 @@ export type FinishRepo = {
 /**
  * [응시 닫기] 때 응시 하나를 완료까지 넘긴다. 학생 제출과 같은 순서(상태 함수 → 문장 나누기)를 따른다.
  * - 응시 중 → 확인 질문 중(지금 글로 제출) → 완료. 시험이 닫혔으니 확인 질문과 번역 확인은 하지 않는다.
+ * - 외국어 응시를 확인 질문 중·번역 확인 중에서 완료로 넘기면 번역 확인을 마치지 않은 것이라 translation_check_missed_at을 적는다
+ *   (교수 답안지의 "번역 확인 못 받음"). 상태를 바꾸기 전에 적는다: 바꾼 뒤 적다 실패하면 다시 눌러도 완료라 다시 적지 않는다.
+ *   같은 때 학생이 번역 확인을 마쳐 상태 바꾸기가 지면 받은 학생에게도 남는데, 덜 받은 학생을 놓치는 것보다 낫다.
  * - 상태를 바꾸기 전에 매번 다시 읽는다: 학생의 마지막 요청이 같은 때에 상태를 바꿨을 수 있다.
  * - 입장 전·입장(시작 안 함)은 그대로 둔다. 답안 칸이 없어 채점할 것이 없다.
  */
 export async function finishAttemptOnClose(attemptId: number, repo: FinishRepo): Promise<void> {
   for (let step = 0; step < 5; step++) {
-    const status = await repo.attemptStatus(attemptId);
+    const { status, language } = await repo.attempt(attemptId);
+    if ((status === "followup" || status === "translation_check") && isForeignLanguage(language)) await repo.markTranslationMissed(attemptId);
     switch (status) {
       case "issued":
       case "entered":
