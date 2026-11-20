@@ -6,7 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { ClaudeDeps } from "../../src/lib/ai/claude";
 import type { Bundle, BundleRules, MaterialDoc } from "../../src/lib/exam-ai/judge";
 import { AI_TIMEOUT_MS } from "../../src/lib/rules";
-import { materialTitle } from "../../src/lib/student/common";
+import { loadMaterialDocs } from "../../src/lib/materials-repo";
 import type { Database } from "../../src/lib/supabase/database.types";
 
 /** seed.sql이 만든 개발용 시드 시험의 제목. 시험 번호를 주지 않은 스크립트는 이 시험을 쓴다. */
@@ -55,17 +55,9 @@ export async function loadExamRow(db: Db, examId: number | null): Promise<ExamRo
   return { id: exam.id, title: exam.title, status: exam.status, rules: (exam.rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules };
 }
 
-/** 근거 자료 PDF (Storage에서, 앱의 ask-repo와 같은 모양). 큰 파일이라 필요한 스크립트만 부른다. 하나도 없으면 멈춘다. */
+/** 근거 자료 PDF (앱의 lib/materials-repo와 같은 함수). 큰 파일이라 필요한 스크립트만 부른다. 하나도 없으면 멈춘다. */
 export async function loadMaterials(db: Db, examId: number): Promise<MaterialDoc[]> {
-  const { data, error } = await db.from("materials").select("id, file_name, storage_path, material_pages (count)").eq("exam_id", examId).order("id");
-  if (error) throw new Error(`materials lookup failed: ${error.message}`);
-  const docs: MaterialDoc[] = [];
-  for (const m of data) {
-    const pageCount = (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0;
-    const { data: blob, error: dlError } = await db.storage.from("materials").download(m.storage_path);
-    if (dlError) throw new Error(`materials download failed (${m.storage_path}): ${dlError.message}`);
-    docs.push({ materialId: m.id, title: materialTitle(m.file_name), pdfBase64: Buffer.from(await blob.arrayBuffer()).toString("base64"), pageCount });
-  }
+  const docs = await loadMaterialDocs(db, examId);
   if (docs.length === 0) throw new Error(`exam ${examId} has no materials (seed exam: scripts/dev_upload_material.ts)`);
   return docs;
 }

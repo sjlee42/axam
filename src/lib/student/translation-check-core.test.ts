@@ -41,6 +41,7 @@ const fakeRepo = (initial: CheckRow[] = []) => {
       log.status.push(`${from}->${to}`);
       return true;
     },
+    terms: async () => [{ source: "instrumentality", ko: "수단성" }],
   };
   return { repo, log, set: (r: CheckRow[]) => (rows = r) };
 };
@@ -63,7 +64,12 @@ describe("prepareTranslationCheckCore", () => {
   it("준비가 만든 줄 중 답하지 않은 것만 보여 준다", async () => {
     const f = fakeRepo();
     const view = await prepareTranslationCheckCore(session("translation_check"), f.repo, async () => f.set([row(1, true), row(2)]));
-    expect(view).toEqual({ ok: true, done: false, items: [{ sentenceId: 2, subquestionId: 2, isFollowup: false, position: 2, original: "원문 2", backTranslation: "역번역 2" }] });
+    expect(view).toEqual({
+      ok: true,
+      done: false,
+      items: [{ sentenceId: 2, subquestionId: 2, isFollowup: false, position: 2, original: "원문 2", backTranslation: "역번역 2" }],
+      terms: [{ source: "instrumentality", ko: "수단성" }],
+    });
     expect(f.log.status).toHaveLength(0);
   });
 

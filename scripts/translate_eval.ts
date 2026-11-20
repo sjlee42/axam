@@ -32,6 +32,7 @@ import {
 } from "../src/lib/exam-ai/translate";
 import { FOREIGN_LANGUAGES } from "../src/lib/languages";
 import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT, MEANING_CHECK_PROMPT } from "../src/lib/exam-ai/translate-prompt";
+import { GLOSSARY_TIMEOUT_MS } from "../src/lib/rules";
 import { splitSentences } from "../src/lib/sentences";
 import { loadSeedExam } from "./exam-ai-eval/seed-exam";
 import { connect, connectClaude, loadMaterials, stampOf } from "./lib/common";
@@ -39,7 +40,6 @@ import { MEMOS, SAMPLES } from "./translate-eval/samples";
 
 const ALL_STEPS = ["glossary", "content", "answers", "tamper", "retranslate", "memo"] as const;
 type Step = (typeof ALL_STEPS)[number];
-const GLOSSARY_TIMEOUT_MS = 300_000;
 const PROMPTS = [GLOSSARY_PROMPT, CONTENT_TRANSLATION_PROMPT, ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, MEANING_CHECK_PROMPT];
 
 type CallLog = { version: string; latencyMs: number; inputTokens: number; cacheReadTokens: number; outputTokens: number; ok: boolean };

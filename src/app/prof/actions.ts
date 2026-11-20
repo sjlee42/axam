@@ -190,7 +190,7 @@ export async function assignHighlightsAction(input: { examId: number }): Promise
   return guarded("assignHighlightsAction", () => assignHighlights(input), refreshIfOk);
 }
 
-/** 문항 번역 만들기 (준비 완료). 영어·중국어를 동시에 옮기므로 Claude 한 번 길이(최대 30초)만큼 걸린다. */
+/** 문항 번역 만들기 (준비 완료). 개념어 대응표가 없으면 먼저 뽑고(최대 240초), 영어·중국어를 동시에 옮긴다(최대 30초). 한도는 setup/page.tsx maxDuration. */
 export async function translateExamContentAction(input: { examId: number }): Promise<TranslateContentResult | Failed> {
   return guarded("translateExamContentAction", () => translateExamContent(input), (r) => {
     // 한 언어만 실패해도 다른 언어는 들어갔으므로 늘 다시 그린다

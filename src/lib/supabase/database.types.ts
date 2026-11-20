@@ -378,6 +378,35 @@ export type Database = {
           },
         ]
       }
+      exam_glossaries: {
+        Row: {
+          created_at: string
+          exam_id: number
+          prompt_version: string
+          terms: Json
+        }
+        Insert: {
+          created_at?: string
+          exam_id: number
+          prompt_version: string
+          terms: Json
+        }
+        Update: {
+          created_at?: string
+          exam_id?: number
+          prompt_version?: string
+          terms?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_glossaries_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: true
+            referencedRelation: "exams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       exams: {
         Row: {
           created_at: string
@@ -1099,6 +1128,41 @@ export type Database = {
             columns: ["sentence_id"]
             isOneToOne: true
             referencedRelation: "sentences"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      translation_terms: {
+        Row: {
+          answer_id: number
+          created_at: string
+          id: number
+          is_followup: boolean
+          ko: string
+          source: string
+        }
+        Insert: {
+          answer_id: number
+          created_at?: string
+          id?: never
+          is_followup: boolean
+          ko: string
+          source: string
+        }
+        Update: {
+          answer_id?: number
+          created_at?: string
+          id?: never
+          is_followup?: boolean
+          ko?: string
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "translation_terms_answer_id_fkey"
+            columns: ["answer_id"]
+            isOneToOne: false
+            referencedRelation: "answers"
             referencedColumns: ["id"]
           },
         ]

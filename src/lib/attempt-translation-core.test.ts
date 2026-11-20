@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { translateAttemptCore, type AnswerSentences, type AttemptTranslationDeps, type AttemptTranslationRepo } from "./attempt-translation-core";
 import type { ExamAiPrompt } from "./exam-ai/prompt";
-import type { BackInput, CheckInput, SentencesInput } from "./exam-ai/translate";
+import type { BackInput, CheckInput, GlossaryTerm, SentencesInput } from "./exam-ai/translate";
 
 const p = (version: string): ExamAiPrompt => ({ version, text: "x", effort: "low", maxTokens: 100 });
 const prompts = { answer: p("a"), back: p("b"), check: p("c") };
@@ -15,20 +15,32 @@ const answers = (): AnswerSentences[] => [
   { answerId: 2, passage: "제시문", subquestionPrompt: "질문 2", sentences: [sentence(21, 1)] },
 ];
 
-const fakeRepo = (opts: { language?: "ko" | "en" | "zh" | null; answers?: AnswerSentences[]; checksExist?: boolean } = {}) => {
+const fakeRepo = (opts: { language?: "ko" | "en" | "zh" | null; answers?: AnswerSentences[]; checksExist?: boolean; glossary?: GlossaryTerm[] } = {}) => {
   const translations: { sentenceId: number; body: string }[] = [];
   const checks: { sentenceId: number; backTranslation: string }[] = [];
+  const terms: { answerId: number; isFollowup: boolean; source: string; ko: string }[] = [];
   const repo: AttemptTranslationRepo = {
     load: async (attemptId) =>
-      attemptId === 7 ? { examId: 3, language: opts.language === undefined ? "en" : opts.language, answers: opts.answers ?? answers(), checksExist: opts.checksExist ?? false } : null,
+      attemptId === 7
+        ? {
+            examId: 3,
+            language: opts.language === undefined ? "en" : opts.language,
+            glossary: opts.glossary ?? [],
+            answers: opts.answers ?? answers(),
+            checksExist: opts.checksExist ?? false,
+          }
+        : null,
     insertTranslations: async (rows) => {
       translations.push(...rows);
+    },
+    insertTerms: async (rows) => {
+      terms.push(...rows);
     },
     insertChecks: async (rows) => {
       checks.push(...rows);
     },
   };
-  return { repo, translations, checks };
+  return { repo, translations, checks, terms };
 };
 
 /** 번역은 "KO <원문>", 역번역은 "BACK <한국어>". changedBodies에 든 원문은 뜻이 달라졌다고 판정. */
@@ -43,7 +55,12 @@ const fakeDeps = (o: { failTranslate?: number; changedBodies?: string[]; failBac
         translateFails--;
         return { outcome: "failed", failure: "timeout" };
       }
-      return { outcome: "translated", sentences: input.sentences.map((s) => ({ position: s.position, ko: `KO ${s.body}` })), terms: [] };
+      // 대응표 줄 수만큼 짝을 돌려준다 (짝이 칸마다 남는지 보려고)
+      return {
+        outcome: "translated",
+        sentences: input.sentences.map((s) => ({ position: s.position, ko: `KO ${s.body}` })),
+        terms: input.glossary.map((g) => ({ source: `${g.en} in ${input.sentences[0].body}`, ko: g.ko })),
+      };
     },
     back: async (input) => {
       calls.back.push(input);
@@ -126,5 +143,30 @@ describe("translateAttemptCore", () => {
     const { deps } = fakeDeps({ failBack: true, changedBodies: ["S11"] });
     expect(await translateAttemptCore(7, repo, deps, { check: true })).toEqual({ ok: true, skipped: false, translated: 4, failed: 3, changed: 0 });
     expect(checks).toHaveLength(0);
+  });
+});
+
+describe("translateAttemptCore 개념어 대응표", () => {
+  const glossary: GlossaryTerm[] = [{ ko: "수단성", en: "instrumentality", zh: "工具性" }];
+  it("시험의 대응표를 번역·역번역에 넘기고, 칸마다 돌아온 짝을 답안/확인 답변으로 남긴다", async () => {
+    const { repo, terms } = fakeRepo({ glossary });
+    const { deps, calls } = fakeDeps();
+    await translateAttemptCore(7, repo, deps, { check: true });
+    expect(calls.translate.every((c) => c.glossary === glossary)).toBe(true);
+    expect(calls.back.every((c) => c.glossary === glossary)).toBe(true);
+    expect(terms).toEqual(
+      expect.arrayContaining([
+        { answerId: 1, isFollowup: false, source: "instrumentality in S11", ko: "수단성" },
+        { answerId: 1, isFollowup: true, source: "instrumentality in S13", ko: "수단성" },
+        { answerId: 2, isFollowup: false, source: "instrumentality in S21", ko: "수단성" },
+      ]),
+    );
+    expect(terms).toHaveLength(3);
+  });
+  it("번역이 실패한 칸은 짝도 남기지 않는다", async () => {
+    const { repo, terms } = fakeRepo({ glossary, answers: [answers()[1]] });
+    const { deps } = fakeDeps({ failTranslate: 2 });
+    await translateAttemptCore(7, repo, deps, { check: false });
+    expect(terms).toEqual([]);
   });
 });

@@ -154,11 +154,16 @@ async function Sheet({
                     title={profText.sheetTranslationTitle}
                     sentences={translation.bySubquestion.get(s.subquestionId)!.answer}
                     marks={clues?.get(s.subquestionId)?.signals.sentences}
+                    terms={translation.bySubquestion.get(s.subquestionId)!.answerTerms}
                   />
                 )}
                 {clues ? <Clues clues={clues.get(s.subquestionId)} materials={materials} /> : <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>}
                 {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
-                  <SentencePairs title={profText.sheetFollowupTranslation} sentences={translation.bySubquestion.get(s.subquestionId)!.followup!} />
+                  <SentencePairs
+                    title={profText.sheetFollowupTranslation}
+                    sentences={translation.bySubquestion.get(s.subquestionId)!.followup!}
+                    terms={translation.bySubquestion.get(s.subquestionId)!.followupTerms ?? undefined}
+                  />
                 ) : null}
                 {s.answer && (
                   <ScoreForm

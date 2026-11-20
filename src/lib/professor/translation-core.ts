@@ -5,9 +5,13 @@
 // - 옮길 것: 제시문(문항마다), 소문항 질문, 범위 안내(묶음마다 한 번 옮겨 그 묶음의 소문항 줄마다 같은 글), 공통 확인 질문.
 // - 언어마다 한 시험의 항목 전부를 한 번에 옮긴다 (같은 낱말이 항목마다 다르게 옮겨지지 않게). 영어·중국어는 동시에.
 // - 이미 있는 번역은 덮어쓰지 않는다. 빠진 것이 있는 언어만 다시 옮기고, 빠진 줄만 넣는다 (멈췄다 다시 눌러도 된다).
-// - 개념어 대응표는 아직 어디에 둘지 정하지 않았다(데이터구조 남은 결정 4). 지금은 빈 표로 옮긴다.
+// - 개념어 대응표: 시험에 아직 없으면 먼저 근거 자료에서 한 번 뽑아 저장하고(exam_glossaries), 문항 번역에 넘긴다.
+//   한 번 뽑은 표를 계속 쓴다 (답안 번역·역번역·메모 번역도 같은 표, attempt-translation-repo). 뽑기에 실패하면 문항 번역도 하지 않는다:
+//   표 없이 옮긴 문항과 표로 옮긴 답안이 어긋나지 않게. 근거 자료가 없는 시험은 부르지 않고 빈 표를 저장한다.
+//   뽑기는 30초를 넘으므로 긴 시간 제한으로 부른다 (rules.ts GLOSSARY_TIMEOUT_MS, 부르는 쪽 write.ts). 다시 부르지 않는다 (서버 액션 300초 안).
 import type { AiCallScope } from "../ai/claude";
-import type { ContentInput, ContentItem, ContentResult } from "../exam-ai/translate";
+import type { ContentInput, ContentItem, ContentResult, GlossaryInput, GlossaryResult, GlossaryRow } from "../exam-ai/translate";
+import type { MaterialDoc } from "../exam-ai/judge";
 import { composeScopeGuide, scopeGuideItems } from "../exam-ai/translate";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import type { Database } from "../supabase/database.types";
@@ -101,17 +105,32 @@ export type ContentRepo = {
   existing(examId: number): Promise<Set<string>>;
   /** 빠진 줄만 넣는다. 그사이 다른 요청이 넣은 줄은 건너뛴다. */
   insert(rows: ContentRow[]): Promise<void>;
+  /** 저장된 개념어 대응표. 아직 뽑지 않았으면 null (빈 표 []와 다르다). */
+  glossary(examId: number): Promise<GlossaryRow[] | null>;
+  /** 그 시험의 근거 자료 PDF 전부. 대응표를 뽑을 때만 부른다. */
+  materials(examId: number): Promise<MaterialDoc[]>;
+  /** 대응표를 넣는다. 그사이 다른 요청이 넣었으면 건너뛴다 (덮어쓰지 않는다). */
+  saveGlossary(examId: number, promptVersion: string, terms: GlossaryRow[]): Promise<void>;
 };
 
 export type TranslateContentDeps = {
   prompt: ExamAiPrompt;
   translate: (input: ContentInput, scope: AiCallScope) => Promise<ContentResult>;
+  glossaryPrompt: ExamAiPrompt;
+  extract: (input: GlossaryInput, scope: AiCallScope) => Promise<GlossaryResult>;
 };
 
 export type TranslateContentResult =
-  | { ok: true; added: Record<ForeignLanguage, number> }
-  | { ok: false; reason: "invalid" | "not_found" | "not_ready" | "no_content" }
+  | { ok: true; added: Record<ForeignLanguage, number>; glossaryTerms: number }
+  | { ok: false; reason: "invalid" | "not_found" | "not_ready" | "no_content" | "glossary_failed" }
   | { ok: false; reason: "failed"; languages: ForeignLanguage[] };
+
+/** 대응표를 뽑을 때 함께 넘기는 문항 글 (관련 단원의 개념어를 빠뜨리지 않으려고). 제시문과 발문만. */
+export function glossaryExamText(doc: SetupDoc): string {
+  return doc.questions
+    .map((q, i) => [`제시문 ${i + 1}: ${q.passage}`, ...q.subquestions.map((s, j) => `소문항 ${i + 1}-${j + 1}: ${s.prompt}`)].join("\n"))
+    .join("\n\n");
+}
 
 export async function translateExamContentCore(input: { examId: unknown }, repo: ContentRepo, deps: TranslateContentDeps): Promise<TranslateContentResult> {
   if (!input || typeof input !== "object" || !isPositiveInt(input.examId)) return { ok: false, reason: "invalid" };
@@ -122,6 +141,20 @@ export async function translateExamContentCore(input: { examId: unknown }, repo:
   const slots = neededSlots(exam.doc);
   if (slots.length === 0) return { ok: false, reason: "no_content" };
 
+  const scope: AiCallScope = { purpose: "translation", examId, attemptId: null };
+  let glossary = await repo.glossary(examId);
+  if (glossary === null) {
+    const materials = await repo.materials(examId);
+    let terms: GlossaryRow[] = [];
+    if (materials.length > 0) {
+      const r = await deps.extract({ prompt: deps.glossaryPrompt, materials, examText: glossaryExamText(exam.doc) }, scope);
+      if (r.outcome === "failed") return { ok: false, reason: "glossary_failed" };
+      terms = r.terms;
+    }
+    await repo.saveGlossary(examId, deps.glossaryPrompt.version, terms);
+    glossary = (await repo.glossary(examId)) ?? terms; // 그사이 다른 요청이 넣었으면 그 표를 쓴다
+  }
+
   const have = await repo.existing(examId);
   const items = contentItems(exam.doc, exam.rules);
   const added: Record<ForeignLanguage, number> = { en: 0, zh: 0 };
@@ -130,7 +163,7 @@ export async function translateExamContentCore(input: { examId: unknown }, repo:
     FOREIGN_LANGUAGES.map(async (language) => {
       const missing = slots.filter((s) => !have.has(rowKey({ ...s, language })));
       if (missing.length === 0) return;
-      const result = await deps.translate({ prompt: deps.prompt, language, glossary: [], items }, { purpose: "translation", examId, attemptId: null });
+      const result = await deps.translate({ prompt: deps.prompt, language, glossary, items }, scope);
       const rows = result.outcome === "translated" ? rowsFromTranslation(exam.doc, exam.rules, language, result.items) : null;
       if (!rows) {
         failed.push(language);
@@ -142,5 +175,5 @@ export async function translateExamContentCore(input: { examId: unknown }, repo:
     }),
   );
   if (failed.length > 0) return { ok: false, reason: "failed", languages: failed.sort() };
-  return { ok: true, added };
+  return { ok: true, added, glossaryTerms: glossary.length };
 }

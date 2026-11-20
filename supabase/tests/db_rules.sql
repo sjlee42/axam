@@ -905,6 +905,43 @@ select pg_temp.check_value('25q 교수는 자기 시험의 점검 요청을 읽�
   format('select count(*)::text from public.leak_check_items i join public.leak_check_runs l on l.id = i.run_id where l.subquestion_id = %s', pg_temp.lc_sub(1)), '6', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
 -- ============================================================
+-- ㉖ 개념어 대응표 (exam_glossaries): 준비 완료까지 넣고 고치고, 응시가 열리면 잠김 / 답안별 개념어 짝 (translation_terms): 쌓기만
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-GL', 60, 'v1');
+create function pg_temp.gl_insert(p_exam text) returns text language sql as
+$$ select format($q$insert into public.exam_glossaries (exam_id, prompt_version, terms) values (%s, 'tr-glossary-v3', '[{"ko": "수단성", "en": "instrumentality"}]')$q$, pg_temp.exam(p_exam)) $$;
+select pg_temp.check_value('준비: GL draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-GL'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_value('준비: GL checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-GL'), 'checking', 'ready', 'professor'), 'true');
+select pg_temp.check_error('26a 배열이 아닌 표',
+  format($q$insert into public.exam_glossaries (exam_id, prompt_version, terms) values (%s, 'v', '{"ko": "x"}')$q$, pg_temp.exam('T-GL')), 'exam_glossaries_terms_check');
+select pg_temp.check_ok('26b 준비 완료에서 넣기', pg_temp.gl_insert('T-GL'));
+select pg_temp.check_error('26c 시험마다 하나', pg_temp.gl_insert('T-GL'), 'exam_glossaries_pkey');
+select pg_temp.check_ok('26d 준비 완료에서 고치기', format($q$update public.exam_glossaries set terms = '[]' where exam_id = %s$q$, pg_temp.exam('T-GL')));
+select pg_temp.check_value('준비: GL ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-GL'), 'ready', 'open', 'professor'), 'true');
+select pg_temp.check_error('26e 응시가 열리면 고치기 막힘', format($q$update public.exam_glossaries set terms = '[]' where exam_id = %s$q$, pg_temp.exam('T-GL')), 'exam content is locked');
+select pg_temp.check_error('26f 응시가 열리면 지우기 막힘', format('delete from public.exam_glossaries where exam_id = %s', pg_temp.exam('T-GL')), 'exam content is locked');
+select pg_temp.check_error('26g 열린 시험에 처음 넣기 막힘', pg_temp.gl_insert('T-E2'), 'exam content is locked');
+select pg_temp.check_value('26h 교수는 자기 시험의 대응표를 읽음',
+  format('select count(*)::text from public.exam_glossaries where exam_id = %s', pg_temp.exam('T-GL')), '1', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('26i 다른 교수는 못 읽음',
+  format('select count(*)::text from public.exam_glossaries where exam_id = %s', pg_temp.exam('T-GL')), '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.check_error('26j 교수 로그인으로 넣기', pg_temp.gl_insert('T-E1'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+
+create function pg_temp.tt_insert(p_code text, p_source text) returns text language sql as
+$$ select format('insert into public.translation_terms (answer_id, is_followup, source, ko) values (%s, false, %L, %L)', pg_temp.ans(p_code), p_source, '수단성') $$;
+select pg_temp.check_ok('26k 개념어 짝 넣기', pg_temp.tt_insert('T-FU-LATE-1', 'instrumentality'));
+select pg_temp.check_error('26l 같은 짝 두 번', pg_temp.tt_insert('T-FU-LATE-1', 'instrumentality'), 'translation_terms_answer_id_is_followup_source_ko_key');
+select pg_temp.check_error('26m 빈 말', pg_temp.tt_insert('T-FU-LATE-1', ' '), 'translation_terms_source_check');
+select pg_temp.check_error('26n 고치기 막힘',
+  format('update public.translation_terms set ko = %L where answer_id = %s', '도구성', pg_temp.ans('T-FU-LATE-1')), 'append-only');
+select pg_temp.check_error('26o 지우기 막힘', format('delete from public.translation_terms where answer_id = %s', pg_temp.ans('T-FU-LATE-1')), 'append-only');
+select pg_temp.check_value('26p 교수는 자기 시험 답안의 짝을 읽음',
+  format('select count(*)::text from public.translation_terms where answer_id = %s', pg_temp.ans('T-FU-LATE-1')), '1', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('26q 다른 교수는 못 읽음',
+  format('select count(*)::text from public.translation_terms where answer_id = %s', pg_temp.ans('T-FU-LATE-1')), '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$

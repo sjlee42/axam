@@ -4,7 +4,7 @@
 //
 // 언제 무엇을 부르나 (앱이 넘길 입력과 받을 출력은 각 함수의 Input·Result 타입이다)
 //   [최종 완료] 때, 시험마다
-//     extractGlossary      근거 자료 PDF → 개념어 대응표. 한 번. 사람이 확인한 뒤 아래 함수들에 넘긴다.
+//     extractGlossary      근거 자료 PDF → 개념어 대응표. 한 번 뽑아 exam_glossaries에 두고 아래 함수들에 넘긴다 (professor/translation-core).
 //     translateContent     제시문·발문·범위 안내·공통 확인 질문 → 영어 한 번, 중국어 한 번. content_translations.body가 된다.
 //   확인 질문이 끝난 뒤, 외국어 응시의 답안 칸마다 (답안 문장과 확인 답변 문장을 따로 부른다)
 //     translateSentences   문장 번호마다 한국어 번역문 → sentence_translations.body
@@ -23,6 +23,7 @@
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
+import { uniqueTerms } from "../glossary";
 import type { ForeignLanguage } from "../languages";
 import { callStructured, guardTags, type CallFn } from "./common";
 import type { BundleRules, MaterialDoc } from "./judge";
@@ -172,12 +173,11 @@ export async function translateSentences(input: SentencesInput, scope: AiCallSco
   if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   const rows = readNumbered(parsed.value, "sentences", "ko", wanted);
   if (!rows || !Array.isArray(parsed.value.terms)) return { outcome: "failed", failure: "api_error" };
-  const terms = dedupe(
+  const terms = uniqueTerms(
     (parsed.value.terms as unknown[]).flatMap((t) => {
       const o = t as Record<string, unknown> | null;
       return o && typeof o.source === "string" && typeof o.ko === "string" && o.source.trim() && o.ko.trim() ? [{ source: o.source.trim(), ko: o.ko.trim() }] : [];
     }),
-    (t) => `${t.source.toLowerCase()}\u0000${t.ko}`,
   );
   return { outcome: "translated", sentences: wanted.map((position) => ({ position, ko: rows.get(position)! })), terms };
 }

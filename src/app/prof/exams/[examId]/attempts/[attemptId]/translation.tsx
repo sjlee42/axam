@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 
+import type { TermPair } from "@/lib/glossary";
 import type { SheetSentence } from "@/lib/professor/read";
 import type { SentenceSignal } from "@/lib/professor/signals-core";
 
@@ -12,8 +13,9 @@ import { markClass } from "./signals";
 /**
  * 원문과 AI 번역을 문장마다 나란히 (C-5-5). 번역 확인 줄이 있는 문장은 학생의 답과 메모를 함께 보인다.
  * marks(답안 문장의 하이라이트)를 주면 원문과 번역문에 같은 표시를 칠한다 (FRD: 외국어 답안은 번역문의 대응 문장에도). 근거는 위 원문에서 연다.
+ * terms: 이 칸에서 개념어 대응표의 용어로 옮긴 말 (학생 번역 확인 화면에 보인 것과 같다). 표 아래에 한 줄로.
  */
-export function SentencePairs({ title, sentences, marks }: { title: string; sentences: SheetSentence[]; marks?: SentenceSignal[] }) {
+export function SentencePairs({ title, sentences, marks, terms }: { title: string; sentences: SheetSentence[]; marks?: SentenceSignal[]; terms?: TermPair[] }) {
   const markOf = new Map((marks ?? []).map((m) => [m.position, markClass(m)]));
   if (sentences.length === 0) return <p className="text-sm text-zinc-500">{profText.sheetNoSentences}</p>;
   return (
@@ -53,6 +55,11 @@ export function SentencePairs({ title, sentences, marks }: { title: string; sent
           ))}
         </ol>
       </div>
+      {terms && terms.length > 0 && (
+        <p className="text-xs text-zinc-600">
+          {profText.sheetTerms}: {terms.map((t) => `${t.source} → ${t.ko}`).join(", ")}
+        </p>
+      )}
     </div>
   );
 }

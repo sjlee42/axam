@@ -8,8 +8,11 @@ import { createClaudeCall } from "../ai/server";
 import { runAttemptTranslation } from "../attempt-translation";
 import { splitRubric as splitRubricText } from "../exam-ai/rubric-split";
 import { CURRENT_RUBRIC_SPLIT_PROMPT } from "../exam-ai/rubric-split-prompt";
-import { translateContent } from "../exam-ai/translate";
-import { CONTENT_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
+import { extractGlossary, translateContent } from "../exam-ai/translate";
+import { CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT } from "../exam-ai/translate-prompt";
+import { examGlossary } from "../attempt-translation-repo";
+import { loadMaterialDocs } from "../materials-repo";
+import { GLOSSARY_TIMEOUT_MS } from "../rules";
 import { createSubmitRepo } from "../student/exam-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
@@ -61,8 +64,9 @@ export async function changeExamStatus(input: { examId: unknown; action: unknown
 }
 
 /**
- * 문항 번역 만들기 (translation-core): 준비 완료에서 제시문·질문·범위 안내·공통 확인 질문을 영어·중국어로.
- * 다 있으면 [응시 열기]가 된다. 이미 있는 번역은 덮어쓰지 않고 빠진 것만 넣는다.
+ * 문항 번역 만들기 (translation-core): 준비 완료에서 개념어 대응표(없으면 먼저 한 번)와 제시문·질문·범위 안내·공통 확인 질문의 영어·중국어.
+ * 다 있으면 [응시 열기]가 된다. 이미 있는 번역·대응표는 덮어쓰지 않고 빠진 것만 넣는다.
+ * 대응표 뽑기만 긴 시간 제한(GLOSSARY_TIMEOUT_MS)으로 부른다. 화면의 서버 액션 한도는 setup/page.tsx maxDuration.
  */
 export async function translateExamContent(input: { examId: unknown }): Promise<TranslateContentResult> {
   const professor = await requireProfessor();
@@ -70,6 +74,8 @@ export async function translateExamContent(input: { examId: unknown }): Promise<
   return translateExamContentCore(input, contentRepo(professor), {
     prompt: CONTENT_TRANSLATION_PROMPT,
     translate: (inp, scope) => translateContent(inp, scope, { call }),
+    glossaryPrompt: GLOSSARY_PROMPT,
+    extract: (inp, scope) => extractGlossary(inp, scope, { call: (req) => call({ ...req, timeoutMs: GLOSSARY_TIMEOUT_MS }) }),
   });
 }
 
@@ -118,6 +124,16 @@ function contentRepo(professor: Professor): ContentRepo {
           })),
           { onConflict: "question_id,subquestion_id,followup_sample_id,part,language", ignoreDuplicates: true },
         );
+      if (error) throw error;
+    },
+    // 대응표는 서버가 읽고 쓴다 (교수의 로그인 정보로 시험이 보이는 것은 findExam에서 확인했다).
+    glossary: (examId) => examGlossary(createAdminClient(), examId),
+    materials: (examId) => loadMaterialDocs(createAdminClient(), examId),
+    async saveGlossary(examId, promptVersion, terms) {
+      // 응시가 열린 뒤면 DB가 막는다 (exam_glossaries_lock).
+      const { error } = await createAdminClient()
+        .from("exam_glossaries")
+        .upsert({ exam_id: examId, prompt_version: promptVersion, terms }, { onConflict: "exam_id", ignoreDuplicates: true });
       if (error) throw error;
     },
   };

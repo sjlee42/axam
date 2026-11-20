@@ -18,6 +18,8 @@ import { extensionTotalSeconds } from "../rules";
 import { missingTranslationCounts, rowKey } from "./translation-core";
 import { isForeignLanguage, type ForeignLanguage } from "../languages";
 import { isPositiveInt } from "../ids";
+import type { GlossaryRow } from "../exam-ai/translate";
+import { parseGlossary, uniqueTerms, type TermPair } from "../glossary";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
 // 서버 열쇠를 여기서 쓰지 않는다. 로그인 세션 갱신은 src/proxy.ts가 한다.
@@ -160,7 +162,7 @@ export type SheetSentence = {
 
 export type SheetTranslation = {
   /** 소문항 번호 → 답안 문장과 확인 답변 문장. 확인 답변은 단서가 닫혀 있으면 null (단서와 같이 연다). */
-  bySubquestion: Map<number, { answer: SheetSentence[]; followup: SheetSentence[] | null }>;
+  bySubquestion: Map<number, { answer: SheetSentence[]; followup: SheetSentence[] | null; answerTerms: TermPair[]; followupTerms: TermPair[] | null }>;
   /** 번역이 없는 문장 수 ([번역 만들기]를 보일지). 단서가 닫혀 있어도 확인 답변 문장까지 센다. */
   missing: number;
 };
@@ -294,6 +296,10 @@ async function loadTranslation(db: ProfessorClient, answers: { id: number; subqu
     .in("answer_id", ids)
     .order("position");
   if (error) throw error;
+  const { data: terms, error: tError } = await db.from("translation_terms").select("id, answer_id, is_followup, source, ko").in("answer_id", ids).order("id");
+  if (tError) throw tError;
+  const termsOf = (answerId: number, isFollowup: boolean) =>
+    uniqueTerms(terms.filter((t) => t.answer_id === answerId && t.is_followup === isFollowup).map((t) => ({ source: t.source, ko: t.ko })));
   for (const a of answers) {
     const rows = data.filter((r) => r.answer_id === a.id);
     const toView = (r: (typeof rows)[number]): SheetSentence => {
@@ -308,7 +314,12 @@ async function loadTranslation(db: ProfessorClient, answers: { id: number; subqu
     const answer = rows.filter((r) => !r.is_followup).map(toView);
     const followup = rows.filter((r) => r.is_followup).map(toView);
     out.missing += [...answer, ...followup].filter((x) => x.ko === null).length;
-    out.bySubquestion.set(a.subquestion_id, { answer, followup: withFollowup ? followup : null });
+    out.bySubquestion.set(a.subquestion_id, {
+      answer,
+      followup: withFollowup ? followup : null,
+      answerTerms: termsOf(a.id, false),
+      followupTerms: withFollowup ? termsOf(a.id, true) : null,
+    });
   }
   return out;
 }
@@ -435,6 +446,13 @@ export async function existingTranslationKeys(db: ProfessorClient, doc: SetupDoc
 /** 언어별로 빠진 문항 번역 수 (설정 화면의 [번역 만들기]). */
 export async function getMissingTranslations(professor: Professor, doc: SetupDoc): Promise<Record<ForeignLanguage, number>> {
   return missingTranslationCounts(doc, await existingTranslationKeys(professor.client, doc));
+}
+
+/** 그 시험의 개념어 대응표 (설정 화면에서 읽어 보기). 아직 뽑지 않았으면 null. 교수의 로그인 정보로 읽는다. */
+export async function getExamGlossary(professor: Professor, examId: number): Promise<GlossaryRow[] | null> {
+  const { data, error } = await professor.client.from("exam_glossaries").select("terms").eq("exam_id", examId).maybeSingle();
+  if (error) throw error;
+  return data ? parseGlossary(data.terms) : null;
 }
 
 /** 저장된 설정 (교수의 로그인 정보로). write.ts의 점검 중 비교도 이것을 쓴다. */

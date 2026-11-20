@@ -7,6 +7,7 @@
 // - 답안은 고칠 수 없다. 학생은 자기 답안의 한국어 번역을 보지 않는다 (역번역만 본다).
 // - AI가 실패해도 붙잡지 않는다: 확인할 문장을 못 찾았으면 완료로 넘긴다 (번역은 교수가 답안지에서 다시 만든다).
 // - 시간 제한(제안 최대 3분)은 아직 정하지 않아 두지 않았다.
+import type { TermPair } from "../glossary";
 import type { Database } from "../supabase/database.types";
 import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
@@ -34,11 +35,17 @@ export type TranslationCheckRepo = {
   /** 아직 답하지 않은 줄에만 쓴다 (한 번 적으면 고정). */
   reply(rows: { sentenceId: number; agrees: boolean; memo: string | null }[]): Promise<void>;
   setMemoKo(rows: { sentenceId: number; memoKo: string }[]): Promise<void>;
+  /** 그 응시의 답안·확인 답변에서 대응표 용어로 옮긴 말 (translation_terms), 같은 짝은 한 번. */
+  terms(attemptId: number): Promise<TermPair[]>;
   changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus): Promise<boolean>;
 };
 
 export type CheckItem = Omit<CheckRow, "replied">;
-export type TranslationCheckView = { ok: true; done: true } | { ok: true; done: false; items: CheckItem[] } | { ok: false; reason: "wrong_stage" };
+/** terms: 핵심 개념어 대응표 (FRD 10절, 학생이 쓴 말 ↔ 강의자료의 한국어 용어). 확인할 문장과 같이 보인다. */
+export type TranslationCheckView =
+  | { ok: true; done: true }
+  | { ok: true; done: false; items: CheckItem[]; terms: TermPair[] }
+  | { ok: false; reason: "wrong_stage" };
 
 /**
  * 번역 확인 화면을 열 때. 확인 줄이 아직 없으면 prepare(번역 + 뜻 비교)를 먼저 돌린다.
@@ -57,7 +64,12 @@ export async function prepareTranslationCheckCore(session: StudentSession, repo:
     await repo.changeStatus(session.attemptId, "translation_check", "completed"); // false면 다른 요청이 먼저 끝냈다
     return { ok: true, done: true };
   }
-  return { ok: true, done: false, items: pending.map((r) => ({ sentenceId: r.sentenceId, subquestionId: r.subquestionId, isFollowup: r.isFollowup, position: r.position, original: r.original, backTranslation: r.backTranslation })) };
+  return {
+    ok: true,
+    done: false,
+    items: pending.map((r) => ({ sentenceId: r.sentenceId, subquestionId: r.subquestionId, isFollowup: r.isFollowup, position: r.position, original: r.original, backTranslation: r.backTranslation })),
+    terms: await repo.terms(session.attemptId),
+  };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

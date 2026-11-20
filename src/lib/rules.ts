@@ -10,6 +10,13 @@ export const FOLLOWUP_MINUTES = 10;
 /** 시험 AI 한 번의 시간 제한 (FRD 8절 제안: 30초). 넘으면 실패로 처리한다. */
 export const AI_TIMEOUT_MS = 30_000;
 
+/**
+ * 개념어 대응표 뽑기 한 번의 시간 제한. 근거 자료 PDF 전체를 읽고 표 전체를 쓰느라 30초를 넘는다 (견본 41~91초).
+ * 시험 중이 아니라 [번역 만들기](준비 완료) 때 한 번 도는 일이라 이것만 길게 둔다. 그 뒤 문항 번역(30초)까지
+ * 설정 화면의 서버 액션 한도(setup/page.tsx maxDuration 300초, Vercel Hobby 최대) 안에 끝나야 한다: 240 + 30 < 300.
+ */
+export const GLOSSARY_TIMEOUT_MS = 240_000;
+
 /** 시간 연장 합 (초). 음수 줄로 바로잡은 연장도 합에 들어간다. */
 export function extensionTotalSeconds(extensionSeconds: readonly number[]): number {
   return extensionSeconds.reduce((sum, s) => sum + s, 0);

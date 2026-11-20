@@ -4,6 +4,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AttemptTranslationRepo } from "./attempt-translation-core";
+import type { GlossaryRow } from "./exam-ai/translate";
+import { parseGlossary } from "./glossary";
 import { latestById } from "./latest";
 import type { Database } from "./supabase/database.types";
 
@@ -28,6 +30,13 @@ export async function answersOf(db: Db, attemptId: number) {
   );
 }
 
+/** 그 시험의 개념어 대응표 (exam_glossaries). 아직 뽑지 않았으면 null. 문항 번역·답안 번역·메모 번역이 같은 표를 쓴다. */
+export async function examGlossary(db: Db, examId: number): Promise<GlossaryRow[] | null> {
+  const { data, error } = await db.from("exam_glossaries").select("terms").eq("exam_id", examId).maybeSingle();
+  if (error) fail("exam_glossaries lookup", error);
+  return data ? parseGlossary(data.terms) : null;
+}
+
 export function createAttemptTranslationRepo(db: Db): AttemptTranslationRepo {
   return {
     async load(attemptId) {
@@ -43,6 +52,7 @@ export function createAttemptTranslationRepo(db: Db): AttemptTranslationRepo {
       return {
         examId: attempt.exam_id,
         language: attempt.language,
+        glossary: (await examGlossary(db, attempt.exam_id)) ?? [],
         checksExist: sentences.some((s) => s.translation_checks !== null),
         answers: answers.map((a) => ({
           answerId: a.id,
@@ -64,6 +74,16 @@ export function createAttemptTranslationRepo(db: Db): AttemptTranslationRepo {
       if (rows.length === 0) return;
       const { error } = await db.from("sentence_translations").insert(rows.map((r) => ({ sentence_id: r.sentenceId, body: r.body })));
       if (error) fail("sentence_translations insert", error);
+    },
+    async insertTerms(rows) {
+      if (rows.length === 0) return;
+      const { error } = await db
+        .from("translation_terms")
+        .upsert(rows.map((r) => ({ answer_id: r.answerId, is_followup: r.isFollowup, source: r.source, ko: r.ko })), {
+          onConflict: "answer_id,is_followup,source,ko",
+          ignoreDuplicates: true,
+        });
+      if (error) fail("translation_terms insert", error);
     },
     async insertChecks(rows) {
       if (rows.length === 0) return;

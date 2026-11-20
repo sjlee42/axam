@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClaudeCall } from "../ai/server";
 import { runAttemptTranslation } from "../attempt-translation";
+import { examGlossary } from "../attempt-translation-repo";
 import { generateFollowupQuestion } from "../exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
@@ -212,7 +213,7 @@ export async function replyTranslationChecks(input: unknown): Promise<WriteResul
       {
         prompt: ANSWER_TRANSLATION_PROMPT,
         language: session.language,
-        glossary: [],
+        glossary: (await examGlossary(db, session.examId)) ?? [],
         context: null,
         sentences: memos.map((m, i) => ({ position: i + 1, body: m.memo })),
       },

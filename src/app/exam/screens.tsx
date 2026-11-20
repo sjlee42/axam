@@ -22,6 +22,7 @@ import {
 } from "./actions";
 import type { PrepareResponse } from "./followup/route";
 import type { TranslationCheckResponse } from "./translation/route";
+import type { TermPair } from "@/lib/glossary";
 import type { CheckItem } from "@/lib/student/exam";
 import { TRANSLATION_MEMO_MAX } from "@/lib/student/translation-check-core";
 import type { AskResponse } from "./ask/route";
@@ -619,7 +620,7 @@ function AiPanel(props: {
 export function TranslationCheck({ language }: { language: Lang | null }) {
   const text = t(language);
   const router = useRouter();
-  const [items, setItems] = useState<CheckItem[] | null>(null);
+  const [view, setView] = useState<{ items: CheckItem[]; terms: TermPair[] } | null>(null);
   const [problem, setProblem] = useState<SessionProblem | null>(null);
   const [slow, setSlow] = useState(false);
 
@@ -640,7 +641,7 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
         return;
       }
       if (r?.ok) {
-        setItems(r.items);
+        setView({ items: r.items, terms: r.terms });
         return;
       }
       if (r && isSessionProblem(r)) {
@@ -668,7 +669,7 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
       </div>
     );
   }
-  if (items === null) {
+  if (view === null) {
     return (
       <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
         <p aria-live="polite">{text.tcPreparing}</p>
@@ -676,10 +677,10 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
       </div>
     );
   }
-  return <TranslationCheckForm items={items} language={language} />;
+  return <TranslationCheckForm items={view.items} terms={view.terms} language={language} />;
 }
 
-function TranslationCheckForm({ items, language }: { items: CheckItem[]; language: Lang | null }) {
+function TranslationCheckForm({ items, terms, language }: { items: CheckItem[]; terms: TermPair[]; language: Lang | null }) {
   const text = t(language);
   const [agrees, setAgrees] = useState<Record<number, boolean>>({});
   const [memos, setMemos] = useState<Record<number, string>>({});
@@ -705,6 +706,30 @@ function TranslationCheckForm({ items, language }: { items: CheckItem[]; languag
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
       <h1 className="text-2xl font-semibold">{text.tcTitle}</h1>
       <p className="text-zinc-700">{text.tcIntro}</p>
+      {terms.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
+          <h2 className="font-medium">{text.tcTermsTitle}</h2>
+          <p className="text-zinc-600">{text.tcTermsNote}</p>
+          <table className="w-full text-left">
+            <thead className="text-xs text-zinc-500">
+              <tr>
+                <th className="py-1 pr-4 font-medium">{text.tcTermsSource}</th>
+                <th className="py-1 font-medium">{text.tcTermsKo}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {terms.map((t) => (
+                <tr key={`${t.source}\u0000${t.ko}`} className="border-t border-zinc-100">
+                  <td className="py-1 pr-4">{t.source}</td>
+                  <td className="py-1" lang="ko">
+                    {t.ko}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {problem && <SessionBanner problem={problem} />}
       <ol className="flex flex-col gap-4">
         {items.map((item) => {
