@@ -135,7 +135,6 @@ async function callGenerator(
         system: [{ type: "text", text: SYSTEM }],
         messages: [{ role: "user", content }],
         output_config: { effort: "medium", format: { type: "json_schema", schema: schema as Record<string, unknown> } },
-        cache_control: { type: "ephemeral" },
       },
       { timeout: GENERATOR_TIMEOUT_MS, maxRetries: 1 },
     );
@@ -168,8 +167,9 @@ export async function generateRequests(exam: LoadedExam, deps: { client: Anthrop
     source: { type: "base64", media_type: "application/pdf", data: m.pdfBase64 },
     title: m.title,
   }));
-  // 앞부분(근거 자료 + 시험)은 모든 호출이 같아 캐시를 같이 쓴다.
-  const shared: BetaContentBlockParam[] = [...docs, { type: "text", text: examBlock(exam) }];
+  // 앞부분(근거 자료 + 시험)은 모든 호출이 같아 캐시를 같이 쓴다. 캐시는 표시한 자리에만 써지므로 그 끝에 직접 표시한다
+  // (맨 위 자동 표시는 마지막 블록에 붙는데, 마지막 블록이 호출마다 달라 앞부분을 다시 읽지 못했다).
+  const shared: BetaContentBlockParam[] = [...docs, { type: "text", text: examBlock(exam), cache_control: { type: "ephemeral" } }];
 
   const vocabRaw = (await callGenerator(deps.client, deps.log, exam.id, [
     ...shared,
