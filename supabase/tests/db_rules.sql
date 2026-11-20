@@ -732,6 +732,95 @@ select pg_temp.check_error('23j 점수를 넣기 시작한 뒤',
   format($q$select public.assign_highlights(%s, %L::bigint[], '{}')$q$, pg_temp.exam('T-H2'), '{' || pg_temp.hid('T-H2-DONE-01') || '}'), 'grading has started');
 
 -- ============================================================
+-- ㉔ 답안 칸 하이라이트 한 번에 적기 (save_answer_highlights): 완료된 응시, 그 칸의 문장·기준 항목·AI 대화만, 다시 적으면 통째로 바꿈
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-L', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-L'), 1, '검사 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle)
+select id, 1, '검사 소문항', 'B' from public.questions where exam_id = pg_temp.exam('T-L');
+insert into public.rubric_items (subquestion_id, position, name, description, points)
+values (pg_temp.sub('T-L'), 1, '기준1', '설명1', 5), (pg_temp.sub('T-L'), 2, '기준2', '설명2', 5);
+select public.change_exam_status(pg_temp.exam('T-L'), 'draft', 'checking', 'professor');
+select public.change_exam_status(pg_temp.exam('T-L'), 'checking', 'ready', 'professor');
+select public.change_exam_status(pg_temp.exam('T-L'), 'ready', 'open', 'professor');
+insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
+values (pg_temp.exam('T-L'), 'T-L-DONE-01', 'L-1', 'ko', 'completed', now() - interval '70 min'),
+       (pg_temp.exam('T-L'), 'T-L-DONE-02', 'L-3', 'ko', 'completed', now() - interval '70 min'),
+       (pg_temp.exam('T-L'), 'T-L-WRITE-1', 'L-2', 'ko', 'in_progress', now() - interval '10 min');
+insert into public.answers (attempt_id, subquestion_id)
+select id, pg_temp.sub('T-L') from public.attempts where exam_id = pg_temp.exam('T-L');
+alter table public.sentences disable trigger sentences_stage;
+alter table public.ai_turns disable trigger ai_turns_stage;
+insert into public.sentences (answer_id, position, body) values
+  (pg_temp.ans('T-L-DONE-01'), 1, '첫 문장'), (pg_temp.ans('T-L-DONE-01'), 2, '둘째 문장'), (pg_temp.ans('T-L-WRITE-1'), 1, '쓰는 중');
+insert into public.sentences (answer_id, is_followup, position, body) values (pg_temp.ans('T-L-DONE-01'), true, 1, '확인 답변 문장');
+insert into public.ai_turns (answer_id, question, outcome, reply) values
+  (pg_temp.ans('T-L-DONE-01'), '질문', 'answered', '답변'), (pg_temp.ans('T-L-DONE-01'), '질문', 'refused', '거절'),
+  (pg_temp.ans('T-L-WRITE-1'), '질문', 'answered', '답변');
+alter table public.sentences enable trigger sentences_stage;
+alter table public.ai_turns enable trigger ai_turns_stage;
+create function pg_temp.lsen(p_code text, p_pos int, p_followup boolean default false) returns bigint language sql as
+$$ select s.id from public.sentences s where s.answer_id = pg_temp.ans(p_code) and s.position = p_pos and s.is_followup = p_followup $$;
+create function pg_temp.lrub(p_pos int) returns bigint language sql as
+$$ select id from public.rubric_items where subquestion_id = pg_temp.sub('T-L') and position = p_pos $$;
+create function pg_temp.lturn(p_code text, p_outcome text) returns bigint language sql as
+$$ select id from public.ai_turns where answer_id = pg_temp.ans(p_code) and outcome = p_outcome $$;
+create function pg_temp.save_hl(p_code text, p_rubric text, p_copies text) returns text language sql as
+$$ select format('select public.save_answer_highlights(%s, %L::jsonb, %L::jsonb)', pg_temp.ans(p_code), p_rubric, p_copies) $$;
+create function pg_temp.pair(p_key text, p_sentence bigint, p_other bigint) returns text language sql as
+$$ select format('[{"sentence_id": %s, "%s": %s}]', p_sentence, p_key, p_other) $$;
+
+select pg_temp.check_error('24a 완료 안 된 응시',
+  pg_temp.save_hl('T-L-WRITE-1', '[]', '[]'), 'not completed');
+select pg_temp.check_error('24b 다른 칸의 문장',
+  pg_temp.save_hl('T-L-DONE-01', pg_temp.pair('rubric_item_id', pg_temp.lsen('T-L-WRITE-1', 1), pg_temp.lrub(1)), '[]'), 'rubric highlight outside');
+select pg_temp.check_error('24c 확인 답변 문장',
+  pg_temp.save_hl('T-L-DONE-01', pg_temp.pair('rubric_item_id', pg_temp.lsen('T-L-DONE-01', 1, true), pg_temp.lrub(1)), '[]'), 'rubric highlight outside');
+select pg_temp.check_error('24d 다른 소문항의 기준 항목',
+  pg_temp.save_hl('T-L-DONE-01', pg_temp.pair('rubric_item_id', pg_temp.lsen('T-L-DONE-01', 1), (select min(id) from public.rubric_items where subquestion_id <> pg_temp.sub('T-L'))), '[]'), 'rubric highlight outside');
+select pg_temp.check_error('24e 거절된 AI 대화',
+  pg_temp.save_hl('T-L-DONE-01', '[]', pg_temp.pair('ai_turn_id', pg_temp.lsen('T-L-DONE-01', 1), pg_temp.lturn('T-L-DONE-01', 'refused'))), 'copy highlight outside');
+select pg_temp.check_error('24f 다른 칸의 AI 대화',
+  pg_temp.save_hl('T-L-DONE-01', '[]', pg_temp.pair('ai_turn_id', pg_temp.lsen('T-L-DONE-01', 1), pg_temp.lturn('T-L-WRITE-1', 'answered'))), 'copy highlight outside');
+select pg_temp.check_error('24g 교수 로그인으로 직접 부르기',
+  pg_temp.save_hl('T-L-DONE-01', '[]', '[]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('24h 아무것도 안 고친 칸 (기록 없음)',
+  format('select count(*)::text from public.highlight_runs where answer_id = %s', pg_temp.ans('T-L-DONE-01')), '0');
+select pg_temp.check_ok('24i 하이라이트 없는 칸도 "만듦"으로 남음', pg_temp.save_hl('T-L-DONE-01', '[]', '[]'));
+select pg_temp.check_value('24j 기록 1 · 하이라이트 0',
+  format('select (select count(*) from public.highlight_runs where answer_id = %1$s) || ''/'' || (select count(*) from public.highlights h join public.sentences s on s.id = h.sentence_id where s.answer_id = %1$s)', pg_temp.ans('T-L-DONE-01')), '1/0');
+select pg_temp.check_ok('24k 기준 관련 둘(같은 짝 겹침 포함) + 옮김 하나',
+  format('select public.save_answer_highlights(%s, %L::jsonb, %L::jsonb)', pg_temp.ans('T-L-DONE-01'),
+    format('[{"sentence_id": %1$s, "rubric_item_id": %2$s}, {"sentence_id": %1$s, "rubric_item_id": %2$s}, {"sentence_id": %3$s, "rubric_item_id": %4$s}]',
+      pg_temp.lsen('T-L-DONE-01', 1), pg_temp.lrub(1), pg_temp.lsen('T-L-DONE-01', 2), pg_temp.lrub(2)),
+    pg_temp.pair('ai_turn_id', pg_temp.lsen('T-L-DONE-01', 2), pg_temp.lturn('T-L-DONE-01', 'answered'))));
+select pg_temp.check_value('24l 하이라이트 3',
+  format('select count(*)::text from public.highlights h join public.sentences s on s.id = h.sentence_id where s.answer_id = %s', pg_temp.ans('T-L-DONE-01')), '3');
+select pg_temp.check_ok('24m 다시 적기', pg_temp.save_hl('T-L-DONE-01', pg_temp.pair('rubric_item_id', pg_temp.lsen('T-L-DONE-01', 1), pg_temp.lrub(2)), '[]'));
+select pg_temp.check_value('24n 다시 적으면 통째로 바뀜 (1줄, 기록은 1줄)',
+  format('select (select count(*) from public.highlights h join public.sentences s on s.id = h.sentence_id where s.answer_id = %1$s) || ''/'' || (select count(*) from public.highlight_runs where answer_id = %1$s)', pg_temp.ans('T-L-DONE-01')), '1/1');
+select pg_temp.check_value('24o 교수는 자기 시험의 기록을 읽음',
+  format('select count(*)::text from public.highlight_runs where answer_id = %s', pg_temp.ans('T-L-DONE-01')), '1', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('24o2 다른 교수는 못 읽음',
+  'select count(*)::text from public.highlight_runs', '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
+insert into public.work_sessions (attempt_id, stage) values (pg_temp.att('T-L-DONE-01'), 'grading');
+select pg_temp.check_error('24q 답안지를 연 뒤 다시 쓰기',
+  pg_temp.save_hl('T-L-DONE-01', '[]', '[]'), 'grading has started');
+insert into public.work_sessions (attempt_id, stage) values (pg_temp.att('T-L-DONE-02'), 'grading');
+select pg_temp.check_error('24r 답안지를 연 뒤 처음 쓰기 (기록 없는 칸도)',
+  pg_temp.save_hl('T-L-DONE-02', '[]', '[]'), 'grading has started');
+alter table public.work_sessions disable trigger work_sessions_fill_once;
+delete from public.work_sessions where attempt_id = pg_temp.att('T-L-DONE-01');
+alter table public.work_sessions enable trigger work_sessions_fill_once;
+select public.change_exam_status(pg_temp.exam('T-L'), 'open', 'grading', 'professor');
+insert into public.scores (answer_id, points) values (pg_temp.ans('T-L-DONE-01'), 1);
+select pg_temp.check_error('24s 점수가 들어간 뒤',
+  pg_temp.save_hl('T-L-DONE-01', '[]', '[]'), 'grading has started');
+select pg_temp.check_error('24p 교수 로그인으로 기록 쓰기',
+  format('insert into public.highlight_runs (answer_id) values (%s)', pg_temp.ans('T-L-WRITE-1')), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$

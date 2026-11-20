@@ -539,6 +539,29 @@ export type Database = {
           },
         ]
       }
+      highlight_runs: {
+        Row: {
+          answer_id: number
+          created_at: string
+        }
+        Insert: {
+          answer_id: number
+          created_at?: string
+        }
+        Update: {
+          answer_id?: number
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "highlight_runs_answer_id_fkey"
+            columns: ["answer_id"]
+            isOneToOne: true
+            referencedRelation: "answers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       highlights: {
         Row: {
           ai_turn_id: number | null
@@ -1157,6 +1180,10 @@ export type Database = {
       }
       issue_access_codes: {
         Args: { p_exam_id: number; p_rows: Json }
+        Returns: undefined
+      }
+      save_answer_highlights: {
+        Args: { p_answer_id: number; p_copies: Json; p_rubric: Json }
         Returns: undefined
       }
       save_exam_setup: {
