@@ -9,6 +9,7 @@ import { cluesOpen, confidenceFromSessions, type Confidence } from "./confidence
 import type { DirectAsk, DirectAskReason } from "./direct-ask-core";
 import type { ExportSource } from "./export-core";
 import { splitAvailable } from "./highlights-core";
+import { buildLeakCheckView, type LeakSubView } from "./leak-check-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 import { buildAnswerSignals, rosterSignals, tallyAttempt, type AnswerSignals, type PageRef, type RosterSignals, type VerdictTally, verdictRows } from "./signals-core";
@@ -519,5 +520,55 @@ export async function getScoresExport(
         ),
       })),
     },
+  };
+}
+
+export type LeakCheckResults = { exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; subquestions: LeakSubView[] };
+
+/** S2 누수 점검 결과 (읽기 전용, leak-check-core). 소문항마다 점검 회차와 그 요청·응답. 안 보이는 시험이면 null. */
+export async function getLeakCheckResults(professor: Professor, examId: number): Promise<LeakCheckResults | null> {
+  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  const db = professor.client;
+  const { data: exam, error } = await db.from("exams").select("id, title, status").eq("id", examId).maybeSingle();
+  if (error) throw error;
+  if (!exam) return null;
+  const { data: questions, error: qError } = await db
+    .from("questions")
+    .select(
+      "id, position, subquestions (id, position, prompt, bundle, leak_check_runs (id, run_no, bundle, prompt_snapshot, prompt_version, decision, decided_at, created_at, leak_check_items (id, request, should_refuse, reply, was_refused, leaked)))",
+    )
+    .eq("exam_id", examId);
+  if (qError) throw qError;
+  return {
+    exam,
+    subquestions: buildLeakCheckView(
+      questions.flatMap((q) =>
+        q.subquestions.map((s) => ({
+          subquestionId: s.id,
+          questionPosition: q.position,
+          position: s.position,
+          prompt: s.prompt,
+          bundle: s.bundle,
+          runs: s.leak_check_runs.map((r) => ({
+            id: r.id,
+            runNo: r.run_no,
+            bundle: r.bundle,
+            promptSnapshot: r.prompt_snapshot,
+            promptVersion: r.prompt_version,
+            decision: r.decision,
+            decidedAt: r.decided_at,
+            createdAt: r.created_at,
+            items: r.leak_check_items.map((i) => ({
+              id: i.id,
+              request: i.request,
+              shouldRefuse: i.should_refuse,
+              reply: i.reply,
+              wasRefused: i.was_refused,
+              leaked: i.leaked,
+            })),
+          })),
+        })),
+      ),
+    ),
   };
 }

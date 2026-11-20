@@ -47,6 +47,9 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
         <Link href={`/prof/exams/${exam.id}/setup`} className="hover:underline">
           {profText.setupLink}
         </Link>
+        <Link href={`/prof/exams/${exam.id}/leak-check`} className="hover:underline">
+          {profText.leakCheckLink}
+        </Link>
       </nav>
       <header className="flex items-baseline justify-between gap-4">
         <h1 className="text-2xl font-semibold">{exam.title}</h1>

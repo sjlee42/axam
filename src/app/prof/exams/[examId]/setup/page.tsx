@@ -42,6 +42,9 @@ async function Setup({ params }: { params: Promise<{ examId: string }> }) {
         <Link href={`/prof/exams/${examId}`} className="hover:underline">
           {profText.rosterLink}
         </Link>
+        <Link href={`/prof/exams/${examId}/leak-check`} className="hover:underline">
+          {profText.leakCheckLink}
+        </Link>
       </nav>
       <header className="flex items-baseline justify-between gap-4">
         <h1 className="text-2xl font-semibold">{profText.setupTitle}</h1>

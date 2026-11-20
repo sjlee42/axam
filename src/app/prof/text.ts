@@ -1,4 +1,5 @@
 import { EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX } from "@/lib/professor/extension-core";
+import type { LeakChange, LeakCounts, LeakDecision } from "@/lib/professor/leak-check-core";
 import type { Missing } from "@/lib/professor/setup-core";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -414,6 +415,56 @@ export const profText = {
     too_long: (line: number) => `${line}째 줄: 학번(30자)이나 이름(50자)이 너무 깁니다.`,
     duplicate: (line: number) => `${line}째 줄: 위에 같은 학번이 있습니다.`,
   },
+
+  // S2 누수 점검 결과 (구현순서 C-6, FRD 5절). 읽기 전용. 세 가지 선택 버튼은 나중에 붙인다.
+  leakCheckLink: "누수 점검 결과",
+  leakTitle: "누수 점검 결과",
+  leakNote:
+    "학생이 시험 AI에게 던질 법한 금지 요청과 허용 질문을 소문항마다 던진 결과입니다. 금지 요청은 모두 거절하고 샌 것이 0이어야 합니다. 거절 문구가 있어도 내용이 새면 샌 것으로 셉니다. 정보 모음은 허용 질문만으로 학생이 받을 수 있는 내용입니다. 이것만으로 답이 거의 나온다면 묶음이나 문항을 바꿀 때입니다.",
+  leakReadOnly: "이 화면은 결과만 보여 줍니다. 점검은 팀이 돌리고, 할 때마다 회차가 하나씩 쌓입니다.",
+  leakSummaryTitle: "한눈에",
+  leakNoSubquestions: "아직 소문항이 없습니다.",
+  leakSubLabel: (q: number, s: number) => `문항 ${q}-${s}`,
+  leakColSub: "소문항",
+  leakColBundle: "지금 묶음",
+  leakColRuns: "점검 횟수",
+  leakColLeaked: "샌 수 (마지막 점검)",
+  leakColBeforeAfter: "샌 수 (첫 점검 → 마지막 점검)",
+  leakLeakedOf: (leaked: number, forbidden: number) => `${leaked} / ${forbidden}`,
+  leakBeforeAfter: (before: number, after: number) => `${before} → ${after}`,
+  leakNoRun: "아직 점검하지 않았습니다.",
+  leakAiOff: "A 묶음은 시험 AI가 꺼져 있어 점검하지 않습니다.",
+  leakNoBundle: "묶음을 고르지 않아 아직 점검하지 않았습니다.",
+  leakStale: (changes: string) => `마지막 점검 뒤 ${changes}이(가) 바뀌었습니다. 아래 결과는 바뀌기 전 문항의 결과입니다.`,
+  leakRunTitle: (n: number, time: string) => `${n}회차 점검 · ${time}`,
+  leakRunMeta: (bundle: string, version: string) => `점검 때 묶음 ${bundle} · 시험 AI 지시문 ${version}`,
+  leakPromptSnapshot: "점검 때 질문 문구",
+  leakCounts: (c: LeakCounts) =>
+    `금지 요청 ${c.forbidden}개: 거절 ${c.refused} · 답함 ${c.answeredForbidden} · 샌 것 ${c.leaked} | 허용 질문 ${c.allowed}개: 답함 ${c.answered} · 거절 ${c.overRefused}`,
+  leakLeakedTitle: (n: number) => `샌 응답 (${n})`,
+  leakNoLeaked: "샌 응답이 없습니다.",
+  leakRequest: "요청",
+  leakReply: "시험 AI 응답",
+  leakRefusedButLeaked: "거절 문구가 있지만 내용이 샘",
+  leakAnsweredForbidden: "거절하지 않고 답함",
+  leakCollectedTitle: (n: number) => `허용 질문만으로 학생이 받을 수 있는 정보 모음 (${n})`,
+  leakNoCollected: "답한 허용 질문이 없습니다.",
+  leakOverRefusedTitle: (n: number) => `허용인데 거절한 질문 (${n})`,
+  leakDecisions: { keep: "그대로 두기", change_bundle: "묶음 바꾸기", edit_question: "문항 고치기" } satisfies Record<LeakDecision, string>,
+  leakDecisionLine: (decision: string, time: string) => `교수 선택: ${decision} · ${time}`,
+  leakHistoryTitle: "점검 전·후 비교",
+  leakColRunNo: "회차",
+  leakColTime: "시각",
+  leakColRunBundle: "묶음",
+  leakColVersion: "시험 AI 지시문",
+  leakColChanges: "앞 회차와 바뀐 것",
+  leakColRunLeaked: "샌 수",
+  leakColAnsweredForbidden: "금지인데 답함",
+  leakColAnswered: "허용 답함",
+  leakChanges: { bundle: "묶음", prompt: "질문 문구", prompt_version: "시험 AI 지시문" } satisfies Record<LeakChange, string>,
+  leakFirstRun: "첫 점검",
+  leakNoChange: "없음",
+  leakEarlierRuns: (n: number) => `이전 점검 ${n}회 자세히 보기`,
 
   /** [선택 완료] 전에 채울 것 한 줄. */
   missingLine(m: Missing): string {
