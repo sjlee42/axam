@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 
+import { EXAM_CODE_LIMITS } from "@/lib/exam-code";
 import { DEFAULT_DURATION_MINUTES, SETUP_LIMITS } from "@/lib/professor/setup-core";
 
 import { createExamAction, type CreateExamState } from "../../actions";
@@ -14,6 +15,7 @@ export function NewExamForm() {
     error: null,
     title: "",
     durationMinutes: String(DEFAULT_DURATION_MINUTES),
+    examCode: "",
   });
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -21,6 +23,22 @@ export function NewExamForm() {
         {profText.examTitleLabel}
       </label>
       <input id="title" name="title" required maxLength={SETUP_LIMITS.title} defaultValue={state.title} autoFocus className={input} />
+      <label htmlFor="examCode" className="text-sm font-medium text-zinc-700">
+        {profText.examCodeLabel}
+      </label>
+      <input
+        id="examCode"
+        name="examCode"
+        required
+        autoComplete="off"
+        spellCheck={false}
+        minLength={EXAM_CODE_LIMITS.min}
+        maxLength={EXAM_CODE_LIMITS.max}
+        pattern="[A-Za-z0-9\-]+"
+        defaultValue={state.examCode}
+        className={`${input} w-64 font-mono`}
+      />
+      <p className="text-sm text-zinc-500">{profText.examCodeHint}</p>
       <label htmlFor="durationMinutes" className="text-sm font-medium text-zinc-700">
         {profText.durationLabel}
       </label>

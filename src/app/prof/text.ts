@@ -31,7 +31,7 @@ export const profText = {
   } satisfies Record<Database["public"]["Enums"]["exam_status"], string>,
 
   rosterTitle: "학생 목록",
-  noAttempts: "아직 발급한 응시 코드가 없습니다.",
+  noAttempts: "아직 들어온 학생이 없습니다.",
   pseudonym: "가명",
   attemptStatusLabel: "응시 상태",
   languageLabel: "응시 언어",
@@ -113,7 +113,7 @@ export const profText = {
   highlightsExcludedNote: "측정에서 뺀 응시입니다: 하이라이트를 만들지 못해 하이라이트 없이 채점합니다 (나눠 채점 비교에 넣지 않음).",
   translationCheckMissedNote: "번역 확인을 마치지 않음: AI 장애 또는 응시 닫힘으로 이 학생은 번역 확인(뜻 메모)을 (일부라도) 받지 못했습니다. 번역문은 학생이 확인하지 않은 것일 수 있습니다.",
   scoresCsv: "점수 CSV 받기",
-  scoresCsvNote: "실명은 없습니다. 발급 때 받은 명단 CSV와 가명으로 맞춰 보세요.",
+  scoresCsvNote: "학번·이름은 채점 완료 뒤에만 들어갑니다. 그 전에는 가명만 있습니다.",
 
   // 확신 전·후 (구현순서 C-5 2, PRD 8절 교수 판단 변화)
   confidenceTitle: "이 학생이 사람의 몫을 직접 했다는 확신",
@@ -236,7 +236,12 @@ export const profText = {
   durationLabel: "시험 시간 (분)",
   createExam: "만들기",
   createExamNote: "시험은 만든 뒤 지울 수 없습니다. 제목은 나중에 고칠 수 있습니다.",
-  createErrors: { invalid: "제목(200자 이내)과 시험 시간(1~600분)을 넣어 주세요.", error: "만들지 못했습니다. 잠시 뒤 다시 해 주세요." },
+  createErrors: {
+    invalid: "제목(200자 이내)과 시험 시간(1~600분)을 넣어 주세요.",
+    bad_exam_code: "시험ID는 글자·숫자·-로 4~20자입니다.",
+    code_taken: "다른 시험이 이미 쓰는 시험ID입니다 (대소문자는 가리지 않습니다).",
+    error: "만들지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  },
   setupLink: "문항 설정",
   rosterLink: "학생 목록",
   setupTitle: "문항 설정",
@@ -324,7 +329,7 @@ export const profText = {
       note: "준비 완료로 넘어갑니다.",
       confirm: "최종 완료하면 문항·묶음·채점 기준·근거 자료가 잠기고 되돌릴 수 없습니다. 넘어갈까요?",
     },
-    open: { label: "응시 열기", note: "학생이 응시 코드로 들어올 수 있습니다.", confirm: "응시를 열면 학생이 들어올 수 있고 되돌릴 수 없습니다. 열까요?" },
+    open: { label: "응시 열기", note: "학생이 학번·이름·시험ID로 들어올 수 있습니다.", confirm: "응시를 열면 학생이 들어올 수 있고 되돌릴 수 없습니다. 열까요?" },
     close: {
       label: "응시 닫기",
       note: "채점 중으로 넘어갑니다. 아직 쓰고 있는 학생의 답안은 지금 내용으로 제출됩니다.",
@@ -444,34 +449,20 @@ export const profText = {
     error: "처리하지 못했습니다. 잠시 뒤 다시 해 주세요.",
   } as Record<string, string>,
 
-  // 응시 코드
-  codesTitle: "응시 코드 발급",
-  codesNote: "한 줄에 한 명씩 학번과 이름을 넣으세요 (엑셀에서 두 칸을 복사해 붙여 넣어도 됩니다). 이름은 비워도 됩니다.",
-  codesPlaceholder: "20260001\t김가천\n20260002\t이에이엑스",
-  issueCodes: "발급",
-  issuing: "발급 중…",
-  issuedTitle: (n: number) => `${n}명에게 응시 코드를 발급했습니다`,
-  issuedWarn: "학번과 코드를 함께 볼 수 있는 것은 지금 이 화면뿐입니다. 파일로 받아 두세요 (학생 목록에는 가명과 코드만 나옵니다).",
-  downloadCsv: "명단 파일 받기 (CSV)",
-  studentNo: "학번",
-  studentName: "이름",
-  accessCode: "응시 코드",
-  codeErrors: {
+  // 시험ID (학생이 학번·이름과 함께 친다)
+  examCodeLabel: "시험ID",
+  examCodeHint: "학생이 학번·이름과 함께 넣고 들어옵니다. 글자·숫자·-로 4~20자, 대소문자는 가리지 않습니다. 준비 완료부터는 바꿀 수 없습니다.",
+  examCodeLocked: "준비 완료부터는 시험ID를 바꿀 수 없습니다.",
+  changeExamCode: "바꾸기",
+  examCodeErrors: {
     invalid: "요청이 맞지 않습니다.",
+    bad_exam_code: "시험ID는 글자·숫자·-로 4~20자입니다.",
+    code_taken: "다른 시험이 이미 쓰는 시험ID입니다 (대소문자는 가리지 않습니다).",
     not_found: "이 시험을 찾을 수 없습니다.",
-    closed: "채점 중·채점 완료인 시험에는 발급할 수 없습니다.",
+    locked: "준비 완료부터는 시험ID를 바꿀 수 없습니다.",
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
-    error: "발급하지 못했습니다. 잠시 뒤 다시 해 주세요.",
+    error: "바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.",
   } as Record<string, string>,
-  duplicateStudent: (no: string) => `학번 ${no}은(는) 이 시험에 이미 응시 코드가 있습니다 (한 학번에 응시 하나). 아무것도 발급하지 않았습니다.`,
-  rosterProblems: {
-    empty: () => "학번을 한 명 이상 넣어 주세요.",
-    too_many: () => "한 번에 500명까지 발급할 수 있습니다.",
-    no_student_no: (line: number) => `${line}째 줄: 학번이 없습니다.`,
-    bad_student_no: (line: number) => `${line}째 줄: 학번에는 글자·숫자·-만 쓸 수 있습니다.`,
-    too_long: (line: number) => `${line}째 줄: 학번(30자)이나 이름(50자)이 너무 깁니다.`,
-    duplicate: (line: number) => `${line}째 줄: 위에 같은 학번이 있습니다.`,
-  },
 
   // S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절).
   leakCheckLink: "누수 점검 결과",

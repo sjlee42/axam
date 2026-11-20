@@ -75,7 +75,7 @@ export type ExamRepo = {
   loadExamContent(examId: number, attemptId: number): Promise<ExamContent>;
 };
 
-/** 학생 화면에 보내는 시험 내용. 응시 번호·가명·응시 코드는 넣지 않는다. */
+/** 학생 화면에 보내는 시험 내용. 응시 번호·가명·학번·이름은 넣지 않는다. */
 export type StudentExamView = {
   status: AttemptStatus;
   language: ExamLanguage | null;

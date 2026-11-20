@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 import { parseLoginForm } from "@/lib/professor/auth-core";
 import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
-import type { IssueResult } from "@/lib/professor/codes-core";
 import type { AssignResult, ExcludeResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
@@ -19,12 +18,12 @@ import type { TranslateContentResult } from "@/lib/professor/translation-core";
 import {
   addTimeExtensions,
   assignHighlights,
+  changeExamCode,
   changeExamStatus,
   createExam,
   decideLeakRun,
   deleteMaterial,
   excludeHighlights,
-  issueAccessCodes,
   markDirectAsk,
   prepareMaterialUpload,
   recordConfidence,
@@ -55,7 +54,9 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   const supabase = await createProfessorClient();
   const { error } = await supabase.auth.signInWithPassword(input);
   if (error) return { error: "failed", email };
-  redirect("/prof"); // try 밖에서 (redirect는 예외로 동작한다)
+  // 만든 시험이 없으면 바로 새 시험 만들기로. 방금 로그인한 정보로 읽는다 (RLS가 자기 시험만 센다). 세지 못하면 목록으로.
+  const { count, error: countError } = await supabase.from("exams").select("id", { count: "exact", head: true });
+  redirect(!countError && count === 0 ? "/prof/exams/new" : "/prof"); // try 밖에서 (redirect는 예외로 동작한다)
 }
 
 export async function logoutAction(): Promise<void> {
@@ -91,21 +92,27 @@ export async function startGradingAction(input: { attemptId: number }): Promise<
   }
 }
 
-export type CreateExamState = { error: "invalid" | "error" | null; title: string; durationMinutes: string };
+export type CreateExamState = {
+  error: "invalid" | "bad_exam_code" | "code_taken" | "error" | null;
+  title: string;
+  durationMinutes: string;
+  examCode: string;
+};
 
 /** 새 시험 만들기 → 그 시험의 문항 설정 화면으로. */
 export async function createExamAction(_prev: CreateExamState, form: FormData): Promise<CreateExamState> {
   const title = String(form.get("title") ?? "").slice(0, 300);
   const duration = String(form.get("durationMinutes") ?? "");
+  const examCode = String(form.get("examCode") ?? "").slice(0, 100);
   let examId: number;
   try {
-    const result = await createExam({ title, durationMinutes: duration.trim() === "" ? Number.NaN : Number(duration) });
-    if (!result.ok) return { error: "invalid", title, durationMinutes: duration };
+    const result = await createExam({ title, durationMinutes: duration.trim() === "" ? Number.NaN : Number(duration), examCode });
+    if (!result.ok) return { error: result.reason, title, durationMinutes: duration, examCode };
     examId = result.examId;
   } catch (e) {
     if (e instanceof ProfessorAuthError) redirect("/prof/login");
     console.error("createExamAction", e);
-    return { error: "error", title, durationMinutes: duration };
+    return { error: "error", title, durationMinutes: duration, examCode };
   }
   redirect(`/prof/exams/${examId}/setup`);
 }
@@ -155,8 +162,9 @@ export async function changeExamStatusAction(input: { examId: number; action: st
   });
 }
 
-export async function issueAccessCodesAction(input: { examId: number; roster: string }): Promise<IssueResult | Failed> {
-  return guarded("issueAccessCodesAction", () => issueAccessCodes(input), refreshIfOk);
+/** 시험ID 바꾸기 (작성 중·점검 중). */
+export async function changeExamCodeAction(input: { examId: number; examCode: string }): Promise<Awaited<ReturnType<typeof changeExamCode>> | Failed> {
+  return guarded("changeExamCodeAction", () => changeExamCode(input), refreshIfOk);
 }
 
 export async function prepareMaterialUploadAction(input: { examId: number; fileName: string; size: number }): Promise<PrepareResult | Failed> {

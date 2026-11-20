@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildSetupDoc,
   classifySetupError,
+  examCodeEditable,
   missingForSelection,
   parseExamBasics,
+  parseNewExam,
   parseSetupDoc,
   sameExceptBundles,
   saveSetupCore,
@@ -52,6 +54,23 @@ describe("parseExamBasics", () => {
     expect(parseExamBasics({ title: "x", durationMinutes: 601 })).toBeNull();
     expect(parseExamBasics({ title: "x", durationMinutes: 30.5 })).toBeNull();
     expect(parseExamBasics({ title: "x", durationMinutes: "60" })).toBeNull();
+  });
+});
+
+describe("parseNewExam (새 시험의 시험ID)", () => {
+  it("제목·시간·시험ID가 맞으면 받는다. 시험ID는 앞뒤 공백만 지우고 대소문자는 그대로", () => {
+    expect(parseNewExam({ title: "중간", durationMinutes: 60, examCode: " Mgmt-2026 " })).toEqual({ ok: true, title: "중간", durationMinutes: 60, examCode: "Mgmt-2026" });
+  });
+  it.each([[""], ["abc"], ["x".repeat(21)], ["MGMT_2026"], ["MGMT 2026"], ["시험ID"], [undefined]])("시험ID %j는 bad_exam_code", (examCode) => {
+    expect(parseNewExam({ title: "중간", durationMinutes: 60, examCode })).toEqual({ ok: false, reason: "bad_exam_code" });
+  });
+  it("제목·시간이 틀리면 invalid", () => {
+    expect(parseNewExam({ title: " ", durationMinutes: 60, examCode: "MGMT" })).toEqual({ ok: false, reason: "invalid" });
+  });
+  it("시험ID는 작성 중·점검 중에만 바꾼다", () => {
+    expect(examCodeEditable("draft")).toBe(true);
+    expect(examCodeEditable("checking")).toBe(true);
+    for (const s of ["ready", "open", "grading", "graded"] as const) expect(examCodeEditable(s)).toBe(false);
   });
 });
 

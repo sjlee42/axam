@@ -12,7 +12,7 @@ describe("학생 쿠키 서명", () => {
     expect(verifyStudentCookie(value, SECRET)).toEqual({ attemptId: 7, sessionNo: 3 });
   });
 
-  it("쿠키에는 응시 번호와 입장 번호 말고는 아무것도 없다 (응시 코드·가명이 들어가지 않는다)", () => {
+  it("쿠키에는 응시 번호와 입장 번호 말고는 아무것도 없다 (학번·이름·가명이 들어가지 않는다)", () => {
     const value = signStudentCookie({ attemptId: 7, sessionNo: 3 }, SECRET);
     const [attempt, session, signature, ...rest] = value.split(".");
     expect([attempt, session]).toEqual(["7", "3"]);

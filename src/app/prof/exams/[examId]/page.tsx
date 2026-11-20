@@ -3,18 +3,19 @@ import { Suspense } from "react";
 
 import { attemptAllowsExtension, examAllowsExtension, formatExtension } from "@/lib/professor/extension-core";
 import { getExamRoster } from "@/lib/professor/read";
+import { examCodeEditable } from "@/lib/professor/setup-core";
 
 import { NotFound, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
 import { HighlightSplit } from "./highlight-split";
-import { IssueCodes } from "./issue-codes";
+import { ExamCode } from "./exam-code";
 import { TimeExtension } from "./time-extension";
 
 /** 시간 연장 폼의 id. 행의 체크 칸이 form 속성으로 이 폼에 붙는다. */
 const EXTENSION_FORM_ID = "time-extension-form";
 
-// S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서. 발급할 때 섞어서 넣으므로 학번 순서가 드러나지 않는다).
-// 응시 코드 발급도 여기서 한다 (채점 중 전까지). 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시 (C-5 4).
+// S5 학생 목록: 가명으로. 신호로 정렬하지 않는다 (가명 순. 들어온 순서로 누구인지 짐작되지 않게, read.ts).
+// 학생은 학번·이름·시험ID로 들어온다. 시험ID는 여기서 보이고, 작성 중·점검 중에는 바꿀 수 있다. 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시 (C-5 4).
 // 신호는 단서라서, 채점할 수 있는 응시에서 확신 "전"을 적기 전에는 서버가 보내지 않는다 (confidence-core). AI 옮김 문장 수는 세지 않는다 (FRD 9절).
 // 채점 중에는 나눠 채점 비교(하이라이트 켬·끔 나누기, 답안지를 하나도 열기 전에 한 번)와 점수 CSV.
 // 시간 연장(B-8): 준비 완료·응시 중에 제출 전 응시를 골라 넣는다. 연장 합은 늘 보인다 (넣은 줄은 칸에 마우스를 올리면).
@@ -55,7 +56,7 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
         <h1 className="text-2xl font-semibold">{exam.title}</h1>
         <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>
       </header>
-      {exam.status !== "grading" && exam.status !== "graded" && <IssueCodes examId={exam.id} examTitle={exam.title} />}
+      <ExamCode examId={exam.id} examCode={exam.examCode} editable={examCodeEditable(exam.status)} />
       {canSplit && <HighlightSplit examId={exam.id} />}
       {extendable && <TimeExtension examId={exam.id} formId={EXTENSION_FORM_ID} />}
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -74,7 +75,6 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
             <tr>
               {extendable && <th className="w-8 px-2 py-2" aria-label={profText.extensionTitle} />}
               <th className="px-4 py-2 font-medium">{profText.pseudonym}</th>
-              <th className="px-4 py-2 font-medium">{profText.accessCode}</th>
               <th className="px-4 py-2 font-medium">{profText.attemptStatusLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.languageLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.extensionColumn}</th>
@@ -101,7 +101,6 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
                     {a.pseudonym}
                   </Link>
                 </td>
-                <td className="px-4 py-2 font-mono text-zinc-600">{a.accessCode}</td>
                 <td className="px-4 py-2">{profText.attemptStatus[a.status]}</td>
                 <td className="px-4 py-2">{a.language ? profText.language[a.language] : "—"}</td>
                 <td

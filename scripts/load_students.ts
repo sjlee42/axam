@@ -1,18 +1,18 @@
 // 배포본 몰림 확인 (구현순서 '합류 지점' 2번): 여러 학생이 같은 순간에 쓰는 경우를 HTTP로 흉내 낸다.
 // 실행: pnpm exec tsx --env-file=.env.local scripts/load_students.ts --exam <번호> --step <단계> [옵션]
 //
-// 단계 (한 번 실행에 하나, 학생 상태는 DB와 응시 코드가 들고 있으므로 단계마다 다시 들어온다)
-//   enter     학생 N명이 동시에 응시 코드로 들어와 한국어를 고르고 [시작]한다.
+// 단계 (한 번 실행에 하나, 학생 상태는 DB가 들고 있으므로 단계마다 같은 학번·이름으로 다시 들어온다)
+//   enter     학생 N명이 동시에 학번·이름·시험ID로 들어와(처음이면 응시가 생긴다) 한국어를 고르고 [시작]한다.
 //   save      N명이 --seconds 동안 자동 저장을 보낸다 (화면처럼 학생마다 한 번에 하나, 간격 --interval ms ± 흔들림).
 //             끝나면 DB의 마지막 답안 줄이 학생이 마지막으로 성공한 글과 같은지 본다 (저장 누락·순서 꼬임).
 //   ask       N명이 같은 순간에 시험 AI에 묻는다 (/exam/ask). Claude 호출 N번.
 //   submit    N명이 같은 순간에 제출하고, 바로 확인 질문 준비(/exam/followup)를 부른다. Claude 호출 N × 소문항 수.
 //   finish    N명이 확인 답을 저장하고 같은 순간에 끝낸다 (AI 없음).
-//   --from k  응시 코드 목록(발급 순서)의 k번째부터 N명. 단계마다 같은 학생을 고르려면 같은 --from·--students를 준다.
+//   --from k  학번 LOAD-k부터 N명 (이름은 "몰림 k"). 단계마다 같은 학생을 고르려면 같은 --from·--students를 준다.
 //
 // 학생 쪽 요청은 실제 화면과 같은 길로 보낸다: 서버 액션은 Next-Action 머리글 + React encodeReply 본문, AI는 route.
 // 서버 액션 번호는 배포본의 화면 JS에서 액션 이름으로 찾는다 (빌드마다 바뀌므로 박아 두지 않는다).
-// 결과는 --out 폴더에 단계마다 json으로 남긴다 (요청별 지연·결과). 응시 코드·쿠키 값은 찍지 않는다.
+// 결과는 --out 폴더에 단계마다 json으로 남긴다 (요청별 지연·결과). 쿠키 값은 찍지 않는다.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -49,8 +49,14 @@ class Student {
   cookies = new Map<string, string>();
   constructor(
     readonly index: number,
-    readonly code: string,
+    readonly examCode: string,
   ) {}
+  get studentNo() {
+    return `LOAD-${String(this.index).padStart(4, "0")}`;
+  }
+  get name() {
+    return `몰림 ${this.index}`;
+  }
   get cookie() {
     return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
   }
@@ -143,9 +149,11 @@ async function actionIds(page: string, s?: Student): Promise<Map<string, string>
 
 async function enter(s: Student, entryIds: Map<string, string>) {
   const form = new FormData();
-  form.set("code", s.code);
+  form.set("studentNo", s.studentNo);
+  form.set("name", s.name);
+  form.set("examCode", s.examCode);
   return timed("enter", s, async () => {
-    const r = await callAction(s, entryIds, "enterAction", "/", [{ error: null }, form]);
+    const r = await callAction(s, entryIds, "enterAction", "/", [{ error: null, studentNo: "", name: "", examCode: "" }, form]);
     // 성공하면 값 대신 /exam으로 보내는 redirect가 오고 쿠키가 붙는다
     return { status: r.status, result: s.cookies.size > 0 ? "ok" : r.result };
   });
@@ -173,19 +181,21 @@ async function main() {
   if (!values.exam || !STEP) throw new Error("usage: load_students.ts --exam <번호> --step enter|save|ask|submit|finish");
   const examId = Number(values.exam);
   const db = connect();
-  const attempts = await db.from("attempts").select("id, access_code").eq("exam_id", examId).order("id");
-  if (attempts.error) throw attempts.error;
+  const exam = await db.from("exams").select("exam_code").eq("id", examId).single();
+  if (exam.error) throw exam.error;
   const subs = await db.from("subquestions").select("id, position, questions!inner (exam_id, position)").eq("questions.exam_id", examId);
   if (subs.error) throw subs.error;
   const subIds = subs.data.sort((a, b) => a.questions.position - b.questions.position || a.position - b.position).map((s) => s.id);
-  const picked = attempts.data.slice(FROM, FROM + N);
-  if (picked.length < N) throw new Error(`exam ${examId} has only ${attempts.data.length - FROM} codes from ${FROM}`);
-  const students = picked.map((a, i) => new Student(FROM + i, a.access_code));
-  const attemptOf = new Map(students.map((s, i) => [s, picked[i].id]));
+  const students = Array.from({ length: N }, (_, i) => new Student(FROM + i, exam.data.exam_code));
 
   const entryIds = await actionIds("/");
   // 단계마다 다시 들어온다 (입장하면 쿠키가 새로 나온다. 이어 하기와 같은 길)
   await Promise.all(students.map((s) => enter(s, entryIds)));
+  // 학번 → 응시 번호 (실명 대응표. 서버 열쇠로 읽는 개발용 스크립트다)
+  const identities = await db.from("attempt_identities").select("attempt_id, student_no").eq("exam_id", examId).in("student_no", students.map((s) => s.studentNo));
+  if (identities.error) throw identities.error;
+  const attemptOfNo = new Map(identities.data.map((r) => [r.student_no, r.attempt_id]));
+  const attemptOf = new Map(students.map((s) => [s, attemptOfNo.get(s.studentNo)]));
   const ok = students.filter((s) => s.cookies.size > 0);
   if (ok.length === 0) throw new Error("no student could enter");
   const ids = await actionIds("/exam", ok[0]);

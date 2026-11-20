@@ -76,7 +76,6 @@ type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 export type RosterRow = {
   attemptId: number;
   pseudonym: string;
-  accessCode: string;
   status: AttemptStatus;
   language: ExamLanguage | null;
   scored: number;
@@ -92,22 +91,26 @@ export type RosterRow = {
   extensions: { seconds: number; reason: string }[];
 };
 
-/** 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 기본 정렬은 하지 않는다: 코드를 발급한 순서. 안 보이는 시험이면 null. */
+/**
+ * 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 신호로는 정렬하지 않는다. 가명 순으로 둔다: 가명은 난수라서,
+ * 응시 번호 순(들어온 순서)과 달리 누가 먼저 들어왔는지로 학생을 짐작할 수 없다. 안 보이는 시험이면 null.
+ */
 export async function getExamRoster(
   professor: Professor,
   examId: number,
-): Promise<{ exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; attempts: RosterRow[]; canSplit: boolean } | null> {
+): Promise<{ exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"]; examCode: string }; attempts: RosterRow[]; canSplit: boolean } | null> {
   if (!isPositiveInt(examId)) return null;
-  const { data: exam, error } = await professor.client.from("exams").select("id, title, status").eq("id", examId).maybeSingle();
+  const { data: row, error } = await professor.client.from("exams").select("id, title, status, exam_code").eq("id", examId).maybeSingle();
   if (error) throw error;
-  if (!exam) return null;
+  if (!row) return null;
+  const exam = { id: row.id, title: row.title, status: row.status, examCode: row.exam_code };
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
     .select(
-      "id, pseudonym, access_code, status, language, highlights_on, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
+      "id, pseudonym, status, language, highlights_on, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))",
     )
     .eq("exam_id", examId)
-    .order("id");
+    .order("pseudonym");
   if (attemptsError) throw attemptsError;
   return {
     exam,
@@ -115,7 +118,6 @@ export async function getExamRoster(
     attempts: attempts.map((a) => ({
       attemptId: a.id,
       pseudonym: a.pseudonym,
-      accessCode: a.access_code,
       status: a.status,
       language: a.language,
       answers: a.answers.length,
@@ -545,7 +547,7 @@ export async function getScoresExport(
       .from("attempts")
       .select("id, pseudonym, status, highlights_on, answers (subquestion_id, scores (id, points)), work_sessions (stage, confidence_before, confidence_after)")
       .eq("exam_id", examId)
-      .order("id"),
+      .order("pseudonym"),
   ]);
   if (questions.error) throw questions.error;
   if (attempts.error) throw attempts.error;
@@ -559,6 +561,7 @@ export async function getScoresExport(
     source: {
       subquestions,
       attempts: attempts.data.map((a) => ({
+        attemptId: a.id,
         pseudonym: a.pseudonym,
         status: a.status,
         statusLabel: statusLabel(a.status),

@@ -482,7 +482,7 @@ select pg_temp.check_error('18f 응시 중인 응시에 확인 질문 넣기 (�
 -- ⑲ 실명 대응표: 적힌 학번·이름은 못 바꾸고, 지울 수 없다
 -- ============================================================
 select pg_temp.check_ok('19a 실명 대응표 넣기 (서버)',
-  format($q$insert into public.attempt_identities (attempt_id, student_no, name) values (%s, '20260001', '검사 학생')$q$, pg_temp.att('T-FU-OK-001')));
+  format($q$insert into public.attempt_identities (attempt_id, exam_id, student_no, name) values (%s, %s, '20260001', '검사 학생')$q$, pg_temp.att('T-FU-OK-001'), pg_temp.exam('T-E2')));
 select pg_temp.check_error('19b 학번 바꾸기',
   format($q$update public.attempt_identities set student_no = '20269999' where attempt_id = %s$q$, pg_temp.att('T-FU-OK-001')), 'already written');
 select pg_temp.check_error('19c 이름 바꾸기',
@@ -490,7 +490,11 @@ select pg_temp.check_error('19c 이름 바꾸기',
 select pg_temp.check_error('19d 실명 대응표 지우기',
   format('delete from public.attempt_identities where attempt_id = %s', pg_temp.att('T-FU-OK-001')), 'DELETE on public.attempt_identities is not allowed');
 select pg_temp.check_error('19e 같은 응시에 두 번째 대응표',
-  format($q$insert into public.attempt_identities (attempt_id, student_no) values (%s, '20260002')$q$, pg_temp.att('T-FU-OK-001')), 'duplicate key');
+  format($q$insert into public.attempt_identities (attempt_id, exam_id, student_no) values (%s, %s, '20260002')$q$, pg_temp.att('T-FU-OK-001'), pg_temp.exam('T-E2')), 'duplicate key');
+select pg_temp.check_error('19f 같은 시험에 같은 학번 (다른 응시)',
+  format($q$insert into public.attempt_identities (attempt_id, exam_id, student_no) values (%s, %s, '20260001')$q$, pg_temp.att('T-INPROG-01'), pg_temp.exam('T-E2')), 'attempt_identities_exam_student_key');
+select pg_temp.check_error('19g 대응표의 시험이 응시의 시험과 다름',
+  format($q$insert into public.attempt_identities (attempt_id, exam_id, student_no) values (%s, %s, '20260003')$q$, pg_temp.att('T-INPROG-01'), pg_temp.exam('T-E1')), 'attempt_identities_attempt_exam_fkey');
 
 -- ============================================================
 -- ⑳ S1 저장 함수 (save_exam_setup): 한 번에 다 되거나 하나도 안 된다, 남의 번호·잠긴 시험은 막는다
@@ -616,7 +620,7 @@ select pg_temp.check_error('20s 응시 중인 시험의 묶음',
 select pg_temp.check_error('20t 없는 시험', $q$select public.save_exam_setup(999999, 'x', 60, '[]', false)$q$, 'not found');
 
 -- ============================================================
--- ㉑ 점수는 시험이 채점 중이고 응시가 완료일 때만 / 응시 코드 발급 함수 (issue_access_codes)
+-- ㉑ 점수는 시험이 채점 중이고 응시가 완료일 때만 / 입장 때 응시 만들기 (create_attempt) / 시험ID (exam_code)
 -- ============================================================
 insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
   ('11111111-1111-1111-1111-111111111111', 'T-G', 60, 'v1');
@@ -626,6 +630,29 @@ select id, 1, '검사 소문항', 'B' from public.questions where exam_id = pg_t
 select pg_temp.check_value('준비: T-G draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'draft', 'checking', 'professor'), 'true');
 select pg_temp.check_value('준비: T-G checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'checking', 'ready', 'professor'), 'true');
 select pg_temp.check_value('준비: T-G ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'ready', 'open', 'professor'), 'true');
+
+-- 입장 때 응시 만들기 (T-G, 응시 중)
+create function pg_temp.create_attempt(p_pseudonym text, p_student_no text, p_name text) returns text language sql as
+$$ select format('select public.create_attempt(%s, %L, %L, %L)', pg_temp.exam('T-G'), p_pseudonym, p_student_no, p_name) $$;
+select pg_temp.check_ok('21f 응시 중인 시험에 응시 만들기', pg_temp.create_attempt('G-NEW1', '20260101', '가'));
+select pg_temp.check_value('21g 응시 줄과 대응표 줄이 짝으로 들어감 (코드 없음, 입장 전)',
+  format($q$select a.pseudonym || ':' || coalesce(a.access_code, '-') || ':' || a.status || ':' || i.student_no || ':' || i.name || ':' || (i.exam_id = a.exam_id)
+            from public.attempts a join public.attempt_identities i on i.attempt_id = a.id where a.exam_id = %s and a.pseudonym = 'G-NEW1'$q$, pg_temp.exam('T-G')),
+  'G-NEW1:-:issued:20260101:가:true');
+select pg_temp.check_error('21h 같은 시험에 같은 학번 두 번째', pg_temp.create_attempt('G-NEW2', '20260101', '가'), 'attempt_identities_exam_student_key');
+select pg_temp.check_error('21i 같은 시험에 같은 가명', pg_temp.create_attempt('G-NEW1', '20260102', '나'), 'attempts_exam_id_pseudonym_key');
+select pg_temp.check_value('21j 막힌 만들기는 응시 줄도 남기지 않음',
+  format($q$select count(*) from public.attempts where exam_id = %s and pseudonym like 'G-NEW%%'$q$, pg_temp.exam('T-G')), '1');
+select pg_temp.check_error('21k 교수 로그인으로 직접 부르기', pg_temp.create_attempt('G-NEW3', '20260103', '다'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_value('21l 응시 중이 아닌 시험이면 만들지 않고 null',
+  format($q$select coalesce(public.create_attempt(%s, 'S-X1', '20260104', '라')::text, 'null')$q$, pg_temp.exam('T-S1')), 'null');
+
+-- 시험ID: 기본값은 형식에 맞는 난수, 대소문자 무시로 겹치지 않음, 준비 완료부터 못 바꿈
+select pg_temp.check_value('21m 기본 시험ID는 형식에 맞음', format($q$select exam_code ~ '^X[0-9A-F]{11}$' from public.exams where id = %s$q$, pg_temp.exam('T-G')), 'true');
+select pg_temp.check_ok('21n 점검 중에는 시험ID를 바꿈', format($q$update public.exams set exam_code = 'Mgmt-2026' where id = %s$q$, pg_temp.exam('T-S1')));
+select pg_temp.check_error('21o 대소문자만 다른 시험ID', format($q$update public.exams set exam_code = 'MGMT-2026' where id = %s$q$, pg_temp.exam('T-E1')), 'exams_exam_code_key');
+select pg_temp.check_error('21p 형식에 안 맞는 시험ID', format($q$update public.exams set exam_code = 'a_b' where id = %s$q$, pg_temp.exam('T-E1')), 'exams_exam_code_check');
+select pg_temp.check_error('21q 응시 중에는 시험ID를 못 바꿈', format($q$update public.exams set exam_code = 'NEW-CODE' where id = %s$q$, pg_temp.exam('T-G')), 'exam_code is fixed');
 insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
 values (pg_temp.exam('T-G'), 'T-G-DONE-01', 'G-DONE', 'ko', 'completed', now() - interval '70 min'),
        (pg_temp.exam('T-G'), 'T-G-FU-0001', 'G-FU', 'ko', 'followup', now() - interval '65 min');
@@ -639,35 +666,11 @@ select pg_temp.check_ok('21b 채점 중 + 완료된 응시에 점수',
   format('insert into public.scores (answer_id, points) values (%s, 3)', pg_temp.ans('T-G-DONE-01')));
 select pg_temp.check_error('21c 채점 중이지만 응시가 확인 질문 중',
   format('insert into public.scores (answer_id, points) values (%s, 3)', pg_temp.ans('T-G-FU-0001')), 'score is not allowed');
-select pg_temp.check_error('21d 채점 중인 시험에 응시 코드 발급',
-  format($q$select public.issue_access_codes(%s, '[{"access_code": "T-G-NEW-0001", "pseudonym": "G-NEW", "student_no": "1"}]')$q$, pg_temp.exam('T-G')), 'codes are closed');
+select pg_temp.check_value('21d 채점 중인 시험에는 응시를 만들지 않음',
+  format($q$select coalesce(public.create_attempt(%s, 'G-LATE', '20260199', '늦음')::text, 'null')$q$, pg_temp.exam('T-G')), 'null');
 select pg_temp.check_value('준비: T-G grading→graded', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'grading', 'graded', 'professor'), 'true');
 select pg_temp.check_error('21e 채점 완료 뒤 점수',
   format('insert into public.scores (answer_id, points) values (%s, 4)', pg_temp.ans('T-G-DONE-01')), 'score is not allowed');
-
--- 응시 코드 발급 (T-S1, 점검 중)
-create function pg_temp.issue(p_rows text) returns text language sql as
-$$ select format('select public.issue_access_codes(%s, %L::jsonb)', pg_temp.exam('T-S1'), p_rows) $$;
-select pg_temp.check_ok('21f 코드 두 개 발급 (학번·이름)',
-  pg_temp.issue('[{"access_code": "T-S1-CODE-A1", "pseudonym": "S-A1", "student_no": "20260101", "name": "가"},
-                  {"access_code": "T-S1-CODE-B2", "pseudonym": "S-B2", "student_no": "20260102", "name": ""}]'));
-select pg_temp.check_value('21g 응시 줄과 대응표 줄이 짝으로 들어감 (빈 이름은 null)',
-  format($q$select string_agg(a.pseudonym || ':' || i.student_no || ':' || coalesce(i.name, '-'), ',' order by a.pseudonym)
-            from public.attempts a join public.attempt_identities i on i.attempt_id = a.id where a.exam_id = %s$q$, pg_temp.exam('T-S1')),
-  'S-A1:20260101:가,S-B2:20260102:-');
-select pg_temp.check_error('21h 이미 있는 학번',
-  pg_temp.issue('[{"access_code": "T-S1-CODE-C3", "pseudonym": "S-C3", "student_no": "20260101"}]'), 'duplicate student 20260101');
-select pg_temp.check_error('21i 한 목록 안에서 같은 학번',
-  pg_temp.issue('[{"access_code": "T-S1-CODE-D4", "pseudonym": "S-D4", "student_no": "20260109"},
-                  {"access_code": "T-S1-CODE-E5", "pseudonym": "S-E5", "student_no": "20260109"}]'), 'duplicate student 20260109');
-select pg_temp.check_error('21j 둘째 줄의 코드가 짧으면 첫째 줄도 안 들어감',
-  pg_temp.issue('[{"access_code": "T-S1-CODE-F6", "pseudonym": "S-F6", "student_no": "20260110"},
-                  {"access_code": "SHORT", "pseudonym": "S-G7", "student_no": "20260111"}]'), 'access_code_check');
-select pg_temp.check_value('21k 실패한 발급은 아무것도 남기지 않음',
-  format('select count(*) from public.attempts where exam_id = %s', pg_temp.exam('T-S1')), '2');
-select pg_temp.check_error('21l 빈 목록', pg_temp.issue('[]'), 'non-empty array');
-select pg_temp.check_error('21m 교수 로그인으로 직접 부르기',
-  pg_temp.issue('[{"access_code": "T-S1-CODE-H8", "pseudonym": "S-H8", "student_no": "20260112"}]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
 -- ============================================================
 -- ㉒ 확신 전·후 (C-5 2, confidence-core가 기대는 규칙)

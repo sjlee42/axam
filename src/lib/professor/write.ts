@@ -17,7 +17,7 @@ import { GLOSSARY_TIMEOUT_MS } from "../rules";
 import { createSubmitRepo } from "../student/exam-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
-import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
+import { parseExamCode } from "../exam-code";
 import { confidenceRow, recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "./direct-ask-core";
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "./extension-core";
@@ -36,7 +36,8 @@ import { splitRubricCore, type RubricSplitResult } from "./rubric-split-core";
 import {
   classifySetupError,
   DEFAULT_DURATION_MINUTES,
-  parseExamBasics,
+  examCodeEditable,
+  parseNewExam,
   saveSetupCore,
   toSetupPayload,
   type Rulebook,
@@ -190,11 +191,6 @@ function contentRepo(professor: Professor): ContentRepo {
   };
 }
 
-/** 응시 코드 발급 (codes-core). 같은 학번은 한 번만 (서버 규칙 7, DB 함수가 잠그고 확인). */
-export async function issueAccessCodes(input: { examId: unknown; roster: unknown }): Promise<IssueResult> {
-  return issueCodesCore(input, codesRepo(await requireProfessor()), randomInt);
-}
-
 /** 근거 자료 ① 올릴 자리와 한 번 쓰는 서명. */
 export async function prepareMaterialUpload(input: { examId: unknown; fileName: unknown; size: unknown }): Promise<PrepareResult> {
   return prepareUploadCore(input, materialsRepo(await requireProfessor()), randomUUID);
@@ -304,28 +300,6 @@ function statusRepo(professor: Professor): StatusRepo {
       });
     },
     endSetupSession: (examId, sessionId) => endSetupSessionRow(professor, examId, sessionId),
-  };
-}
-
-function codesRepo(professor: Professor): CodesRepo {
-  return {
-    async findExam(examId) {
-      const { data, error } = await professor.client.from("exams").select("status").eq("id", examId).maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-    async issue(examId, rows) {
-      const { error } = await createAdminClient().rpc("issue_access_codes", {
-        p_exam_id: examId,
-        p_rows: rows.map((r) => ({ access_code: r.accessCode, pseudonym: r.pseudonym, student_no: r.studentNo, name: r.name })),
-      });
-      if (!error) return { ok: true };
-      const dup = /duplicate student (\S+)/.exec(error.message);
-      if (dup) return { ok: false, duplicate: dup[1] };
-      if (/codes are closed/.test(error.message)) return { ok: false, closed: true };
-      if (error.code === "23505") return { ok: false, collision: true }; // 코드·가명이 우연히 겹침
-      throw error;
-    },
   };
 }
 
@@ -730,11 +704,16 @@ function gradingRepo(professor: Professor): GradingRepo {
 
 /**
  * 새 시험 만들기 (작성 중). 규칙표는 가장 최근 버전을 쓴다. 시험은 지울 수 없으므로(데이터구조 "지울 수 없는 것들")
- * 화면은 제목을 먼저 받고 만든다. 시험 시간은 기본 60분, 설정 화면에서 고친다.
+ * 화면은 제목과 시험ID를 먼저 받고 만든다. 시험 시간은 기본 60분, 설정 화면에서 고친다.
+ * 시험ID가 다른 시험과 겹치면(대소문자 무시) code_taken.
  */
-export async function createExam(input: { title: unknown; durationMinutes?: unknown }): Promise<{ ok: true; examId: number } | { ok: false; reason: "invalid" }> {
-  const basics = parseExamBasics({ title: input?.title, durationMinutes: input?.durationMinutes ?? DEFAULT_DURATION_MINUTES });
-  if (!basics) return { ok: false, reason: "invalid" };
+export async function createExam(input: {
+  title: unknown;
+  durationMinutes?: unknown;
+  examCode: unknown;
+}): Promise<{ ok: true; examId: number } | { ok: false; reason: "invalid" | "bad_exam_code" | "code_taken" }> {
+  const parsed = parseNewExam({ title: input?.title, durationMinutes: input?.durationMinutes ?? DEFAULT_DURATION_MINUTES, examCode: input?.examCode });
+  if (!parsed.ok) return parsed;
   const professor = await requireProfessor();
   // 규칙표는 로그인한 교수 모두 읽을 수 있다 (rulebooks_select_all). 가장 최근 버전.
   const { data: rulebook, error: rbError } = await professor.client
@@ -747,11 +726,56 @@ export async function createExam(input: { title: unknown; durationMinutes?: unkn
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("exams")
-    .insert({ professor_id: professor.professorId, title: basics.title, duration_minutes: basics.durationMinutes, rulebook_version: rulebook.version })
+    .insert({
+      professor_id: professor.professorId,
+      title: parsed.title,
+      duration_minutes: parsed.durationMinutes,
+      exam_code: parsed.examCode,
+      rulebook_version: rulebook.version,
+    })
     .select("id")
     .single();
+  if (error && isExamCodeTaken(error)) return { ok: false, reason: "code_taken" };
   if (error) throw error;
   return { ok: true, examId: data.id };
+}
+
+const isExamCodeTaken = (e: { code?: string; message: string }) => e.code === "23505" && e.message.includes("exams_exam_code_key");
+
+/** 시험ID 바꾸기. 작성 중·점검 중에만 (그새 준비 완료로 넘어갔으면 DB 트리거가 막는다). */
+export async function changeExamCode(input: {
+  examId: unknown;
+  examCode: unknown;
+}): Promise<{ ok: true } | { ok: false; reason: "invalid" | "bad_exam_code" | "not_found" | "locked" | "code_taken" }> {
+  const examId = input?.examId;
+  if (!isPositiveInt(examId)) return { ok: false, reason: "invalid" };
+  const examCode = parseExamCode(input?.examCode);
+  if (!examCode) return { ok: false, reason: "bad_exam_code" };
+  const professor = await requireProfessor();
+  const { data: exam, error } = await professor.client.from("exams").select("status").eq("id", examId).maybeSingle();
+  if (error) throw error;
+  if (!exam) return { ok: false, reason: "not_found" };
+  if (!examCodeEditable(exam.status)) return { ok: false, reason: "locked" };
+  const { error: upError } = await createAdminClient().from("exams").update({ exam_code: examCode }).eq("id", examId);
+  if (upError && isExamCodeTaken(upError)) return { ok: false, reason: "code_taken" };
+  if (upError && upError.message.includes("exam_code is fixed")) return { ok: false, reason: "locked" };
+  if (upError) throw upError;
+  return { ok: true };
+}
+
+/**
+ * 점수 CSV의 학번·이름 (FRD 11절: 교수는 채점 완료 뒤 점수 CSV에서 학번·이름을 본다).
+ * 교수의 로그인 정보로 자기 시험이고 채점 완료인지 먼저 보고, 그때만 서버 열쇠로 실명 대응표를 읽는다. 아니면 null.
+ * 응시 번호 → 학번·이름.
+ */
+export async function identitiesForScoresCsv(professor: Professor, examId: number): Promise<Map<number, { studentNo: string; name: string }> | null> {
+  if (!isPositiveInt(examId)) return null;
+  const { data: exam, error } = await professor.client.from("exams").select("status").eq("id", examId).eq("professor_id", professor.professorId).maybeSingle();
+  if (error) throw error;
+  if (!exam || exam.status !== "graded") return null;
+  const { data, error: idError } = await createAdminClient().from("attempt_identities").select("attempt_id, student_no, name").eq("exam_id", examId);
+  if (idError) throw idError;
+  return new Map(data.map((r) => [r.attempt_id, { studentNo: r.student_no, name: r.name ?? "" }]));
 }
 
 /** S1 저장 (문항·소문항·채점 기준·묶음·공통 확인 질문·시험 제목과 시간). 작성 중이면 전부, 점검 중이면 묶음만. */

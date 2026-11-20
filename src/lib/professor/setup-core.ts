@@ -7,6 +7,7 @@
 //   타입·길이·범위가 맞지 않는 값만 저장을 막는다.
 import type { BundleRules } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
+import { parseExamCode } from "../exam-code";
 import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
@@ -77,6 +78,20 @@ export function parseExamBasics(input: { title: unknown; durationMinutes: unknow
   if (!isInt(input.durationMinutes, d.min, d.max)) return null;
   return { title, durationMinutes: input.durationMinutes };
 }
+
+/** 새 시험 만들기 입력: 제목·시간과 시험ID (학생이 입장할 때 친다). 시험ID만 틀렸으면 bad_exam_code (화면이 그 칸을 짚는다). */
+export function parseNewExam(input: { title: unknown; durationMinutes: unknown; examCode: unknown }):
+  | { ok: true; title: string; durationMinutes: number; examCode: string }
+  | { ok: false; reason: "invalid" | "bad_exam_code" } {
+  const basics = parseExamBasics({ title: input.title, durationMinutes: input.durationMinutes });
+  if (!basics) return { ok: false, reason: "invalid" };
+  const examCode = parseExamCode(input.examCode);
+  if (!examCode) return { ok: false, reason: "bad_exam_code" };
+  return { ok: true, ...basics, examCode };
+}
+
+/** 시험ID는 작성 중·점검 중에만 바꾼다 (준비 완료부터는 학생에게 알려 준 값이다. DB 트리거도 막는다). */
+export const examCodeEditable = (status: ExamStatus): boolean => status === "draft" || status === "checking";
 
 /**
  * 화면이 보낸 설정 읽기. 모양·타입·길이·범위가 맞지 않으면 null (화면은 이미 같은 한계로 막으므로, 여기서 걸리면 조작된 요청이다).

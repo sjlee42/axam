@@ -21,7 +21,7 @@ async function main() {
   const created = await db
     .from("exams")
     .insert({ professor_id: exam.professor_id, title, duration_minutes: exam.duration_minutes, rulebook_version: exam.rulebook_version })
-    .select("id")
+    .select("id, exam_code") // 시험ID는 DB 기본값(난수)을 받는다
     .single();
   if (created.error) throw new Error(`exam insert failed: ${created.error.message}`);
   const newId = created.data.id;
@@ -74,7 +74,7 @@ async function main() {
     const { data, error } = await db.rpc("change_exam_status", { p_exam_id: newId, p_from: from, p_to: to, p_actor: "system" });
     if (error || data !== true) throw new Error(`change_exam_status ${from}→${to} failed: ${error?.message ?? data}`);
   }
-  console.log(`exam ${newId} "${title}" is ${values.to ?? "ready"} (no translations). /prof/exams/${newId}/setup`);
+  console.log(`exam ${newId} "${title}" is ${values.to ?? "ready"} (no translations, exam ID ${created.data.exam_code}). /prof/exams/${newId}/setup`);
 }
 
 main().catch((e: unknown) => {

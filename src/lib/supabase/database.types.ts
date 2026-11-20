@@ -244,20 +244,30 @@ export type Database = {
       attempt_identities: {
         Row: {
           attempt_id: number
+          exam_id: number
           name: string | null
           student_no: string
         }
         Insert: {
           attempt_id: number
+          exam_id: number
           name?: string | null
           student_no: string
         }
         Update: {
           attempt_id?: number
+          exam_id?: number
           name?: string | null
           student_no?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "attempt_identities_attempt_exam_fkey"
+            columns: ["attempt_id", "exam_id"]
+            isOneToOne: true
+            referencedRelation: "attempts"
+            referencedColumns: ["id", "exam_id"]
+          },
           {
             foreignKeyName: "attempt_identities_attempt_id_fkey"
             columns: ["attempt_id"]
@@ -269,7 +279,7 @@ export type Database = {
       }
       attempts: {
         Row: {
-          access_code: string
+          access_code: string | null
           created_at: string
           exam_id: number
           followup_started_at: string | null
@@ -284,7 +294,7 @@ export type Database = {
           translation_check_missed_at: string | null
         }
         Insert: {
-          access_code: string
+          access_code?: string | null
           created_at?: string
           exam_id: number
           followup_started_at?: string | null
@@ -299,7 +309,7 @@ export type Database = {
           translation_check_missed_at?: string | null
         }
         Update: {
-          access_code?: string
+          access_code?: string | null
           created_at?: string
           exam_id?: number
           followup_started_at?: string | null
@@ -446,6 +456,7 @@ export type Database = {
         Row: {
           created_at: string
           duration_minutes: number
+          exam_code: string
           id: number
           professor_id: string
           rulebook_version: string
@@ -455,6 +466,7 @@ export type Database = {
         Insert: {
           created_at?: string
           duration_minutes: number
+          exam_code?: string
           id?: never
           professor_id: string
           rulebook_version: string
@@ -464,6 +476,7 @@ export type Database = {
         Update: {
           created_at?: string
           duration_minutes?: number
+          exam_code?: string
           id?: never
           professor_id?: string
           rulebook_version?: string
@@ -1264,6 +1277,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      create_attempt: {
+        Args: { p_exam_id: number; p_name: string; p_pseudonym: string; p_student_no: string }
+        Returns: number
+      }
       change_exam_status: {
         Args: {
           p_actor: string
@@ -1280,10 +1297,6 @@ export type Database = {
       begin_ai_ask: {
         Args: { p_answer_id: number; p_lease_seconds: number; p_max_turns: number }
         Returns: string
-      }
-      issue_access_codes: {
-        Args: { p_exam_id: number; p_rows: Json }
-        Returns: undefined
       }
       record_leak_check: {
         Args: { p_exam_id: number; p_runs: Json }

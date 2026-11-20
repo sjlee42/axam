@@ -5,24 +5,25 @@ import { useActionState } from "react";
 import { enterAction, type EnterState } from "./exam/actions";
 import { entryText } from "./exam/i18n";
 
+const input = "rounded-md border border-zinc-300 px-3 py-2 text-lg outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10";
+
 export function EnterForm() {
-  const [state, formAction, pending] = useActionState<EnterState, FormData>(enterAction, { error: null });
+  const [state, formAction, pending] = useActionState<EnterState, FormData>(enterAction, { error: null, studentNo: "", name: "", examCode: "" });
 
   return (
     <form action={formAction} className="flex w-full flex-col gap-3">
-      <label htmlFor="code" className="text-sm font-medium text-zinc-700">
-        {entryText.codeLabel}
+      <label htmlFor="studentNo" className="text-sm font-medium text-zinc-700">
+        {entryText.studentNoLabel}
       </label>
-      <input
-        id="code"
-        name="code"
-        autoComplete="off"
-        autoCapitalize="characters"
-        spellCheck={false}
-        required
-        autoFocus
-        className="rounded-md border border-zinc-300 px-3 py-2 font-mono text-lg tracking-widest uppercase outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
-      />
+      <input id="studentNo" name="studentNo" autoComplete="off" spellCheck={false} required autoFocus maxLength={30} defaultValue={state.studentNo} className={`${input} font-mono`} />
+      <label htmlFor="name" className="text-sm font-medium text-zinc-700">
+        {entryText.nameLabel}
+      </label>
+      <input id="name" name="name" autoComplete="off" spellCheck={false} required maxLength={50} defaultValue={state.name} className={input} />
+      <label htmlFor="examCode" className="text-sm font-medium text-zinc-700">
+        {entryText.examCodeLabel}
+      </label>
+      <input id="examCode" name="examCode" autoComplete="off" spellCheck={false} required maxLength={20} defaultValue={state.examCode} className={`${input} font-mono`} />
       <button
         type="submit"
         disabled={pending}

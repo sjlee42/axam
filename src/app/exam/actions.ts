@@ -18,13 +18,15 @@ import {
   submitOnTimeUp,
   type WriteResult,
 } from "@/lib/student/exam";
-import { enterWithCode, StudentSessionError, type SessionProblem } from "@/lib/student/session";
+import type { EnterFailure } from "@/lib/student/session-core";
+import { enterExam, StudentSessionError, type SessionProblem } from "@/lib/student/session";
 import type { Database } from "@/lib/supabase/database.types";
 
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export type ActionResult = WriteResult | { ok: false; reason: SessionProblem };
-export type EnterState = { error: "invalid_code" | "exam_closed" | "completed" | null };
+/** 틀렸을 때 넣은 값을 돌려준다 (폼이 비워지므로 다시 채운다). */
+export type EnterState = { error: EnterFailure | null; studentNo: string; name: string; examCode: string };
 
 async function withSession(run: () => Promise<WriteResult>): Promise<ActionResult> {
   try {
@@ -36,9 +38,13 @@ async function withSession(run: () => Promise<WriteResult>): Promise<ActionResul
 }
 
 export async function enterAction(_prev: EnterState, formData: FormData): Promise<EnterState> {
-  const code = formData.get("code");
-  const result = await enterWithCode(typeof code === "string" ? code : "");
-  if (!result.ok) return { error: result.reason };
+  const field = (key: string, max: number) => {
+    const v = formData.get(key);
+    return typeof v === "string" ? v.slice(0, max) : "";
+  };
+  const input = { studentNo: field("studentNo", 100), name: field("name", 100), examCode: field("examCode", 100) };
+  const result = await enterExam(input);
+  if (!result.ok) return { error: result.reason, ...input };
   redirect("/exam");
 }
 

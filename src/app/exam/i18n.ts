@@ -1,6 +1,7 @@
 // 학생 화면의 버튼·안내 문구 (FRD 10절: 응시 언어로 보여 준다). 문항 내용 번역은 DB(content_translations)에 있다.
 // 문구가 답의 실마리가 되지 않게, 안내만 옮긴다.
 import type { Database } from "@/lib/supabase/database.types";
+import type { EnterFailure } from "@/lib/student/session-core";
 
 export type Lang = Database["public"]["Enums"]["exam_language"];
 
@@ -289,17 +290,23 @@ export const t = (lang: Lang | null): Dict => dict[lang ?? "ko"];
 /** 입장 화면·세션 문제 안내는 언어를 고르기 전에도 나오므로 세 언어를 함께 쓴다. */
 export const entryText = {
   title: "AXAM",
-  codeLabel: "응시 코드 · Access code · 考试码",
+  studentNoLabel: "학번 · Student ID · 学号",
+  nameLabel: "이름 · Name · 姓名",
+  examCodeLabel: "시험ID · Exam ID · 考试ID",
   enterButton: "들어가기 · Enter · 进入",
   errors: {
-    invalid_code: "응시 코드가 맞지 않습니다. · The access code is not valid. · 考试码不正确。",
+    invalid_student:
+      "학번(글자·숫자·-, 30자 이내)과 이름(50자 이내)을 넣어 주세요. · Enter your student ID (letters, digits, -, up to 30) and name (up to 50). · 请输入学号（字母、数字、-，30字以内）和姓名（50字以内）。",
+    invalid_exam: "시험ID가 맞지 않습니다. · The exam ID is not valid. · 考试ID不正确。",
     exam_closed: "지금은 응시할 수 없는 시험입니다. · This exam is not open now. · 该考试目前不能应试。",
     completed: "이미 끝낸 응시입니다. · You have already finished this exam. · 你已经完成了本次考试。",
-  },
+    name_mismatch:
+      "이 학번으로 다른 이름이 이미 들어와 있습니다. 감독에게 알리세요. · This student ID has already entered with a different name. Tell the proctor. · 该学号已用其他姓名进入。请告知监考老师。",
+  } satisfies Record<EnterFailure, string>,
   session: {
-    no_session: "응시 코드로 다시 들어오세요. · Please enter with your access code again. · 请用考试码重新进入。",
+    no_session: "학번·이름·시험ID로 다시 들어오세요. · Please enter again with your student ID, name and exam ID. · 请用学号、姓名和考试ID重新进入。",
     replaced:
-      "같은 응시 코드로 다른 곳에서 들어와 이 화면은 끊겼습니다. 본인이 아니라면 감독에게 알리세요. · This screen was disconnected because someone entered with the same code elsewhere. If it was not you, tell the proctor. · 有人在别处用同一考试码进入，此页面已断开。如果不是你本人，请告知监考老师。",
+      "같은 학번으로 다른 곳에서 들어와 이 화면은 끊겼습니다. 본인이 아니라면 감독에게 알리세요. · This screen was disconnected because someone entered with the same student ID elsewhere. If it was not you, tell the proctor. · 有人在别处用同一学号进入，此页面已断开。如果不是你本人，请告知监考老师。",
     exam_closed: "시험이 닫혔습니다. · The exam is closed. · 考试已关闭。",
   },
   backToEntry: "입장 화면으로 · Back to entry · 返回入口",
