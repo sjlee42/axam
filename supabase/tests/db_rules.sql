@@ -166,7 +166,7 @@ from (values
   ('T-EXTFIX-01',  'ko',  'in_progress', '60 min 50 sec',   null),  -- 연장 +60 뒤 -60으로 바로잡음
   ('T-FU-OK-001',  'ko',  'followup',    '50 min',          '1 min'),
   ('T-FU-GRACE1',  'ko',  'followup',    '50 min',          '10 min 5 sec'),
-  ('T-FU-LATE-1',  'en',  'followup',    '50 min',          '10 min 20 sec'), -- 연장 120초가 있어도 확인 질문에는 안 붙음
+  ('T-FU-LATE-1',  'en',  'in_progress', '50 min',          '10 min 20 sec'), -- 연장 120초가 있어도 확인 질문에는 안 붙음 (연장을 넣은 뒤 제출)
   ('T-FU-NONE-1',  'ko',  'followup',    '50 min',          null)   -- 확인 질문이 아직 준비 안 됨
 ) as v (code, lang, status, started_ago, followup_ago);
 
@@ -178,6 +178,7 @@ insert into public.time_extensions (attempt_id, seconds, reason) values
   (pg_temp.att('T-EXTFIX-01'), 60, '검사: 잘못 넣음'),
   (pg_temp.att('T-EXTFIX-01'), -60, '검사: 바로잡음'),
   (pg_temp.att('T-FU-LATE-1'), 120, '검사: 응시 시간 연장');
+select pg_temp.check_value('준비: T-FU-LATE-1 제출', format('select public.change_attempt_status(%s, %L, %L, %L)', pg_temp.att('T-FU-LATE-1'), 'in_progress', 'followup', 'student'), 'true');
 
 -- 교수 2의 시험 E3에도 하위 줄(응시·답안 줄·문장)을 둔다. 교수 1이 교수 2의 줄을 못 보는 쪽과,
 -- "모두에게 숨기는" 잘못된 정책(자기 것도 0건)을 함께 잡으려고.
@@ -940,6 +941,16 @@ select pg_temp.check_value('26p 교수는 자기 시험 답안의 짝을 읽음'
   format('select count(*)::text from public.translation_terms where answer_id = %s', pg_temp.ans('T-FU-LATE-1')), '1', 'authenticated', '11111111-1111-1111-1111-111111111111');
 select pg_temp.check_value('26q 다른 교수는 못 읽음',
   format('select count(*)::text from public.translation_terms where answer_id = %s', pg_temp.ans('T-FU-LATE-1')), '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
+
+-- ============================================================
+-- ㉗ 시간 연장: 제출한 응시에는 안 붙고, 연장 합은 음수가 될 수 없다 (앱 확인과 넣기 사이의 틈)
+-- ============================================================
+select pg_temp.check_error('27a 제출한 응시에 연장',
+  format('insert into public.time_extensions (attempt_id, seconds, reason) values (%s, 60, %L)', pg_temp.att('T-FU-OK-001'), '검사: 제출 뒤'),
+  'time extension refused: attempt .* is followup');
+select pg_temp.check_error('27b 연장 합이 음수 (+60에 -120)',
+  format('insert into public.time_extensions (attempt_id, seconds, reason) values (%s, -120, %L)', pg_temp.att('T-EXT-00001'), '검사: 너무 많이 뺌'),
+  'time extension refused: total would be negative');
 
 -- ============================================================
 -- 끝

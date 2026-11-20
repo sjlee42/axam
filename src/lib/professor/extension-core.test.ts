@@ -9,6 +9,7 @@ function repo(examStatus: Awaited<ReturnType<ExtensionRepo["findExamStatus"]>>, 
     findAttempts: async (_examId, ids) => attempts.filter((a) => ids.includes(a.id)),
     insert: async (rows) => {
       inserted.push(...rows);
+      return true;
     },
   };
   return { r, inserted };
@@ -72,6 +73,16 @@ describe("time extensions", () => {
     expect(await addTimeExtensionsCore({ ...base, minutes: -10 }, r)).toEqual({ ok: false, reason: "negative_total", pseudonyms: ["P-2"] });
     expect(await addTimeExtensionsCore({ ...base, attemptIds: [1], minutes: -10 }, r)).toEqual({ ok: true, count: 1 });
     expect(inserted).toEqual([{ attemptId: 1, seconds: -600, reason: "AI 장애 10:12~10:17" }]);
+  });
+
+  it("확인 뒤 DB가 거절하면(그 사이 제출) 다시 읽어 같은 실패 이유로 알린다", async () => {
+    let reads = 0;
+    const r: ExtensionRepo = {
+      findExamStatus: async () => "open",
+      findAttempts: async () => (reads++ === 0 ? [attempt(1, "in_progress"), attempt(2, "in_progress")] : [attempt(1, "in_progress"), attempt(2, "followup")]),
+      insert: async () => false,
+    };
+    expect(await addTimeExtensionsCore(base, r)).toEqual({ ok: false, reason: "submitted", pseudonyms: ["P-2"] });
   });
 
   it("연장 합 글", () => {

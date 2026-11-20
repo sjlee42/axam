@@ -393,6 +393,9 @@ export async function addTimeExtensions(input: { examId: unknown; attemptIds: un
   return addTimeExtensionsCore(input, extensionRepo(await requireProfessor()));
 }
 
+/** time_extensions_check 트리거가 거절할 때 내는 SQLSTATE (마이그레이션 time_extension_guard). */
+const TIME_EXTENSION_REFUSED = "AX001";
+
 /** 확인은 교수의 로그인 정보로(RLS가 자기 시험의 응시만 보여 준다), 넣기는 서버 열쇠로 한 번에. */
 function extensionRepo(professor: Professor): ExtensionRepo {
   const db = professor.client;
@@ -413,8 +416,12 @@ function extensionRepo(professor: Professor): ExtensionRepo {
       return data.map((a) => ({ id: a.id, pseudonym: a.pseudonym, status: a.status, extensionSeconds: a.time_extensions.map((x) => x.seconds) }));
     },
     async insert(rows) {
-      const { error } = await admin.from("time_extensions").insert(rows.map((r) => ({ attempt_id: r.attemptId, seconds: r.seconds, reason: r.reason })));
+      // 응시 번호 순으로 넣는다: 트리거가 줄마다 응시를 잠그므로, 두 묶음이 겹쳐도 같은 순서로 잠가 교착을 피한다.
+      const sorted = [...rows].sort((a, b) => a.attemptId - b.attemptId);
+      const { error } = await admin.from("time_extensions").insert(sorted.map((r) => ({ attempt_id: r.attemptId, seconds: r.seconds, reason: r.reason })));
+      if (error?.code === TIME_EXTENSION_REFUSED) return false;
       if (error) throw error;
+      return true;
     },
   };
 }
