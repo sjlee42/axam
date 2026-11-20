@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { getExamSetup } from "@/lib/professor/read";
+import { getExamSetup, getMissingTranslations } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
+import { ContentTranslations } from "./content-translations";
 import { MaterialsSection } from "./materials-section";
 import { SetupForm } from "./setup-form";
+
+/** [번역 만들기]가 이 화면의 서버 액션이다: Claude 30초 + DB 쓰기 여유. */
+export const maxDuration = 60;
 
 // S1 교수 설정 (구현순서 C-2 "S1 최소"): 시험 제목·시간, 문항·소문항·분량, 소문항마다 묶음, 채점 기준 항목, 공통 확인 질문.
 // 상태 버튼과 근거 자료 PDF도 이 화면에 있다. 응시 코드 발급은 학생 목록 화면에 있다.
@@ -26,6 +30,8 @@ async function Setup({ params }: { params: Promise<{ examId: string }> }) {
   const examId = Number((await params).examId);
   const setup = await getExamSetup(professor, examId);
   if (!setup) return <NotFound />;
+  // 문항 번역은 준비 완료에서 만든다 (응시가 열리면 DB가 잠근다)
+  const missing = setup.exam.status === "ready" ? await getMissingTranslations(professor, setup.doc) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
@@ -50,6 +56,7 @@ async function Setup({ params }: { params: Promise<{ examId: string }> }) {
         rules={setup.rules}
         unfinishedAttempts={setup.unfinishedAttempts}
       >
+        {missing && <ContentTranslations examId={setup.exam.id} missing={missing} />}
         <MaterialsSection examId={setup.exam.id} materials={setup.materials} editable={setup.exam.status === "draft"} />
       </SetupForm>
     </div>

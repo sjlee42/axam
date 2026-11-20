@@ -10,6 +10,7 @@ import type { ExportSource } from "./export-core";
 import { splitAvailable } from "./highlights-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
+import { FOREIGN_LANGUAGES, neededSlots, rowKey } from "./translation-core";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
 // 서버 열쇠를 여기서 쓰지 않는다. 로그인 세션 갱신은 src/proxy.ts가 한다.
@@ -287,6 +288,35 @@ export async function getExamSetup(professor: Professor, examId: number): Promis
     materials: materials.data.map((m) => ({ id: m.id, fileName: m.file_name, kind: m.kind, pages: m.material_pages[0]?.count ?? 0 })),
     unfinishedAttempts: unfinished.count ?? 0,
   };
+}
+
+/** 그 시험에 이미 있는 문항 번역의 자리 (translation-core rowKey). 교수의 로그인 정보로 읽는다. */
+export async function existingTranslationKeys(db: ProfessorClient, doc: SetupDoc): Promise<Set<string>> {
+  const ids = (xs: (number | null)[]) => xs.filter((x): x is number => x !== null).join(",") || "0";
+  const qIds = ids(doc.questions.map((q) => q.id));
+  const sIds = ids(doc.questions.flatMap((q) => q.subquestions.map((s) => s.id)));
+  const fIds = ids(doc.questions.flatMap((q) => q.subquestions.flatMap((s) => s.commonFollowups.map((f) => f.id))));
+  const { data, error } = await db
+    .from("content_translations")
+    .select("question_id, subquestion_id, followup_sample_id, part, language")
+    .or(`question_id.in.(${qIds}),subquestion_id.in.(${sIds}),followup_sample_id.in.(${fIds})`);
+  if (error) throw error;
+  return new Set(
+    data.flatMap((t) =>
+      t.language === "ko"
+        ? []
+        : [rowKey({ part: t.part as Parameters<typeof rowKey>[0]["part"], language: t.language, questionId: t.question_id, subquestionId: t.subquestion_id, followupSampleId: t.followup_sample_id })],
+    ),
+  );
+}
+
+/** 언어별로 빠진 문항 번역 수 (설정 화면의 [번역 만들기]). */
+export async function getMissingTranslations(professor: Professor, doc: SetupDoc): Promise<Record<"en" | "zh", number>> {
+  const have = await existingTranslationKeys(professor.client, doc);
+  const slots = neededSlots(doc);
+  const out = { en: 0, zh: 0 };
+  for (const language of FOREIGN_LANGUAGES) out[language] = slots.filter((slot) => !have.has(rowKey({ ...slot, language }))).length;
+  return out;
 }
 
 /** 저장된 설정 (교수의 로그인 정보로). write.ts의 점검 중 비교도 이것을 쓴다. */

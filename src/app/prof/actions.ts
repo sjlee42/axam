@@ -11,6 +11,7 @@ import type { AssignResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
 import type { StatusResult } from "@/lib/professor/status-core";
+import type { TranslateContentResult } from "@/lib/professor/translation-core";
 import {
   assignHighlights,
   changeExamStatus,
@@ -24,6 +25,7 @@ import {
   saveScore,
   startGrading,
   startSetupSession,
+  translateExamContent,
 } from "@/lib/professor/write";
 import { createProfessorClient } from "@/lib/supabase/professor";
 
@@ -173,4 +175,12 @@ export async function recordConfidenceAction(input: { attemptId: number; phase: 
 /** 하이라이트 켬·끔 나누기 (나눠 채점 비교). */
 export async function assignHighlightsAction(input: { examId: number }): Promise<AssignResult | Failed> {
   return guarded("assignHighlightsAction", () => assignHighlights(input), refreshIfOk);
+}
+
+/** 문항 번역 만들기 (준비 완료). 영어·중국어를 동시에 옮기므로 Claude 한 번 길이(최대 30초)만큼 걸린다. */
+export async function translateExamContentAction(input: { examId: number }): Promise<TranslateContentResult | Failed> {
+  return guarded("translateExamContentAction", () => translateExamContent(input), (r) => {
+    // 한 언어만 실패해도 다른 언어는 들어갔으므로 늘 다시 그린다
+    if (r.ok || r.reason === "failed") refresh();
+  });
 }

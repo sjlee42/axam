@@ -235,6 +235,24 @@ export const profText = {
   closeResult: (done: number, failed: number) =>
     failed > 0 ? `응시 ${done}개를 끝냈고 ${failed}개는 끝내지 못했습니다. [응시 닫기]를 다시 눌러 주세요.` : `끝나지 않은 응시 ${done}개를 끝냈습니다.`,
 
+  // 문항 번역 (준비 완료)
+  translationsTitle: "문항 번역 (영어·중국어)",
+  translationsNote:
+    "외국어로 응시하는 학생이 볼 제시문·질문·AI 범위 안내·공통 확인 질문을 AI가 옮깁니다. 모든 학생이 같은 번역을 봅니다. 영어·중국어가 다 있어야 [응시 열기]를 할 수 있습니다.",
+  translationsMissing: (en: number, zh: number) => (en + zh === 0 ? "영어·중국어 번역이 모두 있습니다." : `빠진 번역: 영어 ${en}개 · 중국어 ${zh}개`),
+  translationsButton: "번역 만들기",
+  translationsWorking: "옮기는 중입니다 (30초쯤 걸립니다)…",
+  translationsDone: (en: number, zh: number) => `번역을 넣었습니다 (영어 ${en}개 · 중국어 ${zh}개).`,
+  translationsErrors: {
+    invalid: "요청이 맞지 않습니다.",
+    not_found: "이 시험을 찾을 수 없습니다.",
+    not_ready: "준비 완료 상태에서만 번역을 만듭니다.",
+    no_content: "옮길 문항이 없습니다.",
+    failed: (langs: string) => `${langs} 번역을 만들지 못했습니다. 다시 눌러 주세요 (이미 만든 번역은 그대로 둡니다).`,
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "번역을 만들지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  },
+
   // 근거 자료
   materialsTitle: "근거 자료",
   materialsNote: "시험 AI는 이 시험의 근거 자료와 제시문 안에서만 답합니다. 시험마다 PDF를 합쳐 100쪽까지 넣을 수 있습니다.",

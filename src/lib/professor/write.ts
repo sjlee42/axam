@@ -4,6 +4,11 @@ import { randomInt, randomUUID } from "node:crypto";
 
 import { PDFDocument } from "pdf-lib";
 
+import { callClaude } from "../ai/claude";
+import { getAnthropicClient } from "../ai/server";
+import { translateContent } from "../exam-ai/translate";
+import { CONTENT_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
+import { createAiCallLogger } from "../student/ask-repo";
 import { createSubmitRepo } from "../student/exam-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
@@ -33,7 +38,8 @@ import {
 } from "./materials-core";
 import { sumPoints } from "./sheet-core";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
-import { getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
+import { existingTranslationKeys, getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
+import { neededSlots, rowKey, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
@@ -46,6 +52,54 @@ export type ProfessorWriteResult = { ok: true } | { ok: false; reason: "not_foun
 /** 시험 상태 버튼 (status-core). 넘어가기 전에 갖출 것을 다시 세고, [응시 닫기]는 끝나지 않은 응시를 끝까지 넘긴다. */
 export async function changeExamStatus(input: { examId: unknown; action: unknown; setupSessionId?: unknown }): Promise<StatusResult> {
   return changeExamStatusCore(input, statusRepo(await requireProfessor()));
+}
+
+/**
+ * 문항 번역 만들기 (translation-core): 준비 완료에서 제시문·질문·범위 안내·공통 확인 질문을 영어·중국어로.
+ * 다 있으면 [응시 열기]가 된다. 이미 있는 번역은 덮어쓰지 않고 빠진 것만 넣는다.
+ */
+export async function translateExamContent(input: { examId: unknown }): Promise<TranslateContentResult> {
+  const professor = await requireProfessor();
+  const admin = createAdminClient();
+  const client = getAnthropicClient();
+  const log = createAiCallLogger(admin);
+  return translateExamContentCore(input, contentRepo(professor), {
+    prompt: CONTENT_TRANSLATION_PROMPT,
+    translate: (inp, scope) => translateContent(inp, scope, { call: (req) => callClaude(req, { client, log }) }),
+  });
+}
+
+function contentRepo(professor: Professor): ContentRepo {
+  const docs = new Map<number, Awaited<ReturnType<typeof getExamSetup>>>();
+  return {
+    async findExam(examId) {
+      const setup = await getExamSetup(professor, examId);
+      docs.set(examId, setup);
+      return setup ? { status: setup.exam.status, doc: setup.doc, rules: setup.rules } : null;
+    },
+    async existing(examId) {
+      const setup = docs.get(examId) ?? (await getExamSetup(professor, examId));
+      return setup ? existingTranslationKeys(professor.client, setup.doc) : new Set();
+    },
+    async insert(rows) {
+      if (rows.length === 0) return;
+      // 같은 자리에 그사이 다른 요청이 넣었으면 건너뛴다 (덮어쓰지 않는다). 응시가 열린 뒤면 DB가 막는다(content_translations_lock).
+      const { error } = await createAdminClient()
+        .from("content_translations")
+        .upsert(
+          rows.map((r) => ({
+            part: r.part,
+            language: r.language,
+            question_id: r.questionId,
+            subquestion_id: r.subquestionId,
+            followup_sample_id: r.followupSampleId,
+            body: r.body,
+          })),
+          { onConflict: "question_id,subquestion_id,followup_sample_id,part,language", ignoreDuplicates: true },
+        );
+      if (error) throw error;
+    },
+  };
 }
 
 /** 응시 코드 발급 (codes-core). 같은 학번은 한 번만 (서버 규칙 7, DB 함수가 잠그고 확인). */
@@ -119,24 +173,16 @@ function statusRepo(professor: Professor): StatusRepo {
     async readiness(examId) {
       const setup = await getExamSetup(professor, examId);
       if (!setup) throw new Error(`readiness: exam ${examId} not visible`);
-      const [materials, translations, attempts] = await Promise.all([
+      const [materials, have, attempts] = await Promise.all([
         db.from("materials").select("file_name, material_pages (count)").eq("exam_id", examId),
-        db.from("content_translations").select("question_id, subquestion_id, followup_sample_id, part, language"),
+        existingTranslationKeys(db, setup.doc),
         db.from("attempts").select("status, answers (id, scores (id))").eq("exam_id", examId),
       ]);
       if (materials.error) throw materials.error;
-      if (translations.error) throw translations.error;
       if (attempts.error) throw attempts.error;
-      const have = new Set(translations.data.map((t) => `${t.part}:${t.question_id ?? t.subquestion_id ?? t.followup_sample_id}:${t.language}`));
-      const needed: string[] = [];
-      for (const q of setup.doc.questions) {
-        needed.push(`passage:${q.id}`);
-        for (const sq of q.subquestions) {
-          needed.push(`prompt:${sq.id}`, `scope_guide:${sq.id}`);
-          for (const f of sq.commonFollowups) needed.push(`followup_sample:${f.id}`);
-        }
-      }
-      const missing = (language: "en" | "zh") => needed.filter((k) => !have.has(`${k}:${language}`)).length;
+      // 자리는 번역을 만드는 쪽(translation-core)과 같은 목록이다
+      const needed = neededSlots(setup.doc);
+      const missing = (language: "en" | "zh") => needed.filter((slot) => !have.has(rowKey({ ...slot, language }))).length;
       return {
         doc: setup.doc,
         rules: setup.rules,
