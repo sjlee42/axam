@@ -26,6 +26,8 @@ export type SeedExam = {
   subquestions: { id: number; window: number; prompt: string; bundle: Bundle | null }[];
   /** 교수가 골라 둔 공통 확인 질문. */
   commonFollowups: { id: number; subquestionId: number; kind: FollowupKind; body: string }[];
+  /** 채점 기준 항목 (소문항마다, 순서대로). */
+  rubric: { subquestionId: number; position: number; name: string; description: string }[];
 };
 
 export async function loadSeedExam(db: Db): Promise<SeedExam> {
@@ -44,6 +46,9 @@ export async function loadSeedExam(db: Db): Promise<SeedExam> {
   const samples = await db.from("followup_samples").select("id, subquestion_id, kind, body, is_common").in("subquestion_id", subs.map((s) => s.id)).order("id");
   if (samples.error) throw new Error(`followup_samples lookup failed: ${samples.error.message}`);
 
+  const rubric = await db.from("rubric_items").select("subquestion_id, position, name, description").in("subquestion_id", subs.map((s) => s.id)).order("position");
+  if (rubric.error) throw new Error(`rubric_items lookup failed: ${rubric.error.message}`);
+
   return {
     id: examId,
     questionId: qs[0].id,
@@ -51,6 +56,7 @@ export async function loadSeedExam(db: Db): Promise<SeedExam> {
     rules,
     subquestions: subs,
     commonFollowups: samples.data.filter((f) => f.is_common).map((f) => ({ id: f.id, subquestionId: f.subquestion_id, kind: f.kind, body: f.body })),
+    rubric: rubric.data.map((r) => ({ subquestionId: r.subquestion_id, position: r.position, name: r.name, description: r.description })),
   };
 }
 
