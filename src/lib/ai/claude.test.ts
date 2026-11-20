@@ -127,6 +127,24 @@ describe("Claude 호출", () => {
     expect(rows[0].model).toBe("claude-opus-5-5");
   });
 
+  it("AI_TEST_MODEL이 있으면 그 모델로 부르고 기록한다. 배포본(VERCEL)에서는 무시한다", async () => {
+    vi.stubEnv("AI_TEST_MODEL", "claude-haiku-5-5");
+    try {
+      const local = fakeClient(async () => ({ ...MESSAGE, model: "claude-haiku-5-5" }));
+      const rows: Row[] = [];
+      await callClaude(examReq(), { client: local.client, log: async (row) => void rows.push(row) });
+      expect((local.create.mock.calls[0][0] as { model: string }).model).toBe("claude-haiku-5-5");
+      expect(rows[0].model).toBe("claude-haiku-5-5");
+
+      vi.stubEnv("VERCEL", "1");
+      const deployed = fakeClient(async () => MESSAGE);
+      await callClaude(examReq(), { client: deployed.client, log: async () => {} });
+      expect((deployed.create.mock.calls[0][0] as { model: string }).model).toBe("claude-sonnet-5-5");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("시험 없는 테스트 호출은 exam_id·attempt_id를 비워 남긴다", async () => {
     const { client } = fakeClient(async () => MESSAGE);
     const rows: Row[] = [];

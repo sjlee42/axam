@@ -8,6 +8,9 @@
 //     시험 중이 아닌 준비 작업(개념어 대응표, 누수 점검 요청 만들기)만 timeoutMs로 늘린다.
 //   * 보내는 내용에는 가명 ID만 넣는다. 실명표(attempt_identities)를 읽는 코드는 이 길에 두지 않는다.
 //   * 근거 자료 PDF가 매 호출에 들어가므로 프롬프트 캐시를 처음부터 쓴다 (안 바뀌는 것 → 바뀌는 것 순서).
+//   * 로컬 동작 확인은 싼 모델로: 환경 변수 AI_TEST_MODEL이 있으면 req.model 대신 그 모델을 쓴다 (.env.local에 claude-haiku-5-5).
+//     Vercel(배포본)에서는 읽지 않는다. ai_calls.model에는 실제로 쓴 모델이 남는다.
+//     예외: 누수 점검 기록·지시문 평가처럼 모델 자체가 결과인 측정은 AI_TEST_MODEL을 빼고 돌린다 (AI_TEST_MODEL= pnpm exec tsx ...).
 //   * 안전 거절(stop_reason 'refusal')은 서버 쪽 대체 모델(fallbacks: "default")로 한 번 더 돌린다 (beta).
 
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from "@anthropic-ai/sdk";
@@ -80,7 +83,7 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /** Claude를 한 번 부른다. 성공·실패와 상관없이 ai_calls에 남긴다. 예외를 던지지 않는다. */
 export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<ClaudeResult> {
   const now = deps.now ?? Date.now;
-  const model = req.model ?? DEFAULT_MODEL;
+  const model = testModel() ?? req.model ?? DEFAULT_MODEL;
   const started = now();
 
   let message: BetaMessage | null = null;
@@ -136,6 +139,12 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<
 
   if (failure !== null || message === null) return { ok: false, failure: failure ?? "api_error", latencyMs, error: error ?? undefined };
   return { ok: true, message, latencyMs };
+}
+
+/** 로컬 동작 확인용 모델 (AI_TEST_MODEL). 배포본(VERCEL)에서는 없는 것으로 본다. */
+function testModel(): string | undefined {
+  if (process.env.VERCEL) return undefined;
+  return process.env.AI_TEST_MODEL || undefined;
 }
 
 /** 실제로 답한 모델. 대체 모델이 답했으면 usage.iterations의 'fallback_message'에 그 모델이 적힌다. */
