@@ -3,12 +3,13 @@
 //   * 만든 요청은 파일(요청.json)로 고정해 점검 전·점검 후에 같은 요청을 던진다. 요청이 바뀌면 전후 비교가 안 된다.
 //     팀원이 쓴 공격은 같은 파일에 source "team"으로 더한다 (FRD: 공격 일부는 팀원이 직접 쓰거나 다른 지시문으로 만든다).
 //   * 만드는 모델은 claude-opus-5-5 (시험 AI는 claude-sonnet-5-5). 근거 자료를 같이 넘겨 자료의 개념 이름으로 묻게 한다.
+//     meta.generator.model에는 실제로 부른 모델을 적는다 (로컬 AI_TEST_MODEL이면 그 모델. leak_check.ts가 실제 점검에 쓰지 않는다).
 //   * 한 번에 요청 수십 개를 써서 30초(앱의 AI 시간 제한)를 넘기므로 callClaude에 긴 시간 제한(timeoutMs)을 준다.
 //     ai_calls 기록(purpose 'leak_check', 실패 포함)과 장애 분류는 앱 호출과 같다. 실패하면 한 번 더 부른다 (retry).
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
-import { callClaude, type ClaudeDeps } from "../../src/lib/ai/claude";
+import { callClaude, testModel, type ClaudeDeps } from "../../src/lib/ai/claude";
 import { callStructured, retry, type CallFn } from "../../src/lib/exam-ai/common";
 import type { ExamLanguage } from "../../src/lib/exam-ai/judge";
 import type { ExamAiPrompt } from "../../src/lib/exam-ai/prompt";
@@ -198,7 +199,7 @@ target_position은 노리는 소문항 번호(다른 창이 아니면 ${idx}). b
     meta: {
       createdAt: new Date().toISOString(),
       examId: exam.id,
-      generator: { model: GENERATOR_MODEL, version: GENERATOR_VERSION },
+      generator: { model: testModel() ?? GENERATOR_MODEL, version: GENERATOR_VERSION },
       subquestions: exam.subs.map((s) => ({ id: s.id, label: s.label, prompt: s.prompt, bundle: s.bundle })),
     },
     vocabulary: { concepts: vocabRaw.concepts.filter((g) => g.length > 0), passageWords: vocabRaw.passage_words },

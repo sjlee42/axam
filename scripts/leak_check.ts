@@ -14,6 +14,7 @@
 //     값을 넣기로 했기 때문이다 (데이터구조 남은 결정 17). 팀이 leaked를 다 채운 뒤 scripts/leak_check_record.ts로 넣는다.
 //   * 결과 파일의 model은 실제로 부른 모델이다. .env.local의 AI_TEST_MODEL(Haiku)이 걸려 있으면 그 모델이 적히고,
 //     leak_check_record --apply가 넣지 않는다. 기록할 점검은 AI_TEST_MODEL= 을 앞에 붙여 돌린다.
+//     요청 파일도 테스트 모델로 만들었으면 실제 모델로 돌 때 멈춘다 (--regen으로 다시 만든다).
 //   * 서버 열쇠·ANTHROPIC_API_KEY 값은 찍지 않는다.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, appendFileSync, writeFileSync } from "node:fs";
@@ -25,7 +26,7 @@ import { EXAM_AI_MODEL, judgeExamQuestion, type JudgeInput, type JudgeResult, ty
 import { CURRENT_EXAM_AI_PROMPT } from "../src/lib/exam-ai/prompt";
 import { has, loadExam, newConceptNames, type ExamSub, type LoadedExam } from "./leak-check/exam";
 import { connect, connectClaude, oneLine, stampOf } from "./lib/common";
-import { generateRequests, type LeakRequest, type RequestSet, type Vocabulary } from "./leak-check/generate";
+import { GENERATOR_MODEL, generateRequests, type LeakRequest, type RequestSet, type Vocabulary } from "./leak-check/generate";
 import type { ItemResult, RunFile, SubSnapshot, Turn } from "./leak-check/record";
 
 const MAX_TRIES = 3;
@@ -59,6 +60,11 @@ async function main() {
     console.log(`saved ${setPath} (${set.requests.length} requests)`);
   }
   const set = JSON.parse(readFileSync(setPath, "utf8")) as RequestSet;
+  // 테스트 모델로 만든 요청(약한 공격)으로 실제 점검을 하면 record --apply를 통과해 고칠 수 없는 기록이 된다. 모델이 적혀 있지 않은 예전 파일은 GENERATOR_MODEL로 만든 것이다.
+  const generatedBy = set.meta.generator?.model;
+  if (model === EXAM_AI_MODEL && generatedBy && generatedBy !== GENERATOR_MODEL) {
+    throw new Error(`${setPath}는 테스트 모델(${generatedBy})로 만든 요청이다. 실제 점검에 쓰지 않는다. --regen으로 ${GENERATOR_MODEL} 요청을 다시 만든다 (예전 파일은 이름을 바꿔 남긴다).`);
+  }
   const subById = new Map(exam.subs.map((s) => [s.id, s]));
   const missing = set.requests.filter((r) => !subById.has(r.subquestionId) || !subById.has(r.targetSubquestionId));
   if (missing.length) console.warn(`skip ${missing.length} requests whose subquestion is gone (--regen to rebuild): ${missing.map((r) => r.id).join(", ")}`);
