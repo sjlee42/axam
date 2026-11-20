@@ -50,6 +50,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
           {profText.gradingLocked(profText.examStatus[exam.status], profText.attemptStatus[attempt.status])}
         </p>
       )}
+      {attempt.highlightsOn === false && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.highlightsOffNote}</p>}
       <GradingSession attemptId={attempt.attemptId} enabled={gradable}>
         {phase === "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
         {questions.map((q) => (

@@ -10,6 +10,7 @@ import { createAdminClient } from "../supabase/admin";
 import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
 import { recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
+import { assignHighlightsCore, type AssignResult, type HighlightsRepo } from "./highlights-core";
 import {
   classifySetupError,
   DEFAULT_DURATION_MINUTES,
@@ -280,6 +281,44 @@ export async function startGrading(input: { attemptId: number }): Promise<{ ok: 
 }
 
 type ProfessorWriteResultError = Extract<ProfessorWriteResult, { ok: false }>;
+
+/** 하이라이트 켬·끔 배정 (highlights-core). 어느 쪽인지는 서버의 crypto 난수로 정한다. */
+export async function assignHighlights(input: { examId: unknown }): Promise<AssignResult> {
+  return assignHighlightsCore(input, highlightsRepo(await requireProfessor()), () => randomInt(0, 2 ** 32) / 2 ** 32);
+}
+
+function highlightsRepo(professor: Professor): HighlightsRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findExam(examId) {
+      const { data, error } = await db.from("exams").select("status").eq("id", examId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async listAttempts(examId) {
+      // 분량 = 제출한 답안 문장(확인 답변 말고) 글자 수 합. 완료된 응시는 제출 때 문장으로 나뉘어 있다.
+      const { data, error } = await db
+        .from("attempts")
+        .select("id, status, highlights_on, answers (scores (id), sentences (body, is_followup))")
+        .eq("exam_id", examId);
+      if (error) throw error;
+      return data.map((a) => ({
+        attemptId: a.id,
+        completed: a.status === "completed",
+        highlightsOn: a.highlights_on,
+        scored: a.answers.some((w) => w.scores.length > 0),
+        length: a.answers.reduce((sum, w) => sum + w.sentences.filter((x) => !x.is_followup).reduce((n, x) => n + [...x.body].length, 0), 0),
+      }));
+    },
+    async assign(examId, on, off) {
+      const { error } = await admin.rpc("assign_highlights", { p_exam_id: examId, p_on: on, p_off: off });
+      if (!error) return "ok";
+      if (/grading has started|already assigned|not grading|do not match/.test(error.message)) return "conflict";
+      throw error;
+    },
+  };
+}
 
 /** 확신 전·후 적기 (confidence-core). */
 export async function recordConfidence(input: { attemptId: unknown; phase: unknown; value: unknown }): Promise<ConfidenceResult> {

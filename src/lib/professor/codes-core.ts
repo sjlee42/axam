@@ -6,6 +6,7 @@
 // - 넣는 순서를 섞는다: 학생 목록은 발급 순서(번호 순)로 보이므로, 학번 순으로 넣으면 가명 순서로 누구인지 짐작된다.
 // - 실명 대응표는 서버만 읽는다(데이터구조 "정하지 않은 것" 1). 그래서 발급 결과(학번·이름·코드)는 발급한 그 화면에서만 보여 주고
 //   교수가 파일로 받아 둔다.
+import { toCsv } from "../csv";
 import type { Database } from "../supabase/database.types";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
@@ -109,11 +110,5 @@ export async function issueCodesCore(input: { examId: unknown; roster: unknown }
 
 /** 나눠 줄 명단 CSV (엑셀이 한글을 읽게 BOM을 붙인다). 값에 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다. */
 export function issuedCsv(rows: IssuedCode[]): string {
-  // 이름이 =·+·-·@로 시작하면 엑셀이 수식으로 읽는다. 앞에 '를 붙여 글로 둔다.
-  const cell = (raw: string) => {
-    const v = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
-    return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-  };
-  const lines = [["학번", "이름", "응시 코드", "가명"], ...rows.map((r) => [r.studentNo, r.name, r.accessCode, r.pseudonym])];
-  return "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
+  return toCsv([["학번", "이름", "응시 코드", "가명"], ...rows.map((r) => [r.studentNo, r.name, r.accessCode, r.pseudonym])]);
 }

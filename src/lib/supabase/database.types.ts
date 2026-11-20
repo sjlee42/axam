@@ -1151,6 +1151,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      assign_highlights: {
+        Args: { p_exam_id: number; p_off: number[]; p_on: number[] }
+        Returns: undefined
+      }
       issue_access_codes: {
         Args: { p_exam_id: number; p_rows: Json }
         Returns: undefined

@@ -65,6 +65,30 @@ export const profText = {
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
     error: "저장하지 못했습니다. 잠시 뒤 다시 저장해 주세요.",
   },
+  // 하이라이트 켬·끔 배정 (C-5 3), 점수 CSV (C-5 7)
+  highlightsLabel: "하이라이트",
+  highlightsValue: (v: boolean | null) => (v === null ? "—" : v ? "켬" : "끔"),
+  splitTitle: "나눠 채점 비교",
+  splitNote:
+    "답안을 반반 나눠 반은 하이라이트를 켜고 반은 끄고 채점합니다. 분량이 비슷하도록 시스템이 나누고 기록합니다. 점수를 넣기 전에 한 번만 할 수 있고, 나눈 뒤에는 바꿀 수 없습니다.",
+  splitButton: "하이라이트 켬·끔 나누기",
+  splitConfirm: "완료된 응시를 반반 나눕니다. 나눈 뒤에는 바꿀 수 없습니다. 나눌까요?",
+  splitDone: (on: number, off: number) => `나눴습니다: 켬 ${on}명 · 끔 ${off}명`,
+  splitErrors: {
+    invalid: "요청이 올바르지 않습니다.",
+    not_found: "이 시험을 찾을 수 없습니다.",
+    not_grading: "시험이 채점 중일 때 나눕니다.",
+    started: "이미 점수를 넣기 시작해 나눌 수 없습니다.",
+    already: "이미 나눴습니다.",
+    empty: "완료된 응시가 없습니다.",
+    conflict: "그사이 점수가 들어왔거나 다른 화면에서 먼저 나눴습니다. 화면을 새로 고쳐 주세요.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "나누지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } as Record<string, string>,
+  highlightsOffNote: "이 답안지는 나눠 채점 비교에서 하이라이트 끔 쪽입니다. 하이라이트를 보여 주지 않습니다.",
+  scoresCsv: "점수 CSV 받기",
+  scoresCsvNote: "실명은 없습니다. 발급 때 받은 명단 CSV와 가명으로 맞춰 보세요.",
+
   // 확신 전·후 (구현순서 C-5 2, PRD 8절 교수 판단 변화)
   confidenceTitle: "이 학생이 사람의 몫을 직접 했다는 확신",
   confidenceScale: "1 전혀 아니다 · 3 모르겠다 · 5 매우 그렇다",

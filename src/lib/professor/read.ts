@@ -6,6 +6,7 @@ import type { Database } from "../supabase/database.types";
 import { createProfessorClient, type ProfessorClient } from "../supabase/professor";
 import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
 import { cluesOpen, type Confidence } from "./confidence-core";
+import type { ExportSource } from "./export-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 
@@ -59,7 +60,17 @@ export async function listMyExams(professor: Professor): Promise<ExamSummary[]> 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
-export type RosterRow = { attemptId: number; pseudonym: string; accessCode: string; status: AttemptStatus; language: ExamLanguage | null; scored: number; answers: number };
+export type RosterRow = {
+  attemptId: number;
+  pseudonym: string;
+  accessCode: string;
+  status: AttemptStatus;
+  language: ExamLanguage | null;
+  scored: number;
+  answers: number;
+  /** 나눠 채점 비교 배정. null이면 배정 안 함 (화면은 하이라이트 켬). */
+  highlightsOn: boolean | null;
+};
 
 /** 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 기본 정렬은 하지 않는다: 코드를 발급한 순서. 안 보이는 시험이면 null. */
 export async function getExamRoster(
@@ -72,7 +83,7 @@ export async function getExamRoster(
   if (!exam) return null;
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
-    .select("id, pseudonym, access_code, status, language, answers (id, scores (id))")
+    .select("id, pseudonym, access_code, status, language, highlights_on, answers (id, scores (id))")
     .eq("exam_id", examId)
     .order("id");
   if (attemptsError) throw attemptsError;
@@ -86,13 +97,14 @@ export async function getExamRoster(
       language: a.language,
       answers: a.answers.length,
       scored: a.answers.filter((x) => x.scores.length > 0).length,
+      highlightsOn: a.highlights_on,
     })),
   };
 }
 
 export type AnswerSheet = {
   exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };
-  attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null };
+  attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; highlightsOn: boolean | null };
   questions: SheetQuestion[];
   /** 확신 전·후 (응시마다 한 쌍). */
   confidence: Confidence;
@@ -112,7 +124,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const db = professor.client;
   const { data: attempt, error } = await db
     .from("attempts")
-    .select("id, pseudonym, status, language, exams!inner (id, title, status)")
+    .select("id, pseudonym, status, language, highlights_on, exams!inner (id, title, status)")
     .eq("id", attemptId)
     .eq("exam_id", examId)
     .maybeSingle();
@@ -183,7 +195,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
 
   return {
     exam: attempt.exams,
-    attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language },
+    attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language, highlightsOn: attempt.highlights_on },
     questions,
     confidence,
     clues: open ? await loadClues(db, answersRes.data) : null,
@@ -282,4 +294,55 @@ export async function loadSetupDoc(db: ProfessorClient, examId: number, exam: { 
       })),
     })),
   );
+}
+
+/** 점수 CSV의 재료 (export-core). 안 보이는 시험이면 null. 상태 이름은 화면 글(statusLabel)로 바꿔 넣도록 부르는 쪽이 준다. */
+export async function getScoresExport(
+  professor: Professor,
+  examId: number,
+  statusLabel: (s: AttemptStatus) => string,
+): Promise<{ title: string; source: ExportSource } | null> {
+  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  const db = professor.client;
+  const { data: exam, error } = await db.from("exams").select("id, title").eq("id", examId).maybeSingle();
+  if (error) throw error;
+  if (!exam) return null;
+  const [questions, attempts, sessions] = await Promise.all([
+    db.from("questions").select("id, position, subquestions (id, position)").eq("exam_id", examId),
+    db.from("attempts").select("id, pseudonym, status, highlights_on, answers (subquestion_id, scores (id, points))").eq("exam_id", examId).order("id"),
+    db
+      .from("work_sessions")
+      .select("attempt_id, confidence_before, confidence_after, attempts!inner (exam_id)")
+      .eq("attempts.exam_id", examId)
+      .eq("stage", "grading")
+      .not("confidence_before", "is", null),
+  ]);
+  if (questions.error) throw questions.error;
+  if (attempts.error) throw attempts.error;
+  if (sessions.error) throw sessions.error;
+
+  const byPos = (a: { position: number; id: number }, b: { position: number; id: number }) => a.position - b.position || a.id - b.id;
+  const subquestions = [...questions.data]
+    .sort(byPos)
+    .flatMap((q) => [...q.subquestions].sort(byPos).map((s) => ({ subquestionId: s.id, questionPosition: q.position, position: s.position })));
+  const confidence = new Map(sessions.data.map((w) => [w.attempt_id, { before: w.confidence_before, after: w.confidence_after }]));
+  return {
+    title: exam.title,
+    source: {
+      subquestions,
+      attempts: attempts.data.map((a) => ({
+        pseudonym: a.pseudonym,
+        status: a.status,
+        statusLabel: statusLabel(a.status),
+        highlightsOn: a.highlights_on,
+        confidence: confidence.get(a.id) ?? { before: null, after: null },
+        scores: new Map(
+          a.answers.flatMap((w) => {
+            const latest = [...w.scores].sort((x, y) => x.id - y.id).at(-1);
+            return latest ? [[w.subquestion_id, Number(latest.points)] as [number, number]] : [];
+          }),
+        ),
+      })),
+    },
+  };
 }

@@ -5,10 +5,12 @@ import { getExamRoster } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
+import { HighlightSplit } from "./highlight-split";
 import { IssueCodes } from "./issue-codes";
 
 // S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서. 발급할 때 섞어서 넣으므로 학번 순서가 드러나지 않는다).
 // 응시 코드 발급도 여기서 한다 (채점 중 전까지). 신호 개수(확인 답 일치·거절·신고)는 C-5 4에서 더한다.
+// 채점 중에는 나눠 채점 비교(하이라이트 켬·끔 나누기, 점수 전 한 번)와 점수 CSV.
 export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
@@ -26,6 +28,8 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
   const roster = await getExamRoster(professor, examId);
   if (!roster) return <NotFound />;
   const { exam, attempts } = roster;
+  const assigned = attempts.some((a) => a.highlightsOn !== null);
+  const canSplit = exam.status === "grading" && !assigned && !attempts.some((a) => a.scored > 0) && attempts.some((a) => a.status === "completed");
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
@@ -42,7 +46,15 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
         <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>
       </header>
       {exam.status !== "grading" && exam.status !== "graded" && <IssueCodes examId={exam.id} examTitle={exam.title} />}
-      <h2 className="text-lg font-semibold">{profText.rosterTitle}</h2>
+      {canSplit && <HighlightSplit examId={exam.id} />}
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="text-lg font-semibold">{profText.rosterTitle}</h2>
+        {(exam.status === "grading" || exam.status === "graded") && (
+          <a href={`/prof/exams/${exam.id}/scores.csv`} className="text-sm text-zinc-700 underline hover:text-zinc-900" title={profText.scoresCsvNote}>
+            {profText.scoresCsv}
+          </a>
+        )}
+      </div>
       {attempts.length === 0 ? (
         <p className="text-zinc-500">{profText.noAttempts}</p>
       ) : (
@@ -54,6 +66,7 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
               <th className="px-4 py-2 font-medium">{profText.attemptStatusLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.languageLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.scoredLabel}</th>
+              {assigned && <th className="px-4 py-2 font-medium">{profText.highlightsLabel}</th>}
             </tr>
           </thead>
           <tbody>
@@ -68,6 +81,7 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
                 <td className="px-4 py-2">{profText.attemptStatus[a.status]}</td>
                 <td className="px-4 py-2">{a.language ? profText.language[a.language] : "—"}</td>
                 <td className="px-4 py-2">{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
+                {assigned && <td className="px-4 py-2">{profText.highlightsValue(a.highlightsOn)}</td>}
               </tr>
             ))}
           </tbody>

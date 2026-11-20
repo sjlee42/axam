@@ -7,10 +7,12 @@ import { parseLoginForm } from "@/lib/professor/auth-core";
 import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
 import type { IssueResult } from "@/lib/professor/codes-core";
+import type { AssignResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import {
+  assignHighlights,
   changeExamStatus,
   createExam,
   deleteMaterial,
@@ -166,4 +168,9 @@ export async function startSetupSessionAction(input: { examId: number }): Promis
 /** 확신 전·후 적기. 적으면 답안지를 다시 그린다 (전을 적으면 서버가 단서를 보내기 시작한다). */
 export async function recordConfidenceAction(input: { attemptId: number; phase: "before" | "after"; value: number }): Promise<ConfidenceResult | Failed> {
   return guarded("recordConfidenceAction", () => recordConfidence(input), refreshIfOk);
+}
+
+/** 하이라이트 켬·끔 나누기 (나눠 채점 비교). */
+export async function assignHighlightsAction(input: { examId: number }): Promise<AssignResult | Failed> {
+  return guarded("assignHighlightsAction", () => assignHighlights(input), refreshIfOk);
 }

@@ -664,6 +664,68 @@ select pg_temp.check_error('22f 6점',
   format('update public.work_sessions set confidence_before = 6 where id = %s', pg_temp.ws(2)), 'violates check constraint');
 
 -- ============================================================
+-- ㉓ 하이라이트 켬·끔 배정 (assign_highlights): 채점 중, 점수 전, 완료된 응시 전부를 한 번에 한 번만
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-H', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-H'), 1, '검사 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle)
+select id, 1, '검사 소문항', 'B' from public.questions where exam_id = pg_temp.exam('T-H');
+select pg_temp.check_value('준비: T-H draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-H'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_value('준비: T-H checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-H'), 'checking', 'ready', 'professor'), 'true');
+select pg_temp.check_value('준비: T-H ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-H'), 'ready', 'open', 'professor'), 'true');
+insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
+values (pg_temp.exam('T-H'), 'T-H-DONE-001', 'H-1', 'ko', 'completed', now() - interval '70 min'),
+       (pg_temp.exam('T-H'), 'T-H-DONE-002', 'H-2', 'ko', 'completed', now() - interval '70 min'),
+       (pg_temp.exam('T-H'), 'T-H-DONE-003', 'H-3', 'ko', 'completed', now() - interval '70 min');
+insert into public.attempts (exam_id, access_code, pseudonym) values (pg_temp.exam('T-H'), 'T-H-ISSUED-1', 'H-0');
+insert into public.answers (attempt_id, subquestion_id)
+select a.id, pg_temp.sub('T-H') from public.attempts a where a.exam_id = pg_temp.exam('T-H') and a.status = 'completed';
+create function pg_temp.hid(p_code text) returns bigint language sql as $$ select id from public.attempts where access_code = p_code $$;
+create function pg_temp.assign(p_on text, p_off text) returns text language sql as
+$$ select format('select public.assign_highlights(%s, %L::bigint[], %L::bigint[])', pg_temp.exam('T-H'), p_on, p_off) $$;
+create function pg_temp.ids(variadic p text[]) returns text language sql as
+$$ select '{' || string_agg(pg_temp.hid(c)::text, ',') || '}' from unnest(p) as c $$;
+
+select pg_temp.check_error('23a 응시 중인 시험',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002'), pg_temp.ids('T-H-DONE-003')), 'not grading');
+select pg_temp.check_value('준비: T-H open→grading', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-H'), 'open', 'grading', 'professor'), 'true');
+select pg_temp.check_error('23b 완료된 응시 하나가 빠짐',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001'), pg_temp.ids('T-H-DONE-003')), 'do not match');
+select pg_temp.check_error('23c 켬·끔에 같은 응시',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002'), pg_temp.ids('T-H-DONE-002', 'T-H-DONE-003')), 'do not match');
+select pg_temp.check_error('23d 완료 안 된 응시가 섞임',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002', 'T-H-ISSUED-1'), pg_temp.ids('T-H-DONE-003')), 'do not match');
+select pg_temp.check_error('23e 다른 시험의 응시가 섞임',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002'), pg_temp.ids('T-H-DONE-003', 'T-G-DONE-01')), 'do not match');
+select pg_temp.check_error('23f 교수 로그인으로 직접 부르기',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002'), pg_temp.ids('T-H-DONE-003')), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_ok('23g 배정',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-003'), pg_temp.ids('T-H-DONE-002')));
+select pg_temp.check_value('23h 켬 2 · 끔 1 · 입장 전은 비어 있음',
+  format($q$select string_agg(pseudonym || ':' || coalesce(highlights_on::text, '-'), ',' order by pseudonym) from public.attempts where exam_id = %s$q$, pg_temp.exam('T-H')),
+  'H-0:-,H-1:true,H-2:false,H-3:true');
+select pg_temp.check_error('23i 두 번 배정',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-002'), pg_temp.ids('T-H-DONE-001', 'T-H-DONE-003')), 'already assigned');
+
+-- 점수가 들어간 뒤에는 나눌 수 없다 (T-G: 21b에서 점수, 지금은 채점 완료라 상태로 먼저 막힘 → 새 시험으로)
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-H2', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-H2'), 1, '검사 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle)
+select id, 1, '검사 소문항', 'B' from public.questions where exam_id = pg_temp.exam('T-H2');
+select public.change_exam_status(pg_temp.exam('T-H2'), 'draft', 'checking', 'professor');
+select public.change_exam_status(pg_temp.exam('T-H2'), 'checking', 'ready', 'professor');
+select public.change_exam_status(pg_temp.exam('T-H2'), 'ready', 'open', 'professor');
+insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
+values (pg_temp.exam('T-H2'), 'T-H2-DONE-01', 'H2-1', 'ko', 'completed', now() - interval '70 min');
+insert into public.answers (attempt_id, subquestion_id) values (pg_temp.hid('T-H2-DONE-01'), pg_temp.sub('T-H2'));
+select public.change_exam_status(pg_temp.exam('T-H2'), 'open', 'grading', 'professor');
+insert into public.scores (answer_id, points) select id, 1 from public.answers where attempt_id = pg_temp.hid('T-H2-DONE-01');
+select pg_temp.check_error('23j 점수를 넣기 시작한 뒤',
+  format($q$select public.assign_highlights(%s, %L::bigint[], '{}')$q$, pg_temp.exam('T-H2'), '{' || pg_temp.hid('T-H2-DONE-01') || '}'), 'grading has started');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$
