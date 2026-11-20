@@ -9,6 +9,7 @@
 // - 원문은 고치지 않는다. 번역문은 sentence_translations에 따로 쌓는다.
 // - 개념어 대응표는 아직 없다 (빈 표). 번역이 돌려주는 개념어 짝(terms)은 지금 저장하지 않는다.
 import type { AiCallScope } from "./ai/claude";
+import { retry } from "./exam-ai/common";
 import type { ExamAiPrompt } from "./exam-ai/prompt";
 import type { BackInput, BackResult, CheckInput, CheckResult, ForeignLanguage, SentencesInput, SentencesResult } from "./exam-ai/translate";
 import type { Database } from "./supabase/database.types";
@@ -55,15 +56,6 @@ export type AttemptTranslationResult =
       /** 뜻이 달라졌다고 넣은 확인 줄 수. 확인을 하지 않았으면 null. */
       changed: number | null;
     };
-
-/** 같은 칸을 두 번까지 부른다 (장애는 판정이 아니다). */
-const TRIES = 2;
-
-async function retry<T extends { outcome: string }>(run: () => Promise<T>): Promise<T> {
-  let r = await run();
-  for (let i = 1; i < TRIES && r.outcome === "failed"; i++) r = await run();
-  return r;
-}
 
 export async function translateAttemptCore(
   attemptId: number,

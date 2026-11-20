@@ -8,8 +8,9 @@
 //   * 판정은 교수 참고다. 점수가 아니고, 학생 화면에는 나가지 않는다.
 //   * 다시 돌리면 판정이 달라질 수 있다. 앱은 줄을 쌓고 가장 최근 줄을 쓴다 (데이터구조).
 
-import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
+import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
+import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
 import type { FollowupKind } from "./followup";
 import type { ExamAiPrompt } from "./prompt";
 
@@ -42,12 +43,10 @@ export type VerdictResult =
   | { outcome: "judged"; verdict: Verdict; reason: string }
   | { outcome: "failed"; failure: AiFailure };
 
-export type VerdictDeps = { call: (req: ClaudeRequest) => Promise<ClaudeResult> };
+export type VerdictDeps = { call: CallFn };
 
 /** 답변이 비어 있을 때의 이유 한 줄 (Claude를 부르지 않는다). */
 export const EMPTY_REPLY_REASON = "확인 답변이 비어 있다.";
-
-const LANGUAGE_NAME: Record<ExamLanguage, string> = { ko: "한국어", en: "English", zh: "中文" };
 
 const SCHEMA = {
   type: "object",
@@ -61,19 +60,13 @@ export async function judgeFollowupAnswer(input: VerdictInput, scope: AiCallScop
   // 답안에 없는 번호를 인용했다고 넘기면 판정할 대상이 없다 (앱의 잘못된 입력)
   if (input.quotePosition !== null && !input.sentences.some((s) => s.position === input.quotePosition)) return { outcome: "failed", failure: "api_error" };
 
-  const result = await deps.call({
-    ...scope,
-    promptVersion: input.prompt.version,
-    system: [{ type: "text", text: input.prompt.text }],
-    messages: [{ role: "user", content: [{ type: "text", text: buildText(input) }] }],
-    maxTokens: input.prompt.maxTokens,
-    effort: input.prompt.effort,
-    outputFormat: { type: "json_schema", schema: SCHEMA },
+  const result = await callStructured(deps.call, scope, {
+    prompt: input.prompt,
+    content: [{ type: "text", text: buildText(input) }],
+    schema: SCHEMA,
   });
   if (!result.ok) return { outcome: "failed", failure: result.failure };
-  if (result.message.stop_reason !== "end_turn") return { outcome: "failed", failure: "api_error" };
-  const text = result.message.content.find((b) => b.type === "text")?.text;
-  return (text === undefined ? null : parseOutput(text)) ?? { outcome: "failed", failure: "api_error" };
+  return parseOutput(result.value) ?? { outcome: "failed", failure: "api_error" };
 }
 
 function buildText(input: VerdictInput): string {
@@ -100,20 +93,13 @@ function buildText(input: VerdictInput): string {
   ].join("\n");
 }
 
-/** 학생 글이 감싸는 표시를 흉내 내 빠져나가지 못하게 꺾쇠를 전각으로 바꾼다. */
-function guard(text: string): string {
-  return text.replace(/<(\/?)(문항|답안_문장|인용_문장_번호|확인_질문|확인_답변)/g, "＜$1$2");
-}
+/** 학생 글이 감싸는 표시. buildText가 쓰는 표시 전부다. */
+const TAGS = ["문항", "답안_문장", "인용_문장_번호", "확인_질문", "확인_답변"] as const;
 
-function parseOutput(text: string): VerdictResult | null {
-  let v: unknown;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof v !== "object" || v === null) return null;
-  const o = v as Record<string, unknown>;
+/** 학생 글이 감싸는 표시를 흉내 내 빠져나가지 못하게 한다. */
+const guard = (text: string) => guardTags(text, TAGS);
+
+function parseOutput(o: Record<string, unknown>): VerdictResult | null {
   if (typeof o.verdict !== "string" || !(VERDICTS as readonly string[]).includes(o.verdict) || typeof o.reason !== "string") return null;
   // 이유는 한 줄이다 (FRD 9절). 줄바꿈이 오면 한 줄로 잇는다
   const reason = o.reason.replace(/\s*\n\s*/g, " ").trim();

@@ -8,8 +8,9 @@
 //     "답안에 없는 문장을 인용"하는 일이 생기지 않는다 (FRD 7절 완료 기준).
 // 질문 유형은 규칙표의 followup_kinds 안에서만 고른다. A 묶음은 규칙표에 있어도 조건 변화를 쓰지 않는다.
 
-import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
+import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
+import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
 import type { ExamAiPrompt } from "./prompt";
 
 export type FollowupKind = Database["public"]["Enums"]["followup_kind"];
@@ -42,9 +43,7 @@ export type FollowupResult =
   | { outcome: "no_quote"; humanPart: HumanPartMark[] }
   | { outcome: "failed"; failure: AiFailure };
 
-export type FollowupDeps = { call: (req: ClaudeRequest) => Promise<ClaudeResult> };
-
-const LANGUAGE_NAME: Record<ExamLanguage, string> = { ko: "한국어", en: "English", zh: "中文" };
+export type FollowupDeps = { call: CallFn };
 
 /** 고를 수 있는 질문 유형. A(와 묶음 없음)는 조건 변화를 쓰지 않는다: 기억을 묻는 문항이 적용을 묻는 문항으로 바뀐다. */
 export function allowedKinds(bundle: Bundle | null, kinds: FollowupKind[]): FollowupKind[] {
@@ -78,20 +77,13 @@ export async function generateFollowupQuestion(input: FollowupInput, scope: AiCa
   if (input.sentences.length === 0) return { outcome: "no_quote", humanPart: [] };
   const kinds = allowedKinds(input.bundle, input.kinds);
 
-  const result = await deps.call({
-    ...scope,
-    promptVersion: input.prompt.version,
-    system: [{ type: "text", text: input.prompt.text }],
-    messages: [{ role: "user", content: [{ type: "text", text: buildText(input, kinds) }] }],
-    maxTokens: input.prompt.maxTokens,
-    effort: input.prompt.effort,
-    outputFormat: { type: "json_schema", schema: outputSchema(kinds) },
+  const result = await callStructured(deps.call, scope, {
+    prompt: input.prompt,
+    content: [{ type: "text", text: buildText(input, kinds) }],
+    schema: outputSchema(kinds),
   });
   if (!result.ok) return { outcome: "failed", failure: result.failure };
-  if (result.message.stop_reason !== "end_turn") return { outcome: "failed", failure: "api_error" };
-  const text = result.message.content.find((b) => b.type === "text")?.text;
-  const parsed = text === undefined ? null : parseOutput(text, input, kinds);
-  return parsed ?? { outcome: "failed", failure: "api_error" };
+  return parseOutput(result.value, input, kinds) ?? { outcome: "failed", failure: "api_error" };
 }
 
 function buildText(input: FollowupInput, kinds: FollowupKind[]): string {
@@ -118,20 +110,13 @@ function buildText(input: FollowupInput, kinds: FollowupKind[]): string {
   ].join("\n");
 }
 
-/** 학생 글·AI 답변이 감싸는 표시를 흉내 내 빠져나가지 못하게 꺾쇠를 전각으로 바꾼다. */
-function guard(text: string): string {
-  return text.replace(/<(\/?)(이_소문항|답안_문장|시험_AI_답변)>/g, "＜$1$2＞");
-}
+/** 학생 글·AI 답변이 감싸는 표시. buildText가 쓰는 표시 전부다. */
+const TAGS = ["이_소문항", "답안_문장", "시험_AI_답변"] as const;
 
-function parseOutput(text: string, input: FollowupInput, kinds: FollowupKind[]): FollowupResult | null {
-  let v: unknown;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof v !== "object" || v === null) return null;
-  const o = v as Record<string, unknown>;
+/** 학생 글·AI 답변이 감싸는 표시를 흉내 내 빠져나가지 못하게 한다. */
+const guard = (text: string) => guardTags(text, TAGS);
+
+function parseOutput(o: Record<string, unknown>, input: FollowupInput, kinds: FollowupKind[]): FollowupResult | null {
   if (!Array.isArray(o.sentences) || !Number.isInteger(o.quote_position) || typeof o.question !== "string") return null;
 
   // 문장 표시는 넘긴 문장 하나에 하나씩 (빠짐·덧붙임·겹침 없이)

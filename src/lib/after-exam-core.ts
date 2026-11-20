@@ -13,6 +13,7 @@
 //   * 답안지를 연 응시(채점 기록·점수)에는 DB가 쓰기를 막는다. 일괄 처리는 채점 전에 끝낸다.
 // AI 장애는 판정이 아니므로 같은 일을 두 번까지 부른다. 질문·칸끼리는 동시에 돈다.
 import type { AiCallScope } from "./ai/claude";
+import { retry } from "./exam-ai/common";
 import { findCopiedSentences, type ClassifyInput, type ClassifyResult } from "./exam-ai/highlight";
 import type { FollowupKind } from "./exam-ai/followup";
 import type { Bundle, BundleRules } from "./exam-ai/judge";
@@ -73,15 +74,6 @@ export type Tally = { done: number; skipped: number; failed: number };
 export type AfterExamResult =
   | { ok: false; reason: "not_found" | "not_completed" }
   | { ok: true; verdicts: Tally; highlights: Tally };
-
-/** 같은 일을 두 번까지 부른다 (장애는 판정이 아니다). */
-const TRIES = 2;
-
-async function retry<T extends { outcome: string }>(run: () => Promise<T>): Promise<T> {
-  let last = await run();
-  for (let i = 1; i < TRIES && last.outcome === "failed"; i++) last = await run();
-  return last;
-}
 
 export async function processAttemptCore(attemptId: number, repo: AfterExamRepo, deps: AfterExamDeps): Promise<AfterExamResult> {
   const attempt = await repo.load(attemptId);

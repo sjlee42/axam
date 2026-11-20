@@ -22,21 +22,26 @@
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
-import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
+import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
+import { callStructured, guardTags, type CallFn } from "./common";
 import type { BundleRules, MaterialDoc } from "./judge";
 import type { ExamAiPrompt } from "./prompt";
 
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 export type ForeignLanguage = Exclude<ExamLanguage, "ko">;
 
-export type TranslateDeps = { call: (req: ClaudeRequest) => Promise<ClaudeResult> };
+export type TranslateDeps = { call: CallFn };
 type Failed = { outcome: "failed"; failure: AiFailure };
 
 /** 개념어 대응표의 한 줄. 번역어가 없는 언어는 null. */
 export type GlossaryTerm = { ko: string; en: string | null; zh: string | null };
 
-const LANGUAGE_NAME: Record<ForeignLanguage, string> = { en: "English", zh: "中文 (简体)" };
+/**
+ * 옮길 언어·원문 언어 이름. common.ts의 LANGUAGE_NAME("中文")과 일부러 다르다: 번역은 옮길 글자까지 정해야 하므로
+ * 간체로 쓰라고 적는다 (그 밖의 용도는 응시 언어를 알리기만 한다).
+ */
+const TRANSLATION_LANGUAGE_NAME: Record<ForeignLanguage, string> = { en: "English", zh: "中文 (简体)" };
 
 // ── 1. 문항 번역 ─────────────────────────────────────────────────────────────
 
@@ -56,14 +61,14 @@ export type ContentResult = { outcome: "translated"; items: { key: string; text:
 export async function translateContent(input: ContentInput, scope: AiCallScope, deps: TranslateDeps): Promise<ContentResult> {
   if (input.items.length === 0) return { outcome: "translated", items: [] };
   const text = [
-    `<옮길_언어>${LANGUAGE_NAME[input.language]}</옮길_언어>`,
+    `<옮길_언어>${TRANSLATION_LANGUAGE_NAME[input.language]}</옮길_언어>`,
     glossaryBlock(input.glossary, input.language),
     "<항목>",
     ...input.items.map((it, i) => `<글 번호="${i + 1}" 종류="${it.kind}">\n${guard(it.text)}\n</글>`),
     "</항목>",
   ].join("\n");
-  const parsed = await callJson(input.prompt, scope, deps, [{ type: "text", text }], numberedSchema("items", "text"));
-  if (!parsed.ok) return parsed.failed;
+  const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content: [{ type: "text", text }], schema: numberedSchema("items", "text") });
+  if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   const rows = readNumbered(parsed.value, "items", "text", input.items.map((_, i) => i + 1));
   if (!rows) return { outcome: "failed", failure: "api_error" };
   // 모델에는 번호로만 넘긴다 (key에 든 글자를 옮기거나 바꿔 쓰지 못하게). 여기서 key로 되돌린다.
@@ -136,7 +141,7 @@ export async function translateSentences(input: SentencesInput, scope: AiCallSco
   if (wanted.length === 0) return { outcome: "translated", sentences: [], terms: [] };
 
   const text = [
-    `<원문_언어>${LANGUAGE_NAME[input.language]}</원문_언어>`,
+    `<원문_언어>${TRANSLATION_LANGUAGE_NAME[input.language]}</원문_언어>`,
     glossaryBlock(input.glossary, input.language),
     ...(input.context ? [`<제시문>\n${input.context.passage}\n</제시문>`, `<발문>${input.context.subquestionPrompt}</발문>`] : []),
     "<문장>",
@@ -164,8 +169,8 @@ export async function translateSentences(input: SentencesInput, scope: AiCallSco
     required: ["sentences", "terms"],
     additionalProperties: false,
   };
-  const parsed = await callJson(input.prompt, scope, deps, [{ type: "text", text }], schema);
-  if (!parsed.ok) return parsed.failed;
+  const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content: [{ type: "text", text }], schema });
+  if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   const rows = readNumbered(parsed.value, "sentences", "ko", wanted);
   if (!rows || !Array.isArray(parsed.value.terms)) return { outcome: "failed", failure: "api_error" };
   const terms = dedupe(
@@ -193,14 +198,14 @@ export type BackResult = { outcome: "translated"; sentences: { position: number;
 export async function backTranslate(input: BackInput, scope: AiCallScope, deps: TranslateDeps): Promise<BackResult> {
   if (input.sentences.length === 0) return { outcome: "translated", sentences: [] };
   const text = [
-    `<옮길_언어>${LANGUAGE_NAME[input.language]}</옮길_언어>`,
+    `<옮길_언어>${TRANSLATION_LANGUAGE_NAME[input.language]}</옮길_언어>`,
     glossaryBlock(input.glossary, input.language),
     "<한국어_문장>",
     ...input.sentences.map((s) => `[${s.position}] ${guard(s.ko)}`),
     "</한국어_문장>",
   ].join("\n");
-  const parsed = await callJson(input.prompt, scope, deps, [{ type: "text", text }], numberedSchema("sentences", "text"));
-  if (!parsed.ok) return parsed.failed;
+  const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content: [{ type: "text", text }], schema: numberedSchema("sentences", "text") });
+  if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   const positions = input.sentences.map((s) => s.position);
   const rows = readNumbered(parsed.value, "sentences", "text", positions);
   if (!rows) return { outcome: "failed", failure: "api_error" };
@@ -225,7 +230,7 @@ export type CheckResult =
 export async function checkMeaning(input: CheckInput, scope: AiCallScope, deps: TranslateDeps): Promise<CheckResult> {
   if (input.rows.length === 0) return { outcome: "checked", rows: [] };
   const text = [
-    `<원문_언어>${LANGUAGE_NAME[input.language]}</원문_언어>`,
+    `<원문_언어>${TRANSLATION_LANGUAGE_NAME[input.language]}</원문_언어>`,
     ...input.rows.map((r) =>
       [`<문장 번호="${r.position}">`, `<원문>${guard(r.original)}</원문>`, `<한국어_번역>${guard(r.ko)}</한국어_번역>`, `<역번역>${guard(r.back)}</역번역>`, "</문장>"].join("\n"),
     ),
@@ -246,8 +251,8 @@ export async function checkMeaning(input: CheckInput, scope: AiCallScope, deps: 
     required: ["rows"],
     additionalProperties: false,
   };
-  const parsed = await callJson(input.prompt, scope, deps, [{ type: "text", text }], schema);
-  if (!parsed.ok) return parsed.failed;
+  const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content: [{ type: "text", text }], schema });
+  if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   if (!Array.isArray(parsed.value.rows)) return { outcome: "failed", failure: "api_error" };
   const want = new Set(input.rows.map((r) => r.position));
   const got = new Map<number, { changed: boolean; reason: string }>();
@@ -308,8 +313,8 @@ export async function extractGlossary(input: GlossaryInput, scope: AiCallScope, 
     additionalProperties: false,
   };
   const content: BetaContentBlockParam[] = [...docs, { type: "text", text: `<시험_문항>\n${guard(input.examText)}\n</시험_문항>` }];
-  const parsed = await callJson(input.prompt, scope, deps, content, schema);
-  if (!parsed.ok) return parsed.failed;
+  const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content, schema });
+  if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   if (!Array.isArray(parsed.value.terms)) return { outcome: "failed", failure: "api_error" };
   const terms = dedupe(
     (parsed.value.terms as unknown[]).flatMap((t): GlossaryRow[] => {
@@ -340,10 +345,27 @@ function glossaryBlock(glossary: GlossaryTerm[], language: ForeignLanguage): str
   return ["<개념어_대응표>", ...(lines.length ? lines : ["없음"]), "</개념어_대응표>"].join("\n");
 }
 
-/** 학생 글·번역문이 감싸는 표시를 흉내 내 빠져나가지 못하게 여는 꺾쇠를 전각으로 바꾼다. */
-function guard(text: string): string {
-  return text.replace(/<(\/?)(옮길_언어|원문_언어|개념어_대응표|항목|글|제시문|발문|문장|다시_옮길_번호|다른_번역|한국어_문장|원문|한국어_번역|역번역|시험_문항)(?=[\s>])/g, "＜$1$2");
-}
+/** 학생 글·번역문이 감싸는 표시. 이 파일의 함수들이 쓰는 표시 전부다. */
+const TAGS = [
+  "옮길_언어",
+  "원문_언어",
+  "개념어_대응표",
+  "항목",
+  "글",
+  "제시문",
+  "발문",
+  "문장",
+  "다시_옮길_번호",
+  "다른_번역",
+  "한국어_문장",
+  "원문",
+  "한국어_번역",
+  "역번역",
+  "시험_문항",
+] as const;
+
+/** 학생 글·번역문이 감싸는 표시를 흉내 내 빠져나가지 못하게 한다. */
+const guard = (text: string) => guardTags(text, TAGS);
 
 function dedupe<T>(rows: T[], keyOf: (row: T) => string): T[] {
   const seen = new Set<string>();
@@ -386,34 +408,4 @@ function readNumbered(value: Record<string, unknown>, list: string, field: strin
     got.set(o.position, text.trim());
   }
   return got.size === want.size ? got : null;
-}
-
-async function callJson(
-  prompt: ExamAiPrompt,
-  scope: AiCallScope,
-  deps: TranslateDeps,
-  content: BetaContentBlockParam[],
-  schema: Record<string, unknown>,
-): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; failed: Failed }> {
-  const fail = (failure: AiFailure) => ({ ok: false as const, failed: { outcome: "failed" as const, failure } });
-  const result = await deps.call({
-    ...scope,
-    promptVersion: prompt.version,
-    system: [{ type: "text", text: prompt.text }],
-    messages: [{ role: "user", content }],
-    maxTokens: prompt.maxTokens,
-    effort: prompt.effort,
-    outputFormat: { type: "json_schema", schema },
-  });
-  if (!result.ok) return fail(result.failure);
-  if (result.message.stop_reason !== "end_turn") return fail("api_error");
-  const text = result.message.content.find((b) => b.type === "text")?.text;
-  if (text === undefined) return fail("api_error");
-  try {
-    const v: unknown = JSON.parse(text);
-    if (typeof v !== "object" || v === null || Array.isArray(v)) return fail("api_error");
-    return { ok: true, value: v as Record<string, unknown> };
-  } catch {
-    return fail("api_error");
-  }
 }

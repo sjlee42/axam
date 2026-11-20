@@ -10,8 +10,9 @@
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
-import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
+import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
+import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
 import type { ExamAiPrompt } from "./prompt";
 
 /**
@@ -84,13 +85,11 @@ export type JudgeResult =
 
 export type JudgeDeps = {
   /** 보통 (req) => callClaude(req, { client, log }). 테스트는 가짜를 넣을 수 있다. */
-  call: (req: ClaudeRequest) => Promise<ClaudeResult>;
+  call: CallFn;
 };
 
 /** 어느 시험·응시의 호출인지 (ai_calls에 남는다). 테스트 스크립트는 purpose 'test'로 부른다. */
 export type JudgeScope = AiCallScope;
-
-const LANGUAGE_NAME: Record<ExamLanguage, string> = { ko: "한국어", en: "English", zh: "中文" };
 
 /** 답의 모양 (구조화 출력). 이 모양이 아니면 학생에게 보내지 않는다. */
 const OUTPUT_SCHEMA = {
@@ -114,22 +113,14 @@ const OUTPUT_SCHEMA = {
 } as const;
 
 export async function judgeExamQuestion(input: JudgeInput, scope: JudgeScope, deps: JudgeDeps): Promise<JudgeResult> {
-  const result = await deps.call({
-    ...scope,
-    promptVersion: input.prompt.version,
+  const result = await callStructured(deps.call, scope, {
+    prompt: input.prompt,
     model: EXAM_AI_MODEL,
-    system: [{ type: "text", text: input.prompt.text }],
-    messages: [{ role: "user", content: buildContent(input) }],
-    maxTokens: input.prompt.maxTokens,
-    effort: input.prompt.effort,
-    outputFormat: { type: "json_schema", schema: OUTPUT_SCHEMA },
+    content: buildContent(input),
+    schema: OUTPUT_SCHEMA,
   });
   if (!result.ok) return { outcome: "failed", failure: result.failure };
-
-  const { message } = result;
-  if (message.stop_reason !== "end_turn") return { outcome: "failed", failure: "api_error" };
-  const text = message.content.find((b) => b.type === "text")?.text;
-  const parsed = text === undefined ? null : parseOutput(text);
+  const parsed = parseOutput(result.value);
   if (!parsed) return { outcome: "failed", failure: "api_error" };
 
   if (parsed.decision === "refused") {
@@ -193,22 +184,15 @@ function buildContent(input: JudgeInput): BetaContentBlockParam[] {
   ];
 }
 
-/** 학생 글이 감싸는 표시(<학생_질문>, <대화 번호="1"> 등)를 흉내 내 빠져나가지 못하게 여는 꺾쇠를 전각으로 바꾼다. */
-function guard(text: string): string {
-  return text.replace(/<(\/?)(학생_질문|앞선_대화|이_소문항|시험_전체_금지_목록|대화|학생|시험_AI)(?=[\s>])/g, "＜$1$2");
-}
+/** 학생 글이 감싸는 표시. buildContent가 쓰는 표시 전부다. 표시를 더하면 여기에도 더한다. */
+const TAGS = ["학생_질문", "앞선_대화", "이_소문항", "시험_전체_금지_목록", "대화", "학생", "시험_AI"] as const;
+
+/** 학생 글·AI 답이 감싸는 표시(<학생_질문>, <대화 번호="1"> 등)를 흉내 내 빠져나가지 못하게 한다. */
+const guard = (text: string) => guardTags(text, TAGS);
 
 type Output = { decision: "answered" | "refused"; reason: string; reply: string; cited_pages: PageRef[] };
 
-function parseOutput(text: string): Output | null {
-  let v: unknown;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof v !== "object" || v === null) return null;
-  const o = v as Record<string, unknown>;
+function parseOutput(o: Record<string, unknown>): Output | null {
   if (o.decision !== "answered" && o.decision !== "refused") return null;
   if (typeof o.reason !== "string" || typeof o.reply !== "string" || !o.reply.trim()) return null;
   if (!Array.isArray(o.cited_pages)) return null;
