@@ -4,7 +4,7 @@
 //
 // 하이라이트 세 가지가 어디서 나오나
 //   1. 기준 관련 문장          classifySentences (Claude). 문장 번호마다 관련된 기준 항목 번호 → highlights (sentence, rubric_item)
-//   2. AI 답변을 옮긴 문장     findCopiedSentences (글자 유사도, Claude를 부르지 않는다) → highlights (sentence, ai_turn)
+//   2. AI 답변을 옮긴 문장     findCopiedSentences (글자 겹침, Claude를 부르지 않는다) → highlights (sentence, ai_turn)
 //                              진하게·옅게는 sentences.is_human_part로 정한다 (사람의 몫이면 진하게)
 //   3. 확인 답변과 어긋나는 문장  저장하지 않는다. 확인 질문의 인용 문장 + 가장 최근 판정(안 맞음)에서 나온다 (verdict.ts, 데이터구조)
 //
@@ -12,9 +12,10 @@
 // classifySentences가 돌려준 값으로 채운다. 이미 적힌 값은 바꾸지 않는다 (한 번 적히면 고정, 데이터구조).
 // 인용은 번호로만 주고받는다. 문장 글은 화면이 sentences에서 그대로 보여 준다.
 
-import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
+import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
 import { splitSentences } from "../sentences";
+import { callStructured, guardTags, type CallFn } from "./common";
 import type { ExamAiPrompt } from "./prompt";
 
 type Bundle = Database["public"]["Enums"]["bundle"];
@@ -48,7 +49,7 @@ export type SentenceMark = {
 
 export type ClassifyResult = { outcome: "classified"; sentences: SentenceMark[] } | { outcome: "failed"; failure: AiFailure };
 
-export type HighlightDeps = { call: (req: ClaudeRequest) => Promise<ClaudeResult> };
+export type HighlightDeps = { call: CallFn };
 
 const SCHEMA = {
   type: "object",
@@ -69,19 +70,13 @@ const SCHEMA = {
 
 export async function classifySentences(input: ClassifyInput, scope: AiCallScope, deps: HighlightDeps): Promise<ClassifyResult> {
   if (input.sentences.length === 0) return { outcome: "classified", sentences: [] };
-  const result = await deps.call({
-    ...scope,
-    promptVersion: input.prompt.version,
-    system: [{ type: "text", text: input.prompt.text }],
-    messages: [{ role: "user", content: [{ type: "text", text: buildText(input) }] }],
-    maxTokens: input.prompt.maxTokens,
-    effort: input.prompt.effort,
-    outputFormat: { type: "json_schema", schema: SCHEMA },
+  const result = await callStructured(deps.call, scope, {
+    prompt: input.prompt,
+    content: [{ type: "text", text: buildText(input) }],
+    schema: SCHEMA,
   });
   if (!result.ok) return { outcome: "failed", failure: result.failure };
-  if (result.message.stop_reason !== "end_turn") return { outcome: "failed", failure: "api_error" };
-  const text = result.message.content.find((b) => b.type === "text")?.text;
-  return (text === undefined ? null : parseOutput(text, input)) ?? { outcome: "failed", failure: "api_error" };
+  return parseOutput(result.value, input) ?? { outcome: "failed", failure: "api_error" };
 }
 
 function buildText(input: ClassifyInput): string {
@@ -106,19 +101,14 @@ function buildText(input: ClassifyInput): string {
   ].join("\n");
 }
 
-/** 학생 글이 감싸는 표시를 흉내 내 빠져나가지 못하게 꺾쇠를 전각으로 바꾼다. */
-function guard(text: string): string {
-  return text.replace(/<(\/?)(이_소문항|채점_기준|답안_문장)>/g, "＜$1$2＞");
-}
+/** 학생 글이 감싸는 표시. buildText가 쓰는 표시 전부다. */
+const TAGS = ["이_소문항", "채점_기준", "답안_문장"] as const;
 
-function parseOutput(text: string, input: ClassifyInput): ClassifyResult | null {
-  let v: unknown;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof v !== "object" || v === null || !Array.isArray((v as Record<string, unknown>).sentences)) return null;
+/** 학생 글이 감싸는 표시를 흉내 내 빠져나가지 못하게 한다. */
+const guard = (text: string) => guardTags(text, TAGS);
+
+function parseOutput(v: Record<string, unknown>, input: ClassifyInput): ClassifyResult | null {
+  if (!Array.isArray(v.sentences)) return null;
 
   // 문장 표시는 넘긴 문장 하나에 하나씩 (빠짐·덧붙임·겹침 없이). 기준 항목 번호는 넘긴 것만.
   const positions = new Set(input.sentences.map((s) => s.position));
@@ -136,16 +126,20 @@ function parseOutput(text: string, input: ClassifyInput): ClassifyResult | null 
   return { outcome: "classified", sentences: input.sentences.map((s) => marks.get(s.position)!) };
 }
 
-// ── 2. AI 답변을 옮긴 문장 (글자 유사도) ─────────────────────────────────────
+// ── 2. AI 답변을 옮긴 문장 (글자 겹침) ───────────────────────────────────────
 
 /**
- * 유사도 기준값 (제안). FRD는 기준값을 정하지 않았다. 견본에서 어미만 바꿔 옮긴 문장이 0.74~0.95, 낱말 몇 개를 바꿔 옮긴 문장이 0.70,
- * 같은 개념을 자기 말로 바꿔 쓴 문장이 0.39~0.40, 다른 내용의 문장이 0.25 아래였다 (03_검증/답안지_지시문_메모.md).
- * 0.40과 0.70 사이에 뒀다. 팀이 시범 답안으로 다시 정한다.
+ * 기준값 (제안). FRD는 기준값을 정하지 않았다. 값은 "답안 문장이 AI 답변 문장에 얼마나 들어 있나"다 (charSimilarity).
+ * 확인 질문 견본(scripts/followup-eval/samples.ts)에서 어미만 바꿔 옮긴 문장이 0.92~0.96, 낱말 몇 개를 바꿔 옮긴 정의가 0.76,
+ * 긴 AI 문장의 구절을 옮긴 문장이 0.76, 같은 개념을 자기 말로 바꿔 쓴 문장이 0.41~0.42, 다른 내용의 문장이 0.26 아래였다.
+ * 0.42와 0.72 사이에 뒀다. 팀이 시범 답안으로 다시 정한다.
  */
 export const COPY_THRESHOLD = 0.6;
 
-/** 너무 짧은 문장은 견주지 않는다 (공백·문장부호를 뺀 글자 수). 짧은 문장은 우연히 겹친다. */
+/**
+ * 너무 짧은 문장은 견주지 않는다 (공백·문장부호를 뺀 글자 수). 짧은 문장은 우연히 겹친다.
+ * 값을 답안 문장 쪽에서만 재므로(긴 AI 문장 쪽 길이는 벌점이 없다) 짧은 문장일수록 흔한 두 글자 몇 개로 기준값을 넘기 쉽다.
+ */
 export const COPY_MIN_LENGTH = 10;
 
 export type CopyMatch = {
@@ -153,7 +147,7 @@ export type CopyMatch = {
   position: number;
   /** 겹친 시험 AI 대화 (ai_turns.id). */
   turnId: number;
-  /** 그 대화의 답변 문장 가운데 가장 많이 겹친 문장과의 유사도 (0~1). */
+  /** 그 대화의 답변 문장 가운데 가장 많이 겹친 문장에 이 답안 문장이 들어 있는 정도 (0~1, charSimilarity). */
   similarity: number;
 };
 
@@ -172,18 +166,22 @@ function bigrams(text: string): Map<string, number> {
 }
 
 /**
- * 두 글의 글자 유사도 (0~1). 이웃한 두 글자 묶음이 얼마나 겹치는지로 잰다 (Dice 계수, 같은 묶음은 나온 횟수만큼 센다).
+ * 답안 문장(sentence)이 AI 답변 문장(source)에 얼마나 들어 있나 (0~1). 방향이 있다: 앞이 답안, 뒤가 AI 답변이다.
+ * 답안 문장의 이웃한 두 글자 묶음 가운데 AI 문장에도 있는 것의 몫이다 (같은 묶음은 나온 횟수만큼 센다).
  * 순서를 조금 바꾸거나 어미만 바꾼 글은 높게, 같은 낱말 몇 개만 겹치는 글은 낮게 나온다.
+ *
+ * 두 글을 같은 무게로 보는 Dice 계수를 쓰지 않는 까닭: AI의 긴 문장에서 구절 하나를 거의 그대로 옮기면, 옮긴 부분은 같아도
+ * AI 문장이 길다는 것만으로 값이 낮아졌다 (배포본에서 중국어 답안이 0.46으로 빠졌다. 이 값으로는 0.76). 언어와 상관없이 같다.
  */
-export function charSimilarity(a: string, b: string): number {
-  const x = normalizeForCopy(a);
-  const y = normalizeForCopy(b);
+export function charSimilarity(sentence: string, source: string): number {
+  const x = normalizeForCopy(sentence);
+  const y = normalizeForCopy(source);
   if (x.length < 2 || y.length < 2) return x === y && x.length > 0 ? 1 : 0;
   const bx = bigrams(x);
   const by = bigrams(y);
   let common = 0;
   for (const [g, n] of bx) common += Math.min(n, by.get(g) ?? 0);
-  return (2 * common) / (x.length - 1 + (y.length - 1));
+  return common / (x.length - 1);
 }
 
 /**
