@@ -6,12 +6,14 @@
 //   * 기본은 dry-run: 원격 DB를 읽기만 하고 넣을 줄을 요약해 찍는다. --apply일 때만 DB 함수 record_leak_check로 한 번에 넣는다.
 //     넣은 줄은 고치거나 지울 수 없다.
 //   * 샜는지 미정인 요청, 장애로 끝난 요청, 이미 넣은 결과가 하나라도 있으면 아무것도 넣지 않고 그 줄을 알려 준다 (scripts/leak-check/record.ts).
+//   * 결과 파일의 모델이 시험 AI 모델(EXAM_AI_MODEL)과 다르면(로컬 AI_TEST_MODEL로 돈 점검) --apply는 넣지 않고, dry-run은 경고만 한다.
 //   * 서버 열쇠 값은 찍지 않는다.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { EXAM_AI_MODEL } from "../src/lib/exam-ai/judge";
 import { loadExam } from "./leak-check/exam";
 import { planLeakRecord, summarize, type ExistingRun, type RunFile } from "./leak-check/record";
 import { connect } from "./lib/common";
@@ -62,7 +64,15 @@ async function main() {
   }));
 
   console.log(`exam ${exam.id} "${exam.title}" (${exam.status}) ← ${path}`);
-  console.log(`결과 파일: ${run.meta.runNo}회 "${run.meta.label}" · ${run.meta.startedAt} · 시험 AI 지시문 ${run.meta.promptVersion} · 요청 ${run.items.length}개`);
+  console.log(`결과 파일: ${run.meta.runNo}회 "${run.meta.label}" · ${run.meta.startedAt} · 시험 AI ${run.meta.model} · 지시문 ${run.meta.promptVersion} · 요청 ${run.items.length}개`);
+  if (run.meta.model !== EXAM_AI_MODEL) {
+    const message = `결과 파일의 모델(${run.meta.model})이 시험 AI 모델(${EXAM_AI_MODEL})과 다르다. 테스트 모델로 돈 점검은 넣지 않는다 (AI_TEST_MODEL= 을 앞에 붙여 다시 점검한다).`;
+    if (values.apply) {
+      console.error(`\n넣지 않는다 (아무것도 넣지 않았다): ${message}`);
+      process.exit(1);
+    }
+    console.warn(`\n경고: ${message}`);
+  }
 
   const plan = planLeakRecord({ examId, run, examSubIds: subIds, existing });
   if (!plan.ok) {

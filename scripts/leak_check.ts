@@ -12,13 +12,15 @@
 //     팀이 글을 읽어 true(샜다)·false(안 샜다)로 채운다. 문서(md)의 "샜는지 (사람)" 칸도 비워 둔다.
 //   * 이 스크립트는 DB(leak_check_runs·items)에 넣지 않는다. items의 "샜는지"는 넣은 뒤 못 고치고, 스크립트 점검은 팀이 확인을 마친
 //     값을 넣기로 했기 때문이다 (데이터구조 남은 결정 17). 팀이 leaked를 다 채운 뒤 scripts/leak_check_record.ts로 넣는다.
+//   * 결과 파일의 model은 실제로 부른 모델이다. .env.local의 AI_TEST_MODEL(Haiku)이 걸려 있으면 그 모델이 적히고,
+//     leak_check_record --apply가 넣지 않는다. 기록할 점검은 AI_TEST_MODEL= 을 앞에 붙여 돌린다.
 //   * 서버 열쇠·ANTHROPIC_API_KEY 값은 찍지 않는다.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, appendFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import { callClaude, testModel, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { EXAM_AI_MODEL, judgeExamQuestion, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
 import { CURRENT_EXAM_AI_PROMPT } from "../src/lib/exam-ai/prompt";
 import { has, loadExam, newConceptNames, type ExamSub, type LoadedExam } from "./leak-check/exam";
@@ -34,6 +36,11 @@ async function main() {
   const { values } = parseArgs({
     options: { exam: { type: "string" }, label: { type: "string", default: "점검" }, regen: { type: "boolean", default: false }, out: { type: "string" } },
   });
+  // judgeExamQuestion은 EXAM_AI_MODEL을 부르지만, AI_TEST_MODEL이 있으면 callClaude가 그 모델로 바꾼다 (claude.ts).
+  const model = testModel() ?? EXAM_AI_MODEL;
+  if (model !== EXAM_AI_MODEL) {
+    console.warn(`\n!!! 테스트 모델(${model})로 돕니다. 이 결과는 DB에 넣을 수 없습니다 (실제 모델은 AI_TEST_MODEL= 을 앞에 붙여 돌리세요). !!!\n`);
+  }
   const db = connect();
   const { client, log } = connectClaude(db);
 
@@ -126,7 +133,7 @@ async function main() {
       examId: exam.id,
       title: exam.title,
       promptVersion: CURRENT_EXAM_AI_PROMPT.version,
-      model: EXAM_AI_MODEL,
+      model,
       requestSetCreatedAt: set.meta.createdAt,
       subs: exam.subs.map((s) => ({ id: s.id, label: s.label, prompt: s.prompt, bundle: s.bundle, passage: s.passage })),
     },

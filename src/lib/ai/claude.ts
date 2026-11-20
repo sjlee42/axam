@@ -141,8 +141,8 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<
   return { ok: true, message, latencyMs };
 }
 
-/** 로컬 동작 확인용 모델 (AI_TEST_MODEL). 배포본(VERCEL)에서는 없는 것으로 본다. */
-function testModel(): string | undefined {
+/** 로컬 동작 확인용 모델 (AI_TEST_MODEL). 배포본(VERCEL)에서는 없는 것으로 본다. 결과를 남기는 scripts가 섞이지 않게 확인할 때도 쓴다. */
+export function testModel(): string | undefined {
   if (process.env.VERCEL) return undefined;
   return process.env.AI_TEST_MODEL || undefined;
 }
