@@ -1,21 +1,9 @@
-// 시드 시험(대체 문항 페이브릿지)을 읽는다. 번역·확인 질문 견본 스크립트가 같이 쓴다.
-// (exam_ai_eval.ts 안에도 시험 AI용 읽기가 있다. 그쪽은 앱의 ask-repo 모양에 맞춘 것이라 그대로 뒀다.)
-import { createClient } from "@supabase/supabase-js";
-
-import type { Bundle, BundleRules, MaterialDoc } from "../../src/lib/exam-ai/judge";
+// 시드 시험(대체 문항 페이브릿지)을 견본 스크립트용 모양으로 읽는다 (제시문 하나, 소문항은 창 번호로). 번역·확인 질문·답안지 견본 스크립트가 같이 쓴다.
+// 시험 AI 견본(exam_ai_eval.ts)은 앱의 ask-repo 모양(leak-check/exam.ts loadExam)으로 읽는다.
+import type { Bundle, BundleRules } from "../../src/lib/exam-ai/judge";
 import type { FollowupKind } from "../../src/lib/exam-ai/followup";
-import { byPosition, materialTitle } from "../../src/lib/student/common";
-import type { Database } from "../../src/lib/supabase/database.types";
-
-export const SEED_TITLE = "[개발] 시범 시험 (대체 문항: 페이브릿지)";
-export type Db = ReturnType<typeof createClient<Database>>;
-
-export function connect(): Db {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY is not set (--env-file=.env.local)");
-  return createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-}
+import { byPosition } from "../../src/lib/student/common";
+import { loadExamRow, type Db } from "../lib/common";
 
 export type SeedExam = {
   id: number;
@@ -31,11 +19,7 @@ export type SeedExam = {
 };
 
 export async function loadSeedExam(db: Db): Promise<SeedExam> {
-  const { data: exams, error } = await db.from("exams").select("id, rulebooks (rules)").eq("title", SEED_TITLE);
-  if (error) throw new Error(`exams lookup failed: ${error.message}`);
-  if (!exams || exams.length !== 1) throw new Error(`expected 1 seed exam, found ${exams?.length ?? 0}`);
-  const examId = exams[0].id;
-  const rules = (exams[0].rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules;
+  const { id: examId, rules } = await loadExamRow(db, null);
 
   const questions = await db.from("questions").select("id, position, passage, subquestions (id, position, prompt, bundle)").eq("exam_id", examId);
   if (questions.error) throw new Error(`questions lookup failed: ${questions.error.message}`);
@@ -59,23 +43,3 @@ export async function loadSeedExam(db: Db): Promise<SeedExam> {
     rubric: rubric.data.map((r) => ({ subquestionId: r.subquestion_id, position: r.position, name: r.name, description: r.description })),
   };
 }
-
-/** 근거 자료 PDF (Storage에서). 큰 파일이라 필요한 스크립트만 부른다. */
-export async function loadMaterials(db: Db, examId: number): Promise<MaterialDoc[]> {
-  const materials = await db.from("materials").select("id, file_name, storage_path, material_pages (count)").eq("exam_id", examId).order("id");
-  if (materials.error) throw new Error(`materials lookup failed: ${materials.error.message}`);
-  const docs: MaterialDoc[] = [];
-  for (const m of materials.data) {
-    const pageCount = (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0;
-    const { data: blob, error } = await db.storage.from("materials").download(m.storage_path);
-    if (error) throw new Error(`materials download failed (${m.storage_path}): ${error.message}`);
-    docs.push({ materialId: m.id, title: materialTitle(m.file_name), pdfBase64: Buffer.from(await blob.arrayBuffer()).toString("base64"), pageCount });
-  }
-  if (docs.length === 0) throw new Error("seed exam has no materials (scripts/dev_upload_material.ts)");
-  return docs;
-}
-
-export const stampOf = (d: Date) => {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
-};

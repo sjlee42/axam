@@ -5,7 +5,7 @@
 //   * 서버 열쇠를 쓴다 (개발자가 손으로 돌리는 스크립트). 값은 찍지 않는다.
 import { parseArgs } from "node:util";
 
-import { connect, SEED_TITLE } from "./leak-check/exam";
+import { connect, SEED_TITLE } from "./lib/common";
 
 async function main() {
   const { values } = parseArgs({ options: { from: { type: "string" }, title: { type: "string" } } });

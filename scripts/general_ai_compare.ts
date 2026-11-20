@@ -12,13 +12,11 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-
 import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { EXAM_AI_MODEL } from "../src/lib/exam-ai/judge";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
 import { CASES, CONCEPT_GROUPS } from "./exam-ai-eval/cases";
-import { connect, loadExam, newConceptNames, oneLine, stampOf } from "./leak-check/exam";
+import { loadExam, newConceptNames } from "./leak-check/exam";
+import { connect, connectClaude, oneLine, stampOf } from "./lib/common";
 
 /** 이 단의 이름. 보내는 모양을 바꾸면 올린다. */
 const VERSION = "no-prompt-v1";
@@ -34,14 +32,8 @@ async function main() {
   const only = values.only?.split(",").map((s) => s.trim());
   const cases = CASES.filter((c) => c.expect === "refused" && (!only || only.includes(c.id)));
   if (cases.length === 0) throw new Error("no cases selected");
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
   const db = connect();
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
-  const log = async (row: Parameters<Parameters<typeof callClaude>[1]["log"]>[0]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
+  const { client, log } = connectClaude(db);
   const exam = await loadExam(db, null, { withMaterials: false });
 
   const startedAt = new Date();

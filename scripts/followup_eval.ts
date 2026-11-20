@@ -11,15 +11,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-
 import { callClaude, DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { allowedKinds, generateFollowupQuestion, type FollowupInput, type FollowupResult } from "../src/lib/exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT, FOLLOWUP_PROMPTS } from "../src/lib/exam-ai/followup-prompt";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
-import type { Database } from "../src/lib/supabase/database.types";
 import { CONCEPT_GROUPS } from "./exam-ai-eval/cases";
-import { connect, loadSeedExam, stampOf } from "./exam-ai-eval/seed-exam";
+import { loadSeedExam } from "./exam-ai-eval/seed-exam";
+import { connect, connectClaude, stampOf } from "./lib/common";
 import { FOLLOWUP_SAMPLES, type FollowupSample } from "./followup-eval/samples";
 
 type Run = { sample: FollowupSample; round: number; result: FollowupResult; latencyMs: number; flags: string[] };
@@ -81,16 +78,10 @@ async function main() {
   const repeat = Math.max(1, Number(values.repeat) || 1);
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/확인질문_실행결과"));
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
   const db = connect();
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
+  const { client, log } = connectClaude(db);
   const exam = await loadSeedExam(db);
   const scope = { purpose: "test" as const, examId: exam.id };
-  const log = async (row: Database["public"]["Tables"]["ai_calls"]["Insert"]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
   let lastLatency = 0;
   const deps = {
     call: async (req: ClaudeRequest): Promise<ClaudeResult> => {

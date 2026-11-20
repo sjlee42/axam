@@ -11,9 +11,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { createClient } from "@supabase/supabase-js";
-
 import type { Database } from "../src/lib/supabase/database.types";
+import { connect } from "./lib/common";
 
 /**
  * USD / 백만 토큰. 출처: https://platform.claude.com/docs/en/about-claude/pricing ("as of September 2026", 11.20에 읽음).
@@ -35,10 +34,7 @@ const PAGE = 1000;
 
 async function main() {
   const { values } = parseArgs({ options: { exam: { type: "string" }, since: { type: "string" }, until: { type: "string" }, out: { type: "string" } } });
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY is not set (--env-file=.env.local)");
-  const db = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const db = connect();
 
   const rows: Row[] = [];
   for (let from = 0; ; from += PAGE) {

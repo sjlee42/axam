@@ -17,8 +17,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-
 import { callClaude, DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import {
   backTranslate,
@@ -34,10 +32,9 @@ import {
 } from "../src/lib/exam-ai/translate";
 import { FOREIGN_LANGUAGES } from "../src/lib/languages";
 import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT, MEANING_CHECK_PROMPT } from "../src/lib/exam-ai/translate-prompt";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
 import { splitSentences } from "../src/lib/sentences";
-import type { Database } from "../src/lib/supabase/database.types";
-import { connect, loadMaterials, loadSeedExam, stampOf } from "./exam-ai-eval/seed-exam";
+import { loadSeedExam } from "./exam-ai-eval/seed-exam";
+import { connect, connectClaude, loadMaterials, stampOf } from "./lib/common";
 import { MEMOS, SAMPLES } from "./translate-eval/samples";
 
 const ALL_STEPS = ["glossary", "content", "answers", "tamper", "retranslate", "memo"] as const;
@@ -54,18 +51,12 @@ async function main() {
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/번역_실행결과"));
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
   const db = connect();
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
+  const { client, log } = connectClaude(db);
   const exam = await loadSeedExam(db);
   const scope = { purpose: "test" as const, examId: exam.id };
 
   const calls: CallLog[] = [];
-  const log = async (row: Database["public"]["Tables"]["ai_calls"]["Insert"]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
   const deps = {
     call: async (req: ClaudeRequest): Promise<ClaudeResult> => {
       const r = await callClaude(req, { client, log });

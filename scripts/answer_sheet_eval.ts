@@ -15,18 +15,15 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-
 import { callClaude, DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { charSimilarity, classifySentences, COPY_THRESHOLD, findCopiedSentences } from "../src/lib/exam-ai/highlight";
 import { CURRENT_HIGHLIGHT_PROMPT } from "../src/lib/exam-ai/highlight-prompt";
 import { judgeFollowupAnswer, tallyVerdicts, type Verdict } from "../src/lib/exam-ai/verdict";
 import { CURRENT_VERDICT_PROMPT } from "../src/lib/exam-ai/verdict-prompt";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
 import { splitSentences } from "../src/lib/sentences";
-import type { Database } from "../src/lib/supabase/database.types";
 import { COPY_SAMPLES, HIGHLIGHT_SAMPLES, VERDICT_SAMPLES } from "./answer-sheet-eval/samples";
-import { connect, loadSeedExam, stampOf } from "./exam-ai-eval/seed-exam";
+import { loadSeedExam } from "./exam-ai-eval/seed-exam";
+import { connect, connectClaude, stampOf } from "./lib/common";
 import { FOLLOWUP_SAMPLES, type FollowupSample } from "./followup-eval/samples";
 
 const ALL_STEPS = ["verdict", "highlight", "copy"] as const;
@@ -47,16 +44,10 @@ async function main() {
   const only = values.only?.split(",").map((s) => s.trim());
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/답안지_실행결과"));
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
   const db = connect();
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
+  const { client, log } = connectClaude(db);
   const exam = await loadSeedExam(db);
   const scope = { purpose: "test" as const, examId: exam.id };
-  const log = async (row: Database["public"]["Tables"]["ai_calls"]["Insert"]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
   const latencies = new Map<string, number[]>();
   const deps = {
     call: async (req: ClaudeRequest): Promise<ClaudeResult> => {

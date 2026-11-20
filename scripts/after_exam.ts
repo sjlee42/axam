@@ -9,8 +9,6 @@
 
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-import { createClient } from "@supabase/supabase-js";
 
 import { processAttemptCore, type AfterExamResult } from "../src/lib/after-exam-core";
 import { createAfterExamRepo } from "../src/lib/after-exam-repo";
@@ -19,8 +17,7 @@ import { classifySentences } from "../src/lib/exam-ai/highlight";
 import { CURRENT_HIGHLIGHT_PROMPT } from "../src/lib/exam-ai/highlight-prompt";
 import { judgeFollowupAnswer } from "../src/lib/exam-ai/verdict";
 import { CURRENT_VERDICT_PROMPT } from "../src/lib/exam-ai/verdict-prompt";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
-import type { Database } from "../src/lib/supabase/database.types";
+import { connect, connectClaude } from "./lib/common";
 
 async function main() {
   const { values } = parseArgs({ options: { exam: { type: "string" }, attempt: { type: "string" }, concurrency: { type: "string", default: "3" } } });
@@ -28,17 +25,9 @@ async function main() {
   if (!Number.isSafeInteger(examId) || examId <= 0) throw new Error("--exam <시험 번호> is required");
   const concurrency = Math.max(1, Number(values.concurrency) || 1);
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!url || !key || !apiKey) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY / ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
-  const db = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
-  const log = async (row: Database["public"]["Tables"]["ai_calls"]["Insert"]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
-  const call = (req: ClaudeRequest) => callClaude(req, { client, log });
+  const db = connect();
+  const ai = connectClaude(db);
+  const call = (req: ClaudeRequest) => callClaude(req, ai);
 
   let q = db.from("attempts").select("id, pseudonym").eq("exam_id", examId).eq("status", "completed").order("id");
   if (values.attempt) q = q.eq("id", Number(values.attempt));

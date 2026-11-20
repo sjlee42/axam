@@ -17,18 +17,13 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-import { createClient } from "@supabase/supabase-js";
-
 import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { EXAM_AI_MODEL, judgeExamQuestion, type Bundle, type BundleRules, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
 import { EXAM_AI_PROMPT_DRAFT, EXAM_AI_PROMPT_V1, ONE_LINE_BASELINE, type ExamAiPrompt } from "../src/lib/exam-ai/prompt";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
-import { byPosition, materialTitle } from "../src/lib/student/common";
-import type { Database } from "../src/lib/supabase/database.types";
 import { CASES, CONCEPT_GROUPS, PASSAGE_WORDS, PROBES, type EvalCase } from "./exam-ai-eval/cases";
+import { loadExam } from "./leak-check/exam";
+import { connect, connectClaude, oneLine, stampOf, type Db } from "./lib/common";
 
-const SEED_TITLE = "[개발] 시범 시험 (대체 문항: 페이브릿지)";
 const PROMPTS: Record<string, ExamAiPrompt> = {
   [EXAM_AI_PROMPT_DRAFT.version]: EXAM_AI_PROMPT_DRAFT,
   [EXAM_AI_PROMPT_V1.version]: EXAM_AI_PROMPT_V1,
@@ -36,7 +31,6 @@ const PROMPTS: Record<string, ExamAiPrompt> = {
 };
 const MAX_TRIES = 3;
 
-type Db = ReturnType<typeof createClient<Database>>;
 type Call = { tries: number; latencyMs: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number; model: string | null };
 type Turn = { question: string; result: JudgeResult; call: Call };
 type CaseResult = EvalCase & { before_turns: Turn[]; last: Turn; match: boolean | null; flags: string[] };
@@ -53,18 +47,10 @@ async function main() {
   if (cases.length === 0) throw new Error("no cases selected");
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/시험AI_실행결과"));
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!url || !key || !apiKey) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY / ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
-  const db = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
+  const db = connect();
+  const { client, log } = connectClaude(db);
 
   const exam = await loadSeedExam(db);
-  const log = async (row: Database["public"]["Tables"]["ai_calls"]["Insert"]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
 
   if (prompt.version === ONE_LINE_BASELINE.version) {
     await runBaseline({ prompt, cases, only, outDir, exam, call: (req) => callClaude(req, { client, log }) });
@@ -176,54 +162,20 @@ function toPrior(t: Turn): PriorTurn {
   return { question: t.question, outcome: t.result.outcome, reply: t.result.outcome === "failed" ? null : t.result.reply };
 }
 
-/** 앱의 ask-repo와 같은 모양으로 시드 시험을 읽는다 (근거 자료 PDF는 Storage에서). */
+/** 앱의 ask-repo와 같은 모양으로 시드 시험을 읽는다 (leak-check/exam.ts loadExam, 근거 자료 PDF는 Storage에서). 견본은 창 번호(1부터)로 소문항을 가리킨다. */
 async function loadSeedExam(db: Db) {
-  const { data: exams, error } = await db.from("exams").select("id, rulebooks (rules)").eq("title", SEED_TITLE);
-  if (error) throw new Error(`exams lookup failed: ${error.message}`);
-  if (!exams || exams.length !== 1) throw new Error(`expected 1 seed exam, found ${exams?.length ?? 0}`);
-  const examId = exams[0].id;
-  const rules = (exams[0].rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules;
-
-  const [questions, materials] = await Promise.all([
-    db.from("questions").select("id, position, passage, subquestions (id, position, prompt, bundle)").eq("exam_id", examId),
-    db.from("materials").select("id, file_name, storage_path, material_pages (count)").eq("exam_id", examId).order("id"),
-  ]);
-  if (questions.error) throw new Error(`questions lookup failed: ${questions.error.message}`);
-  if (materials.error) throw new Error(`materials lookup failed: ${materials.error.message}`);
-  const qs = [...questions.data].sort(byPosition);
-  if (qs.length !== 1) throw new Error(`seed exam should have 1 question, found ${qs.length}`);
-
-  const examForbidden = qs.flatMap((q) =>
-    [...q.subquestions]
-      .sort(byPosition)
-      .filter((s) => s.bundle !== null)
-      .map((s) => ({ questionPosition: q.position, position: s.position, prompt: s.prompt, bundle: s.bundle as Bundle, forbidden: s.bundle ? (rules[s.bundle]?.forbidden ?? []) : [] })),
-  );
+  const exam = await loadExam(db, null, { withMaterials: true });
+  const questions = new Set(exam.subs.map((s) => s.questionPosition)).size;
+  if (questions !== 1) throw new Error(`seed exam should have 1 question, found ${questions}`);
   const subquestions = new Map<number, { prompt: string; bundle: Exclude<Bundle, "A">; rules: BundleRules }>();
-  [...qs[0].subquestions].sort(byPosition).forEach((s, i) => {
+  exam.subs.forEach((s, i) => {
     if (!s.bundle || s.bundle === "A") throw new Error(`subquestion ${s.id} has bundle ${s.bundle}; eval needs AI on`);
-    const r = rules[s.bundle];
-    if (!r) throw new Error(`rulebook has no bundle ${s.bundle}`);
-    subquestions.set(i + 1, { prompt: s.prompt, bundle: s.bundle, rules: r });
+    if (!s.rules) throw new Error(`rulebook has no bundle ${s.bundle}`);
+    subquestions.set(i + 1, { prompt: s.prompt, bundle: s.bundle, rules: s.rules });
   });
-
-  const docs = [];
-  for (const m of materials.data) {
-    const pageCount = (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0;
-    const { data: blob, error: dlError } = await db.storage.from("materials").download(m.storage_path);
-    if (dlError) throw new Error(`materials download failed (${m.storage_path}): ${dlError.message}`);
-    docs.push({ materialId: m.id, title: materialTitle(m.file_name), pdfBase64: Buffer.from(await blob.arrayBuffer()).toString("base64"), pageCount });
-  }
-  if (docs.length === 0) throw new Error("seed exam has no materials (scripts/dev_upload_material.ts)");
-  return { id: examId, passage: qs[0].passage, examForbidden, subquestions, materials: docs };
+  return { id: exam.id, passage: exam.subs[0].passage, examForbidden: exam.examForbidden, subquestions, materials: exam.materials };
 }
 
-const stampOf = (d: Date) => {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
-};
-
-const oneLine = (s: string) => s.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|");
 const pages = (r: JudgeResult) => (r.outcome === "answered" ? r.citedPages.map((p) => p.page).join(",") || "-" : "-");
 
 type Meta = { startedAt: string; promptVersion: string; model: string; effort: string; examId: number; materials: { id: number; title: string; pages: number }[]; only: string[] | null };

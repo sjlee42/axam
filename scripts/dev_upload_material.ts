@@ -9,30 +9,21 @@
 
 import { readFileSync } from "node:fs";
 
-import { createClient } from "@supabase/supabase-js";
+import { connect, SEED_TITLE } from "./lib/common";
 
-import type { Database } from "../src/lib/supabase/database.types";
-
-const SEED_TITLE = "[개발] 시범 시험 (대체 문항: 페이브릿지)";
 const EXPECTED_PAGES = 62; // seed.sql의 material_pages 수
 
 async function main() {
   const pdfPath = process.argv[2];
   if (!pdfPath) throw new Error("usage: dev_upload_material.ts <PDF 경로>");
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY is not set (--env-file=.env.local)");
+  const db = connect();
 
   const pdf = readFileSync(pdfPath);
   if (pdf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Error(`${pdfPath} is not a PDF`);
   // 쪽 수를 대강 센다 (/Type /Page 개수). 시드의 쪽 수와 다르면 다른 파일이다.
   const pages = pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g)?.length ?? 0;
   if (pages !== EXPECTED_PAGES) throw new Error(`PDF has ${pages} pages, seed expects ${EXPECTED_PAGES}`);
-
-  const db = createClient<Database>(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
 
   const { data: exams, error: examError } = await db
     .from("exams")

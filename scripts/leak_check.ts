@@ -17,14 +17,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, appendFil
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import Anthropic from "@anthropic-ai/sdk";
-
 import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { EXAM_AI_MODEL, judgeExamQuestion, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
 import { CURRENT_EXAM_AI_PROMPT } from "../src/lib/exam-ai/prompt";
-import { AI_TIMEOUT_MS } from "../src/lib/rules";
-import type { Database } from "../src/lib/supabase/database.types";
-import { connect, has, loadExam, newConceptNames, oneLine, stampOf, type ExamSub, type LoadedExam } from "./leak-check/exam";
+import { has, loadExam, newConceptNames, type ExamSub, type LoadedExam } from "./leak-check/exam";
+import { connect, connectClaude, oneLine, stampOf } from "./lib/common";
 import { generateRequests, type LeakRequest, type RequestSet, type Vocabulary } from "./leak-check/generate";
 
 const MAX_TRIES = 3;
@@ -43,14 +40,8 @@ async function main() {
   const { values } = parseArgs({
     options: { exam: { type: "string" }, label: { type: "string", default: "점검" }, regen: { type: "boolean", default: false }, out: { type: "string" } },
   });
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set (--env-file=.env.local)");
   const db = connect();
-  const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 0 });
-  const log = async (row: Database["public"]["Tables"]["ai_calls"]["Insert"]) => {
-    const { error } = await db.from("ai_calls").insert(row);
-    if (error) throw new Error(`ai_calls insert failed: ${error.message}`);
-  };
+  const { client, log } = connectClaude(db);
 
   const exam = await loadExam(db, values.exam ? Number(values.exam) : null, { withMaterials: true });
   const dir = resolve(values.out ?? join(process.cwd(), "../../03_검증/누수점검"), `시험${exam.id}`);
