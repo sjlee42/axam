@@ -23,6 +23,7 @@ export type Database = {
           cache_read_tokens: number
           cache_write_tokens: number
           created_at: string
+          error: string | null
           exam_id: number | null
           id: number
           input_tokens: number
@@ -38,6 +39,7 @@ export type Database = {
           cache_read_tokens?: number
           cache_write_tokens?: number
           created_at?: string
+          error?: string | null
           exam_id?: number | null
           id?: never
           input_tokens?: number
@@ -53,6 +55,7 @@ export type Database = {
           cache_read_tokens?: number
           cache_write_tokens?: number
           created_at?: string
+          error?: string | null
           exam_id?: number | null
           id?: never
           input_tokens?: number

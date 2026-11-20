@@ -63,6 +63,7 @@ describe("Claude 호출", () => {
         cache_write_tokens: 150,
         latency_ms: 250,
         ok: true,
+        error: null,
       },
     ]);
   });
@@ -141,30 +142,43 @@ describe("Claude 호출", () => {
     const rows: Row[] = [];
     const r = await callClaude(examReq(), { client, log: async (row) => void rows.push(row) });
     expect(r).toMatchObject({ ok: false, failure: "refused" });
-    expect(rows[0]).toMatchObject({ ok: false, input_tokens: 1200 });
+    expect(rows[0]).toMatchObject({ ok: false, input_tokens: 1200, error: "refusal" });
   });
 
   const overloaded = () =>
     APIError.generate(529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, "Overloaded", new Headers());
 
+  const credit = "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+
   it.each([
-    ["timeout", () => new APIConnectionTimeoutError()],
-    ["connection", () => new APIConnectionError({ message: "socket hang up" })],
-    ["rate_limited", () => APIError.generate(429, { type: "error", error: { type: "rate_limit_error", message: "slow" } }, "slow", new Headers())],
-    ["overloaded", overloaded],
-    ["api_error", () => APIError.generate(500, { type: "error", error: { type: "api_error", message: "boom" } }, "boom", new Headers())],
-    ["api_error", () => APIError.generate(400, { type: "error", error: { type: "invalid_request_error", message: "bad" } }, "bad", new Headers())],
-    ["api_error", () => new TypeError("unexpected")],
-  ] as const)("오류는 예외 대신 실패 '%s'로 돌려주고, 토큰 0으로 실패를 남긴다", async (failure, makeError) => {
+    ["timeout", () => new APIConnectionTimeoutError(), "timeout"],
+    ["connection", () => new APIConnectionError({ message: "socket hang up" }), "connection: socket hang up"],
+    ["rate_limited", () => APIError.generate(429, { type: "error", error: { type: "rate_limit_error", message: "slow" } }, "slow", new Headers()), "429 rate_limit_error: slow"],
+    ["overloaded", overloaded, "529 overloaded_error: Overloaded"],
+    ["api_error", () => APIError.generate(500, { type: "error", error: { type: "api_error", message: "boom" } }, "boom", new Headers()), "500 api_error: boom"],
+    ["api_error", () => APIError.generate(400, { type: "error", error: { type: "invalid_request_error", message: credit } }, credit, new Headers()), `400 invalid_request_error: ${credit}`],
+    ["api_error", () => new TypeError("unexpected"), "TypeError: unexpected"],
+  ] as const)("오류는 예외 대신 실패 '%s'로 돌려주고, 토큰 0과 원인으로 실패를 남긴다", async (failure, makeError, error) => {
     const { client } = fakeClient(async () => {
       throw makeError();
     });
     const rows: Row[] = [];
     const r = await callClaude(examReq(), { client, log: async (row) => void rows.push(row), now: clock(0, 30_000) });
-    expect(r).toEqual({ ok: false, failure, latencyMs: 30_000 });
+    expect(r).toEqual({ ok: false, failure, latencyMs: 30_000, error });
     expect(rows).toEqual([
-      expect.objectContaining({ ok: false, input_tokens: 0, output_tokens: 0, latency_ms: 30_000, model: "claude-sonnet-5-5" }),
+      expect.objectContaining({ ok: false, input_tokens: 0, output_tokens: 0, latency_ms: 30_000, model: "claude-sonnet-5-5", error }),
     ]);
+  });
+
+  it("긴 에러 메시지는 200자 안으로 잘라 남긴다", async () => {
+    const long = "x".repeat(500);
+    const { client } = fakeClient(async () => {
+      throw APIError.generate(400, { type: "error", error: { type: "invalid_request_error", message: long } }, long, new Headers());
+    });
+    const rows: Row[] = [];
+    await callClaude(examReq(), { client, log: async (row) => void rows.push(row) });
+    expect(rows[0].error).toHaveLength(200);
+    expect(rows[0].error?.startsWith("400 invalid_request_error: xxx")).toBe(true);
   });
 
   it("기록이 실패해도(DB 장애) 학생에게 갈 결과는 그대로 돌려준다", async () => {

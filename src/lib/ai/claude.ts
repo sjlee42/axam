@@ -3,6 +3,7 @@
 //
 // 약속
 //   * 모든 호출을 ai_calls에 한 줄 남긴다 (용도·지시문 버전·토큰·지연·성공 여부). 실패해도 남긴다.
+//     실패하면 원인(HTTP status·에러 type·메시지)을 error에 200자 안으로 남긴다. 보낸 내용은 넣지 않는다.
 //   * 시간 제한 30초 (AI_TIMEOUT_MS). 넘으면 실패('timeout')로 돌려준다. 예외를 밖으로 던지지 않는다.
 //     시험 중이 아닌 준비 작업(개념어 대응표, 누수 점검 요청 만들기)만 timeoutMs로 늘린다.
 //   * 보내는 내용에는 가명 ID만 넣는다. 실명표(attempt_identities)를 읽는 코드는 이 길에 두지 않는다.
@@ -63,7 +64,7 @@ export type ClaudeRequest = AiCallScope & {
 
 export type ClaudeResult =
   | { ok: true; message: BetaMessage; latencyMs: number }
-  | { ok: false; failure: AiFailure; latencyMs: number };
+  | { ok: false; failure: AiFailure; latencyMs: number; /** ai_calls.error와 같은 값 (점검 스크립트가 찍는다). */ error?: string };
 
 export type ClaudeDeps = {
   client: Anthropic;
@@ -84,6 +85,7 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<
 
   let message: BetaMessage | null = null;
   let failure: AiFailure | null = null;
+  let error: string | null = null;
   try {
     message = await deps.client.beta.messages.create(
       {
@@ -106,9 +108,13 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<
       },
       { timeout: req.timeoutMs ?? AI_TIMEOUT_MS, maxRetries: 0 },
     );
-    if (message.stop_reason === "refusal") failure = "refused";
+    if (message.stop_reason === "refusal") {
+      failure = "refused";
+      error = "refusal";
+    }
   } catch (e) {
     failure = classifyError(e);
+    error = describeError(e);
   }
   const latencyMs = now() - started;
 
@@ -125,9 +131,10 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<
     cache_write_tokens: usage?.cache_creation_input_tokens ?? 0,
     latency_ms: latencyMs,
     ok: failure === null,
+    error,
   });
 
-  if (failure !== null || message === null) return { ok: false, failure: failure ?? "api_error", latencyMs };
+  if (failure !== null || message === null) return { ok: false, failure: failure ?? "api_error", latencyMs, error: error ?? undefined };
   return { ok: true, message, latencyMs };
 }
 
@@ -150,6 +157,17 @@ function classifyError(e: unknown): AiFailure {
     if (e.status === 529) return "overloaded";
   }
   return "api_error";
+}
+
+/** ai_calls.error에 넣을 실패 원인. 예: "400 invalid_request_error: Your credit balance is too low ...", "timeout". */
+const ERROR_MAX = 200;
+function describeError(e: unknown): string {
+  let s: string;
+  if (e instanceof APIConnectionTimeoutError) s = "timeout";
+  else if (e instanceof APIConnectionError) s = `connection: ${e.message}`;
+  else if (e instanceof APIError) s = `${e.status ?? "-"} ${e.type ?? "unknown"}: ${e.apiMessage ?? e.message}`;
+  else s = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  return s.length > ERROR_MAX ? s.slice(0, ERROR_MAX - 1) + "…" : s;
 }
 
 /** 기록이 실패해도(DB 장애) 결과는 그대로 돌려준다. 빠진 기록은 서버 로그로 남긴다. */
