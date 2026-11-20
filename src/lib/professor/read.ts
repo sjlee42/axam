@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import type { Database } from "../supabase/database.types";
 import { createProfessorClient, type ProfessorClient } from "../supabase/professor";
 import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
+import { cluesOpen, type Confidence } from "./confidence-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 
@@ -93,6 +94,16 @@ export type AnswerSheet = {
   exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };
   attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null };
   questions: SheetQuestion[];
+  /** 확신 전·후 (응시마다 한 쌍). */
+  confidence: Confidence;
+  /** 소문항 번호 → 단서. 채점할 수 있는 답안지에서 "전"을 적기 전에는 null (읽지도 보내지도 않는다, confidence-core). */
+  clues: Map<number, SheetClues> | null;
+};
+
+/** 답안 한 칸의 단서: 시험 AI 대화(오래된 것부터)와 확인 질문·답변. 하이라이트·확인 답 일치는 C-5 뒤 항목에서 더한다. */
+export type SheetClues = {
+  aiTurns: { question: string; outcome: string; reason: string | null; reply: string | null; reported: boolean }[];
+  followup: { kind: Database["public"]["Enums"]["followup_kind"]; question: string; quoted: string | null; answer: string | null } | null;
 };
 
 /** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
@@ -159,11 +170,53 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     ),
   });
 
+  const { data: confidenceRow, error: confidenceError } = await db
+    .from("work_sessions")
+    .select("confidence_before, confidence_after")
+    .eq("attempt_id", attemptId)
+    .eq("stage", "grading")
+    .not("confidence_before", "is", null)
+    .maybeSingle();
+  if (confidenceError) throw confidenceError;
+  const confidence: Confidence = { before: confidenceRow?.confidence_before ?? null, after: confidenceRow?.confidence_after ?? null };
+  const open = cluesOpen(attempt.exams.status, attempt.status, confidence);
+
   return {
     exam: attempt.exams,
     attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language },
     questions,
+    confidence,
+    clues: open ? await loadClues(db, answersRes.data) : null,
   };
+}
+
+async function loadClues(db: ProfessorClient, answers: { id: number; subquestion_id: number }[]): Promise<Map<number, SheetClues>> {
+  const ids = answers.map((a) => a.id);
+  if (ids.length === 0) return new Map();
+  const [turns, followups, followupAnswers] = await Promise.all([
+    db.from("ai_turns").select("answer_id, question, outcome, reason, reply, ai_refusal_reports (ai_turn_id)").in("answer_id", ids).order("id"),
+    db.from("followup_questions").select("answer_id, kind, body, sentences!followup_questions_sentence_id_answer_id_fkey (body)").in("answer_id", ids),
+    // 확인 답변 = 확인 질문 칸의 가장 최근 줄. 칸마다 한 줄이면 되지만 자동 저장 줄이 적어(10분) 한 번에 받아 고른다.
+    db.from("answer_revisions").select("id, answer_id, body").in("answer_id", ids).eq("is_followup", true).order("id"),
+  ]);
+  if (turns.error) throw turns.error;
+  if (followups.error) throw followups.error;
+  if (followupAnswers.error) throw followupAnswers.error;
+
+  const lastAnswer = new Map<number, string>();
+  for (const r of followupAnswers.data) lastAnswer.set(r.answer_id, r.body);
+  const out = new Map<number, SheetClues>();
+  for (const a of answers) {
+    const f = followups.data.find((x) => x.answer_id === a.id);
+    const quoted = f?.sentences as unknown as { body: string } | null | undefined;
+    out.set(a.subquestion_id, {
+      aiTurns: turns.data
+        .filter((t) => t.answer_id === a.id)
+        .map((t) => ({ question: t.question, outcome: t.outcome, reason: t.reason, reply: t.reply, reported: t.ai_refusal_reports !== null })),
+      followup: f ? { kind: f.kind, question: f.body, quoted: quoted?.body ?? null, answer: lastAnswer.get(a.id) ?? null } : null,
+    });
+  }
+  return out;
 }
 
 export type ExamSetup = {

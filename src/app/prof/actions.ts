@@ -7,6 +7,7 @@ import { parseLoginForm } from "@/lib/professor/auth-core";
 import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
 import type { IssueResult } from "@/lib/professor/codes-core";
+import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import {
@@ -15,6 +16,7 @@ import {
   deleteMaterial,
   issueAccessCodes,
   prepareMaterialUpload,
+  recordConfidence,
   registerMaterial,
   saveExamSetup,
   saveScore,
@@ -159,4 +161,9 @@ export async function startSetupSessionAction(input: { examId: number }): Promis
     if (!(e instanceof ProfessorAuthError)) console.error("startSetupSessionAction", e);
     return { sessionId: null };
   }
+}
+
+/** 확신 전·후 적기. 적으면 답안지를 다시 그린다 (전을 적으면 서버가 단서를 보내기 시작한다). */
+export async function recordConfidenceAction(input: { attemptId: number; phase: "before" | "after"; value: number }): Promise<ConfidenceResult | Failed> {
+  return guarded("recordConfidenceAction", () => recordConfidence(input), refreshIfOk);
 }

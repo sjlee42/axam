@@ -642,6 +642,28 @@ select pg_temp.check_error('21m 교수 로그인으로 직접 부르기',
   pg_temp.issue('[{"access_code": "T-S1-CODE-H8", "pseudonym": "S-H8", "student_no": "20260112"}]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
 -- ============================================================
+-- ㉒ 확신 전·후 (C-5 2, confidence-core가 기대는 규칙)
+--    전은 가장 최근 채점 기록 줄에 적는다. 끝난 줄에도 비어 있으면 한 번 적을 수 있어야 한다 (점수를 다 넣은 뒤 다시 연 답안지).
+-- ============================================================
+insert into public.work_sessions (attempt_id, stage, started_at, ended_at)
+  values (pg_temp.att('T-INPROG-01'), 'grading', now() - interval '10 minutes', now() - interval '5 minutes');
+insert into public.work_sessions (attempt_id, stage) values (pg_temp.att('T-INPROG-01'), 'grading');
+create function pg_temp.ws(p_nth integer) returns bigint language sql as
+$$ select id from public.work_sessions where attempt_id = pg_temp.att('T-INPROG-01') and stage = 'grading' order by id offset p_nth - 1 limit 1 $$;
+select pg_temp.check_error('22a 전 없이 후',
+  format('update public.work_sessions set confidence_after = 3 where id = %s', pg_temp.ws(2)), 'violates check constraint');
+select pg_temp.check_ok('22b 끝난 줄에 전 적기',
+  format('update public.work_sessions set confidence_before = 2 where id = %s', pg_temp.ws(1)));
+select pg_temp.check_error('22c 같은 응시의 다른 줄에 전 (응시마다 한 쌍)',
+  format('update public.work_sessions set confidence_before = 4 where id = %s', pg_temp.ws(2)), 'work_sessions_confidence_once_idx');
+select pg_temp.check_ok('22d 전을 적은 줄에 후',
+  format('update public.work_sessions set confidence_after = 5 where id = %s', pg_temp.ws(1)));
+select pg_temp.check_error('22e 적은 확신 고치기',
+  format('update public.work_sessions set confidence_before = 3 where id = %s', pg_temp.ws(1)), 'already written');
+select pg_temp.check_error('22f 6점',
+  format('update public.work_sessions set confidence_before = 6 where id = %s', pg_temp.ws(2)), 'violates check constraint');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$

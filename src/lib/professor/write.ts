@@ -8,6 +8,7 @@ import { createSubmitRepo } from "../student/exam-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
 import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
+import { recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
 import {
   classifySetupError,
@@ -279,6 +280,70 @@ export async function startGrading(input: { attemptId: number }): Promise<{ ok: 
 }
 
 type ProfessorWriteResultError = Extract<ProfessorWriteResult, { ok: false }>;
+
+/** 확신 전·후 적기 (confidence-core). */
+export async function recordConfidence(input: { attemptId: unknown; phase: unknown; value: unknown }): Promise<ConfidenceResult> {
+  return recordConfidenceCore(input, confidenceRepo(await requireProfessor()));
+}
+
+/** 읽기는 교수의 로그인 정보로, 적기는 서버 열쇠로. 적을 때 비어 있는 칸에만 적어 두 요청이 겹쳐도 하나만 남는다. */
+function confidenceRepo(professor: Professor): ConfidenceRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findAttempt(attemptId) {
+      const { data, error } = await db.from("attempts").select("status, exams!inner (status)").eq("id", attemptId).maybeSingle();
+      if (error) throw error;
+      return data ? { examStatus: data.exams.status, attemptStatus: data.status } : null;
+    },
+    async findConfidenceRow(attemptId) {
+      const { data, error } = await db
+        .from("work_sessions")
+        .select("id, confidence_before, confidence_after")
+        .eq("attempt_id", attemptId)
+        .eq("stage", "grading")
+        .not("confidence_before", "is", null)
+        .maybeSingle();
+      if (error) throw error;
+      return data && data.confidence_before !== null ? { sessionId: data.id, before: data.confidence_before, after: data.confidence_after } : null;
+    },
+    async latestSession(attemptId) {
+      const { data, error } = await db
+        .from("work_sessions")
+        .select("id")
+        .eq("attempt_id", attemptId)
+        .eq("stage", "grading")
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.id ?? null;
+    },
+    async setBefore(sessionId, value) {
+      const { data, error } = await admin
+        .from("work_sessions")
+        .update({ confidence_before: value })
+        .eq("id", sessionId)
+        .is("confidence_before", null)
+        .select("id");
+      // 같은 응시의 다른 줄에 먼저 적혔으면 응시마다 한 쌍 규칙(work_sessions_confidence_once_idx)이 막는다.
+      if (error?.code === "23505") return false;
+      if (error) throw error;
+      return data.length === 1;
+    },
+    async setAfter(sessionId, value) {
+      const { data, error } = await admin
+        .from("work_sessions")
+        .update({ confidence_after: value })
+        .eq("id", sessionId)
+        .not("confidence_before", "is", null)
+        .is("confidence_after", null)
+        .select("id");
+      if (error) throw error;
+      return data.length === 1;
+    },
+  };
+}
 
 /** 확인(find·all)은 교수의 로그인 정보로, 쓰기(insert·end)는 서버 열쇠로 (서버 규칙 4). */
 function gradingRepo(professor: Professor): GradingRepo {

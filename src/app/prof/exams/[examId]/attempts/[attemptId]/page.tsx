@@ -1,14 +1,17 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { nextPhase } from "@/lib/professor/confidence-core";
 import { canGrade } from "@/lib/professor/grading-core";
-import { getAnswerSheet } from "@/lib/professor/read";
+import { getAnswerSheet, type SheetClues } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
+import { ConfidencePanel } from "./confidence-panel";
 import { GradingSession, ScoreForm } from "./score-form";
 
-// S5 답안지 (C-5 1): 문항·채점 기준, 제출한 원문, 점수 넣기. 하이라이트·확인 답 일치·번역은 C-5 뒤 항목에서 더한다.
+// S5 답안지 (C-5 1·2): 문항·채점 기준, 제출한 원문, 점수 넣기, 확신 전·후와 단서. 하이라이트·확인 답 일치·번역은 C-5 뒤 항목에서 더한다.
+// 단서(AI 대화·확인 질문과 답변)는 채점할 수 있는 답안지에서 "전" 확신을 적은 뒤에만 서버가 보낸다 (confidence-core).
 // AI가 점수를 제안하거나 미리 채우지 않는다 (FRD 9절).
 export default function AnswerSheetPage({ params }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (
@@ -26,8 +29,9 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
   const p = await params;
   const sheet = await getAnswerSheet(professor, Number(p.examId), Number(p.attemptId));
   if (!sheet) return <NotFound />;
-  const { exam, attempt, questions } = sheet;
+  const { exam, attempt, questions, confidence, clues } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
+  const phase = nextPhase(exam.status, attempt.status, confidence);
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
@@ -47,6 +51,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
         </p>
       )}
       <GradingSession attemptId={attempt.attemptId} enabled={gradable}>
+        {phase === "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
         {questions.map((q) => (
           <section key={q.position} className="flex flex-col gap-4">
             {questions.length > 1 && <h2 className="text-lg font-semibold">{profText.question(q.position)}</h2>}
@@ -89,6 +94,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                     </ul>
                   </div>
                 </div>
+                {clues ? <Clues clues={clues.get(s.subquestionId)} /> : <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>}
                 {s.answer && (
                   <ScoreForm
                     answerId={s.answer.answerId}
@@ -102,7 +108,67 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
             ))}
           </section>
         ))}
+        {phase !== "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
       </GradingSession>
+    </div>
+  );
+}
+
+function Clues({ clues }: { clues: SheetClues | undefined }) {
+  if (!clues) return null;
+  const { aiTurns, followup } = clues;
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <details className="rounded-md border border-zinc-200 px-4 py-2">
+        <summary className="cursor-pointer font-medium text-zinc-700">{profText.aiTurnsTitle(aiTurns.length)}</summary>
+        {aiTurns.length === 0 ? (
+          <p className="mt-2 text-zinc-500">{profText.noAiTurns}</p>
+        ) : (
+          <ol className="mt-2 flex flex-col gap-3">
+            {aiTurns.map((t, i) => (
+              <li key={i} className="flex flex-col gap-1 border-t border-zinc-100 pt-2 first:border-t-0 first:pt-0">
+                <p>
+                  <span className="mr-2 font-mono text-xs text-zinc-400">{i + 1}</span>
+                  <span className="whitespace-pre-wrap">{t.question}</span>
+                </p>
+                <p className={t.outcome === "refused" ? "text-amber-800" : t.outcome === "failed" ? "text-red-700" : "text-zinc-500"}>
+                  {profText.aiOutcome[t.outcome] ?? t.outcome}
+                  {t.reported && ` · ${profText.aiReported}`}
+                </p>
+                {t.reply && <p className="whitespace-pre-wrap rounded bg-zinc-50 p-2 text-zinc-700">{t.reply}</p>}
+                {t.reason && (
+                  <p className="text-xs text-zinc-500">
+                    {profText.aiReason}: {t.reason}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </details>
+      <div className="rounded-md border border-zinc-200 px-4 py-3">
+        <p className="mb-2 font-medium text-zinc-700">{profText.followupTitle}</p>
+        {!followup ? (
+          <p className="text-zinc-500">{profText.noFollowup}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {followup.quoted && (
+              <p className="border-l-2 border-zinc-300 pl-3 text-zinc-600">
+                <span className="mr-2 text-xs text-zinc-400">{profText.followupQuoted}</span>
+                {followup.quoted}
+              </p>
+            )}
+            <p>
+              <span className="mr-2 text-xs text-zinc-400">{profText.followupKinds[followup.kind]}</span>
+              {followup.question}
+            </p>
+            <p className="whitespace-pre-wrap rounded bg-zinc-50 p-2">
+              <span className="mr-2 text-xs text-zinc-400">{profText.followupAnswer}</span>
+              {followup.answer || <span className="text-zinc-400">{profText.noFollowupAnswer}</span>}
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

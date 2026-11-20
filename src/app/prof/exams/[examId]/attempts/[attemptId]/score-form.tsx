@@ -36,6 +36,12 @@ export function GradingSession({ attemptId, enabled, children }: { attemptId: nu
   return <SessionContext value={session}>{children}</SessionContext>;
 }
 
+/** 지금 열린 채점 기록을 기다린다 (확신 "전"은 그 줄에 적힌다: 답안지를 열자마자 적어도 기록이 먼저 생기게). */
+export function useGradingSession(): () => Promise<number | null> {
+  const session = useContext(SessionContext);
+  return () => session.current ?? Promise.resolve(null);
+}
+
 const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function ScoreForm({
