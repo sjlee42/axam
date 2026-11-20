@@ -6,6 +6,8 @@ import { PDFDocument } from "pdf-lib";
 
 import { createClaudeCall } from "../ai/server";
 import { runAttemptTranslation } from "../attempt-translation";
+import { splitRubric as splitRubricText } from "../exam-ai/rubric-split";
+import { CURRENT_RUBRIC_SPLIT_PROMPT } from "../exam-ai/rubric-split-prompt";
 import { translateContent } from "../exam-ai/translate";
 import { CONTENT_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
 import { createSubmitRepo } from "../student/exam-repo";
@@ -17,6 +19,7 @@ import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type D
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "./extension-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
 import { assignHighlightsCore, splitRow, type AssignResult, type HighlightsRepo } from "./highlights-core";
+import { splitRubricCore, type RubricSplitResult } from "./rubric-split-core";
 import {
   classifySetupError,
   DEFAULT_DURATION_MINUTES,
@@ -598,6 +601,19 @@ export async function createExam(input: { title: unknown; durationMinutes?: unkn
 /** S1 저장 (문항·소문항·채점 기준·묶음·공통 확인 질문·시험 제목과 시간). 작성 중이면 전부, 점검 중이면 묶음만. */
 export async function saveExamSetup(input: { examId: unknown; doc: unknown }): Promise<SetupSaveResult> {
   return saveSetupCore(input, setupRepo(await requireProfessor()));
+}
+
+/**
+ * [AI로 나누기] (rubric-split-core): 채점 기준 문장을 항목으로 나눠 제안한다. DB에는 쓰지 않는다 (ai_calls 기록만).
+ * 시험 확인은 설정 저장과 같은 findExam (교수의 로그인 정보로).
+ */
+export async function splitRubric(input: { examId: unknown; sentence: unknown; passage: unknown; prompt: unknown }): Promise<RubricSplitResult> {
+  const professor = await requireProfessor();
+  const call = createClaudeCall(createAdminClient());
+  return splitRubricCore(input, setupRepo(professor), {
+    prompt: CURRENT_RUBRIC_SPLIT_PROMPT,
+    split: (inp, scope) => splitRubricText(inp, scope, { call }),
+  });
 }
 
 /** 확인(findExam·loadDoc)은 교수의 로그인 정보로, 쓰기(save)는 서버 열쇠로 (서버 규칙 4). */

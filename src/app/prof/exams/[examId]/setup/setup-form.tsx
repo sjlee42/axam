@@ -15,9 +15,10 @@ import {
   type Rulebook,
   type SetupDoc,
 } from "@/lib/professor/setup-core";
+import type { RubricSuggestion } from "@/lib/professor/rubric-split-core";
 import type { Database } from "@/lib/supabase/database.types";
 
-import { saveExamSetupAction, startSetupSessionAction, type SetupActionResult } from "../../../actions";
+import { saveExamSetupAction, splitRubricAction, startSetupSessionAction, type SetupActionResult } from "../../../actions";
 import { profText } from "../../../text";
 import { StatusPanel } from "./status-panel";
 
@@ -25,7 +26,7 @@ type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
 // 화면이 들고 있는 모양: 숫자 칸은 입력 중인 글 그대로(빈 칸, "1." 등), 줄마다 React용 key.
 // 번호(id)가 없는 줄은 새 줄이다. 저장하면 서버가 다시 읽은 설정(번호 포함)으로 통째로 바꿔 끼운다.
-type RubricF = { key: string; id: number | null; name: string; description: string; points: string };
+type RubricF = { key: string; id: number | null; name: string; description: string; points: string; aiSuggested: boolean };
 type FollowupF = { key: string; id: number | null; kind: FollowupKind; body: string };
 type SubF = {
   key: string;
@@ -59,7 +60,14 @@ function toForm(doc: SetupDoc): DocF {
         charLimit: String(s.charLimit),
         bundle: s.bundle,
         aiQuestionLimit: String(s.aiQuestionLimit),
-        rubric: s.rubric.map((r) => ({ key: keyOf("r", r.id), id: r.id, name: r.name, description: r.description, points: String(r.points) })),
+        rubric: s.rubric.map((r) => ({
+          key: keyOf("r", r.id),
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          points: String(r.points),
+          aiSuggested: r.aiSuggested,
+        })),
         commonFollowups: s.commonFollowups.map((f) => ({ key: keyOf("f", f.id), id: f.id, kind: f.kind, body: f.body })),
       })),
     })),
@@ -81,7 +89,7 @@ function fromForm(f: DocF): SetupDoc {
         charLimit: num(s.charLimit),
         bundle: s.bundle,
         aiQuestionLimit: num(s.aiQuestionLimit),
-        rubric: s.rubric.map((r) => ({ id: r.id, name: r.name, description: r.description, points: num(r.points) })),
+        rubric: s.rubric.map((r) => ({ id: r.id, name: r.name, description: r.description, points: num(r.points), aiSuggested: r.aiSuggested })),
         commonFollowups: s.commonFollowups.map((x) => ({ id: x.id, kind: x.kind, body: x.body })),
       })),
     })),
@@ -97,6 +105,19 @@ const pointsOk = (s: string) => {
   return Number.isFinite(n) && n >= L.rubricPoints.min && n <= L.rubricPoints.max && Math.abs(n * 10 - Math.round(n * 10)) < 1e-9;
 };
 
+const emptyRubric = (): RubricF => ({ key: newKey(), id: null, name: "", description: "", points: "", aiSuggested: false });
+/** 손대지 않은 빈 줄 (새 소문항에 처음 놓이는 줄 등). [AI로 나누기]는 이런 줄만 있으면 묻지 않고 바꿔 넣는다. */
+const isBlankRubric = (r: RubricF) => r.name.trim() === "" && r.description.trim() === "" && r.points.trim() === "";
+/** AI 제안 → 폼의 새 줄. 배점이 없으면 빈 칸이라 교수가 채우기 전에는 저장되지 않는다. 출처(aiSuggested)는 고쳐도 남는다. */
+const suggestionRow = (it: RubricSuggestion): RubricF => ({
+  key: newKey(),
+  id: null,
+  name: it.name,
+  description: it.description,
+  points: it.points === null ? "" : String(it.points),
+  aiSuggested: true,
+});
+
 const emptySub = (): SubF => ({
   key: newKey(),
   id: null,
@@ -104,7 +125,7 @@ const emptySub = (): SubF => ({
   charLimit: String(SUBQUESTION_DEFAULTS.charLimit),
   bundle: null,
   aiQuestionLimit: String(SUBQUESTION_DEFAULTS.aiQuestionLimit),
-  rubric: [{ key: newKey(), id: null, name: "", description: "", points: "" }],
+  rubric: [emptyRubric()],
   commonFollowups: [{ key: newKey(), id: null, kind: "reason", body: "" }],
 });
 const emptyQuestion = (): QuestionF => ({ key: newKey(), id: null, passage: "", subquestions: [emptySub()] });
@@ -304,6 +325,8 @@ export function SetupForm({
           {q.subquestions.map((s, si) => (
             <Subquestion
               key={s.key}
+              examId={examId}
+              passage={q.passage}
               label={`${profText.subquestion(si + 1)}`}
               sub={s}
               rules={rules}
@@ -358,6 +381,8 @@ export function SetupForm({
 }
 
 function Subquestion({
+  examId,
+  passage,
   label,
   sub: s,
   rules,
@@ -369,6 +394,8 @@ function Subquestion({
   onMove,
   onRemove,
 }: {
+  examId: number;
+  passage: string;
   label: string;
   sub: SubF;
   rules: Rulebook;
@@ -445,8 +472,17 @@ function Subquestion({
           <span>{profText.rubricLabel}</span>
           <span className="font-normal text-zinc-500">{profText.rubricTotal(Math.round(total * 10) / 10)}</span>
         </legend>
+        {canEditAll && <RubricSplit examId={examId} passage={passage} sub={s} edit={edit} />}
         {s.rubric.map((r, ri) => (
-          <div key={r.key} className="grid grid-cols-[1fr_6rem_auto] gap-2 rounded-md border border-zinc-200 bg-white p-3 sm:grid-cols-[12rem_1fr_6rem_auto]">
+          <div
+            key={r.key}
+            className={`relative grid grid-cols-[1fr_6rem_auto] gap-2 rounded-md border bg-white p-3 sm:grid-cols-[12rem_1fr_6rem_auto] ${
+              r.aiSuggested ? "border-sky-300" : "border-zinc-200"
+            }`}
+          >
+            {r.aiSuggested && (
+              <span className="absolute -top-2 left-2 rounded bg-sky-100 px-1.5 text-[11px] leading-4 text-sky-800">{profText.rubricAiBadge}</span>
+            )}
             <input
               aria-label={`${profText.rubricName} ${ri + 1}`}
               placeholder={profText.rubricName}
@@ -487,7 +523,7 @@ function Subquestion({
           </div>
         ))}
         {canEditAll && s.rubric.length < L.rubricPerSubquestion && (
-          <button type="button" className={addBtn} onClick={() => edit((d) => void d.rubric.push({ key: newKey(), id: null, name: "", description: "", points: "" }))}>
+          <button type="button" className={addBtn} onClick={() => edit((d) => void d.rubric.push(emptyRubric()))}>
             {profText.addRubric}
           </button>
         )}
@@ -540,6 +576,78 @@ function Subquestion({
           </button>
         )}
       </fieldset>
+    </div>
+  );
+}
+
+/**
+ * [AI로 나누기] (FRD 4절): 교수가 쓴 채점 기준 문장을 AI가 항목으로 나눠 폼에 넣는다. 저장 전에는 기준이 아니다.
+ * 넣는 것은 지금 폼의 글(문장·제시문·발문)이다. 지금 항목이 있으면 [바꿔 넣기 / 뒤에 덧붙이기]를 고르게 한다.
+ * 실패하면 알림만 보이고 폼은 그대로다. 문장은 저장하지 않는다.
+ */
+function RubricSplit({ examId, passage, sub, edit }: { examId: number; passage: string; sub: SubF; edit: (fn: (draft: SubF) => void) => void }) {
+  const [sentence, setSentence] = useState("");
+  const [offer, setOffer] = useState<RubricSuggestion[] | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  // 결과가 왔을 때의 항목으로 묻는다 (기다리는 동안 교수가 항목을 고칠 수 있다)
+  const rubricNow = useRef(sub.rubric);
+  useEffect(() => {
+    rubricNow.current = sub.rubric;
+  }, [sub.rubric]);
+
+  const kept = sub.rubric.filter((r) => !isBlankRubric(r));
+  const put = (items: RubricSuggestion[], mode: "replace" | "append") => {
+    edit((d) => void (d.rubric = [...(mode === "append" ? d.rubric.filter((r) => !isBlankRubric(r)) : []), ...items.map(suggestionRow)]));
+    setOffer(null);
+  };
+
+  const run = () => {
+    if (pending || sentence.trim() === "") return;
+    setOffer(null);
+    setMessage(null);
+    startTransition(async () => {
+      const r = await splitRubricAction({ examId, sentence, passage, prompt: sub.prompt }).catch(() => ({ ok: false, reason: "error" }) as const);
+      if (!r.ok) {
+        setMessage(r.reason === "locked" || r.reason === "not_logged_in" ? profText.rubricSplitErrors[r.reason] : profText.rubricSplitErrors.failed);
+        return;
+      }
+      if (rubricNow.current.every(isBlankRubric)) put(r.items, "replace");
+      else setOffer(r.items);
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-dashed border-zinc-300 bg-white p-3 text-sm">
+      <label className="flex flex-col gap-1">
+        <span className="font-medium text-zinc-700">{profText.rubricSplitLabel}</span>
+        <textarea rows={3} value={sentence} maxLength={L.rubricSentence} onChange={(e) => setSentence(e.target.value)} className={inputCls()} />
+      </label>
+      <p className="text-xs text-zinc-500">{profText.rubricSplitNote}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={smallBtn} disabled={pending || sentence.trim() === ""} onClick={run}>
+          {pending ? profText.rubricSplitting : profText.rubricSplitButton}
+        </button>
+        {message && (
+          <span role="status" className="text-red-700">
+            {message}
+          </span>
+        )}
+      </div>
+      {offer && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-sky-50 px-3 py-2 text-sky-900">
+          <span>{profText.rubricSplitChoose(offer.length)}</span>
+          <button type="button" className={smallBtn} onClick={() => put(offer, "replace")}>
+            {profText.rubricSplitReplace}
+          </button>
+          <button type="button" className={smallBtn} disabled={kept.length + offer.length > L.rubricPerSubquestion} onClick={() => put(offer, "append")}>
+            {profText.rubricSplitAppend}
+          </button>
+          <button type="button" className={smallBtn} onClick={() => setOffer(null)}>
+            {profText.rubricSplitCancel}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

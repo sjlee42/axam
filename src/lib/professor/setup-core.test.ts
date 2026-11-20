@@ -28,7 +28,7 @@ const sub = (over: Partial<SubquestionDraft> = {}): SubquestionDraft => ({
   charLimit: 400,
   bundle: "B",
   aiQuestionLimit: 10,
-  rubric: [{ id: null, name: "개념 적용", description: "세 요소를 사례에 연결", points: 5 }],
+  rubric: [{ id: null, name: "개념 적용", description: "세 요소를 사례에 연결", points: 5, aiSuggested: false }],
   commonFollowups: [{ id: null, kind: "reason", body: "왜 그렇게 판단했나요?" }],
   ...over,
 });
@@ -69,11 +69,19 @@ describe("parseSetupDoc", () => {
   });
 
   it("배점은 0 이상, 소수 한 자리까지", () => {
-    const withPoints = (points: number) => parseSetupDoc(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "a", description: "b", points }] })] }] }));
+    const withPoints = (points: number) => parseSetupDoc(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "a", description: "b", points, aiSuggested: false }] })] }] }));
     expect(withPoints(2.5)?.questions[0].subquestions[0].rubric[0].points).toBe(2.5);
     expect(withPoints(-1)).toBeNull();
     expect(withPoints(2.25)).toBeNull();
     expect(withPoints(Number.NaN)).toBeNull();
+  });
+
+  it("AI 제안 표시(aiSuggested)는 참·거짓만 받고 그대로 둔다", () => {
+    const withFlag = (aiSuggested: unknown) =>
+      parseSetupDoc(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "a", description: "b", points: 1, aiSuggested: aiSuggested as boolean }] })] }] }));
+    expect(withFlag(true)?.questions[0].subquestions[0].rubric[0].aiSuggested).toBe(true);
+    expect(withFlag(undefined)).toBeNull();
+    expect(withFlag("true")).toBeNull();
   });
 
   it("없는 묶음·없는 질문 유형·범위 밖 분량은 막는다", () => {
@@ -86,7 +94,7 @@ describe("parseSetupDoc", () => {
   it("같은 번호가 두 번 오거나, 새 문항 아래에 번호 있는 소문항이 오면 막는다 (다른 문항에서 옮겨 온 것)", () => {
     expect(parseSetupDoc(doc({ questions: [{ id: 1, passage: "", subquestions: [] }, { id: 1, passage: "", subquestions: [] }] }))).toBeNull();
     expect(parseSetupDoc(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ id: 3 })] }] }))).toBeNull();
-    expect(parseSetupDoc(doc({ questions: [{ id: 1, passage: "", subquestions: [sub({ id: null, rubric: [{ id: 9, name: "a", description: "b", points: 1 }] })] }] }))).toBeNull();
+    expect(parseSetupDoc(doc({ questions: [{ id: 1, passage: "", subquestions: [sub({ id: null, rubric: [{ id: 9, name: "a", description: "b", points: 1, aiSuggested: false }] })] }] }))).toBeNull();
   });
 
   it("모양이 틀리면 null", () => {
@@ -116,7 +124,7 @@ describe("missingForSelection", () => {
   });
 
   it("기준 항목은 이름·설명이 필수", () => {
-    const m = missingForSelection(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "", description: "x", points: 1 }] })] }] }), rules);
+    const m = missingForSelection(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "", description: "x", points: 1, aiSuggested: false }] })] }] }), rules);
     expect(m).toEqual([{ kind: "rubric_incomplete", q: 1, s: 1, r: 1 }]);
   });
 
@@ -229,7 +237,13 @@ describe("classifySetupError", () => {
 
 describe("toSetupPayload / buildSetupDoc", () => {
   it("DB 함수 모양으로 바꾼다", () => {
-    expect(toSetupPayload(doc())[0].subquestions[0]).toMatchObject({ char_limit: 400, ai_question_limit: 10, bundle: "B", common_followups: [{ kind: "reason" }] });
+    expect(toSetupPayload(doc())[0].subquestions[0]).toMatchObject({
+      char_limit: 400,
+      ai_question_limit: 10,
+      bundle: "B",
+      rubric: [{ name: "개념 적용", points: 5, ai_suggested: false }],
+      common_followups: [{ kind: "reason" }],
+    });
   });
 
   it("읽은 줄은 position, 같으면 id 순. 공통 질문만, id 순", () => {
@@ -248,8 +262,8 @@ describe("toSetupPayload / buildSetupDoc", () => {
             bundle: "B",
             aiQuestionLimit: 10,
             rubric: [
-              { id: 8, position: 1, name: "나", description: "", points: 1 },
-              { id: 7, position: 1, name: "가", description: "", points: 2 },
+              { id: 8, position: 1, name: "나", description: "", points: 1, aiSuggested: false },
+              { id: 7, position: 1, name: "가", description: "", points: 2, aiSuggested: true },
             ],
             followups: [
               { id: 12, kind: "reason", body: "둘째 공통", isCommon: true },
@@ -261,7 +275,10 @@ describe("toSetupPayload / buildSetupDoc", () => {
       },
     ]);
     expect(d.questions.map((q) => q.passage)).toEqual(["첫째", "둘째"]);
-    expect(d.questions[0].subquestions[0].rubric.map((r) => r.name)).toEqual(["가", "나"]);
+    expect(d.questions[0].subquestions[0].rubric.map((r) => [r.name, r.aiSuggested])).toEqual([
+      ["가", true],
+      ["나", false],
+    ]);
     expect(d.questions[0].subquestions[0].commonFollowups.map((f) => f.body)).toEqual(["첫 공통", "둘째 공통"]);
   });
 });

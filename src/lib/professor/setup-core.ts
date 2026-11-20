@@ -31,6 +31,8 @@ export const SETUP_LIMITS = {
   rubricName: 200,
   rubricDescription: 2_000,
   rubricPoints: { min: 0, max: 1_000 },
+  /** [AI로 나누기]에 넣는 채점 기준 문장 (저장하지 않는다). */
+  rubricSentence: 4_000,
   followupsPerSubquestion: 5,
   followupBody: 1_000,
 } as const;
@@ -39,7 +41,8 @@ export const SETUP_LIMITS = {
 export const SUBQUESTION_DEFAULTS = { charLimit: 400, aiQuestionLimit: 10 } as const;
 export const DEFAULT_DURATION_MINUTES = 60;
 
-export type RubricDraft = { id: number | null; name: string; description: string; points: number };
+/** aiSuggested: [AI로 나누기]에서 온 항목 (rubric_items.ai_suggested). 교수가 고쳐도 남는다 (출처 기록). */
+export type RubricDraft = { id: number | null; name: string; description: string; points: number; aiSuggested: boolean };
 export type FollowupDraft = { id: number | null; kind: FollowupKind; body: string };
 export type SubquestionDraft = {
   id: number | null;
@@ -58,6 +61,12 @@ const isInt = (v: unknown, min: number, max: number): v is number => typeof v ==
 const isId = (v: unknown): v is number | null => v === null || isPositiveInt(v);
 const isText = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
 const oneDecimal = (n: number) => Math.abs(n * 10 - Math.round(n * 10)) < 1e-9;
+
+/** 배점으로 받을 수 있는 값: 범위 안, 소수 첫째 자리까지 (DB numeric(5,1)). */
+export function isRubricPoints(p: unknown): p is number {
+  const L = SETUP_LIMITS.rubricPoints;
+  return typeof p === "number" && Number.isFinite(p) && p >= L.min && p <= L.max && oneDecimal(p);
+}
 
 /** 시험 제목·시간 읽기 (시험 만들기와 저장에서 같이 쓴다). 제목은 앞뒤 공백을 지우고, 비면 안 된다. */
 export function parseExamBasics(input: { title: unknown; durationMinutes: unknown }): { title: string; durationMinutes: number } | null {
@@ -106,9 +115,8 @@ export function parseSetupDoc(input: unknown): SetupDoc | null {
       for (const r of s.rubric) {
         if (!isObj(r) || !isId(r.id) || !fresh(seen.r, r.id) || (s.id === null && r.id !== null)) return null;
         if (!isText(r.name, L.rubricName) || !isText(r.description, L.rubricDescription)) return null;
-        const p = r.points;
-        if (typeof p !== "number" || !Number.isFinite(p) || p < L.rubricPoints.min || p > L.rubricPoints.max || !oneDecimal(p)) return null;
-        rubric.push({ id: r.id, name: r.name.trim(), description: r.description.trim(), points: Math.round(p * 10) / 10 });
+        if (!isRubricPoints(r.points) || typeof r.aiSuggested !== "boolean") return null;
+        rubric.push({ id: r.id, name: r.name.trim(), description: r.description.trim(), points: Math.round(r.points * 10) / 10, aiSuggested: r.aiSuggested });
       }
       const commonFollowups: FollowupDraft[] = [];
       for (const f of s.commonFollowups) {
@@ -243,7 +251,7 @@ export function toSetupPayload(doc: SetupDoc) {
       char_limit: s.charLimit,
       bundle: s.bundle,
       ai_question_limit: s.aiQuestionLimit,
-      rubric: s.rubric.map((r) => ({ id: r.id, name: r.name, description: r.description, points: r.points })),
+      rubric: s.rubric.map((r) => ({ id: r.id, name: r.name, description: r.description, points: r.points, ai_suggested: r.aiSuggested })),
       common_followups: s.commonFollowups.map((f) => ({ id: f.id, kind: f.kind, body: f.body })),
     })),
   }));
@@ -270,7 +278,7 @@ export function buildSetupDoc(exam: { title: string; durationMinutes: number }, 
     charLimit: number;
     bundle: Bundle | null;
     aiQuestionLimit: number;
-    rubric: { id: number; position: number; name: string; description: string; points: number }[];
+    rubric: { id: number; position: number; name: string; description: string; points: number; aiSuggested: boolean }[];
     followups: { id: number; kind: FollowupKind; body: string; isCommon: boolean }[];
   }[];
 }[]): SetupDoc {
@@ -287,7 +295,7 @@ export function buildSetupDoc(exam: { title: string; durationMinutes: number }, 
         charLimit: s.charLimit,
         bundle: s.bundle,
         aiQuestionLimit: s.aiQuestionLimit,
-        rubric: [...s.rubric].sort(byPos).map((r) => ({ id: r.id, name: r.name, description: r.description, points: r.points })),
+        rubric: [...s.rubric].sort(byPos).map((r) => ({ id: r.id, name: r.name, description: r.description, points: r.points, aiSuggested: r.aiSuggested })),
         commonFollowups: s.followups
           .filter((f) => f.isCommon)
           .sort((a, b) => a.id - b.id)

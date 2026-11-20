@@ -9,7 +9,7 @@ import { ContentTranslations } from "./content-translations";
 import { MaterialsSection } from "./materials-section";
 import { SetupForm } from "./setup-form";
 
-/** [번역 만들기]가 이 화면의 서버 액션이다: Claude 30초 + DB 쓰기 여유. */
+/** [번역 만들기]·[AI로 나누기]가 이 화면의 서버 액션이다: Claude 한 번(최대 30초, 다시 부르지 않음) + DB 읽기·쓰기 여유. */
 export const maxDuration = 60;
 
 // S1 교수 설정 (구현순서 C-2 "S1 최소"): 시험 제목·시간, 문항·소문항·분량, 소문항마다 묶음, 채점 기준 항목, 공통 확인 질문.

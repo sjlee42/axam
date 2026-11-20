@@ -442,7 +442,7 @@ export async function loadSetupDoc(db: ProfessorClient, examId: number, exam: { 
   const { data, error } = await db
     .from("questions")
     .select(
-      "id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit, rubric_items (id, position, name, description, points), followup_samples (id, kind, body, is_common))",
+      "id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit, rubric_items (id, position, name, description, points, ai_suggested), followup_samples (id, kind, body, is_common))",
     )
     .eq("exam_id", examId);
   if (error) throw error;
@@ -459,7 +459,14 @@ export async function loadSetupDoc(db: ProfessorClient, examId: number, exam: { 
         charLimit: s.char_limit,
         bundle: s.bundle,
         aiQuestionLimit: s.ai_question_limit,
-        rubric: s.rubric_items.map((r) => ({ id: r.id, position: r.position, name: r.name, description: r.description, points: Number(r.points) })),
+        rubric: s.rubric_items.map((r) => ({
+          id: r.id,
+          position: r.position,
+          name: r.name,
+          description: r.description,
+          points: Number(r.points),
+          aiSuggested: r.ai_suggested,
+        })),
         followups: s.followup_samples.map((f) => ({ id: f.id, kind: f.kind, body: f.body, isCommon: f.is_common })),
       })),
     })),

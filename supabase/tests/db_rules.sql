@@ -565,6 +565,33 @@ select pg_temp.check_value('20l 실패한 저장은 아무것도 바꾸지 않�
 select pg_temp.check_error('20m 교수 로그인으로 직접 부르기',
   pg_temp.s1_save('[]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
+-- 채점 기준의 AI 제안 표시 (ai_suggested, 20261120040000): 넣을 때 적고, 교수가 고쳐도 남는다. 안 보내면 false
+-- 1-1 고침 아래 기준 가(표시 안 보냄)·다(false)·라(AI). 라는 처음엔 새 줄, 다음엔 번호를 들고 온다.
+create function pg_temp.s1_ai_doc(p_ra_name text, p_ra_ai boolean) returns text language sql as $f$
+  select format($j$[
+    {"id": %1$s, "passage": "제시문 2 고침", "subquestions": [
+      {"id": %2$s, "prompt": "2-1", "char_limit": 400, "bundle": "A", "ai_question_limit": 0, "rubric": [], "common_followups": []}]},
+    {"id": %3$s, "passage": "제시문 1", "subquestions": [
+      {"id": %4$s, "prompt": "1-1 고침", "char_limit": 500, "bundle": "C", "ai_question_limit": 5,
+       "rubric": [{"id": %5$s, "name": "기준 가", "description": "설명 고침", "points": 4},
+                  {"id": %6$s, "name": "기준 다", "description": "설명", "points": 1.5, "ai_suggested": false},
+                  {"id": %7$s, "name": %8$s, "description": "AI 설명", "points": 1, "ai_suggested": %9$s}],
+       "common_followups": [{"id": %10$s, "kind": "reason", "body": "고친 질문"}]}]}
+  ]$j$, pg_temp.s1_q(1), pg_temp.s1_s(1, 1), pg_temp.s1_q(2), pg_temp.s1_s(2, 1),
+     (select id from public.rubric_items where subquestion_id = pg_temp.s1_s(2, 1) and name = '기준 가'),
+     (select id from public.rubric_items where subquestion_id = pg_temp.s1_s(2, 1) and name = '기준 다'),
+     coalesce((select id::text from public.rubric_items where subquestion_id = pg_temp.s1_s(2, 1) and name like '기준 라%'), 'null'),
+     to_jsonb(p_ra_name), to_jsonb(p_ra_ai),
+     (select id from public.followup_samples where subquestion_id = pg_temp.s1_s(2, 1) and is_common))
+$f$;
+create function pg_temp.s1_ai_flags() returns text language sql as
+$$ select format($q$select string_agg(name || ':' || ai_suggested, ',' order by position) from public.rubric_items where subquestion_id = %s$q$, pg_temp.s1_s(2, 1)) $$;
+
+select pg_temp.check_ok('20m2 AI가 제안한 기준 항목 더하기', pg_temp.s1_save(pg_temp.s1_ai_doc('기준 라', true)));
+select pg_temp.check_value('20m3 넣을 때 표시를 적고, 안 보낸 줄은 false', pg_temp.s1_ai_flags(), '기준 가:false,기준 다:false,기준 라:true');
+select pg_temp.check_ok('20m4 AI 항목을 교수가 고침 (표시를 false로 보내도)', pg_temp.s1_save(pg_temp.s1_ai_doc('기준 라 고침', false)));
+select pg_temp.check_value('20m5 고쳐도 표시는 남는다', pg_temp.s1_ai_flags(), '기준 가:false,기준 다:false,기준 라 고침:true');
+
 -- 누수 점검 기록이 있는 소문항은 지울 수 없다
 insert into public.leak_check_runs (subquestion_id, run_no, bundle, prompt_snapshot, prompt_version)
 values (pg_temp.s1_s(1, 1), 1, 'A', '2-1', 'exam-ai-v1');

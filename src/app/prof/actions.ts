@@ -12,6 +12,7 @@ import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
 import type { ExtensionResult } from "@/lib/professor/extension-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
+import type { RubricSplitResult } from "@/lib/professor/rubric-split-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import type { TranslateContentResult } from "@/lib/professor/translation-core";
 import {
@@ -27,6 +28,7 @@ import {
   registerMaterial,
   saveExamSetup,
   saveScore,
+  splitRubric,
   startGrading,
   startSetupSession,
   translateAttempt,
@@ -161,6 +163,11 @@ export async function registerMaterialAction(input: { examId: number; path: stri
 
 export async function deleteMaterialAction(input: { examId: number; materialId: number }) {
   return guarded("deleteMaterialAction", () => deleteMaterial(input), refreshIfOk);
+}
+
+/** [AI로 나누기]: 채점 기준 문장 → 항목 제안. 저장하지 않으므로 다시 그리지 않는다 (화면이 폼에 넣는다). */
+export async function splitRubricAction(input: { examId: number; sentence: string; passage: string; prompt: string }): Promise<RubricSplitResult | Failed> {
+  return guarded("splitRubricAction", () => splitRubric(input));
 }
 
 export async function startSetupSessionAction(input: { examId: number }): Promise<{ sessionId: number | null }> {

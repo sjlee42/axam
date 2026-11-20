@@ -24,7 +24,7 @@ const fullDoc = (bundle: "A" | "B" = "B"): SetupDoc => ({
           charLimit: 400,
           bundle,
           aiQuestionLimit: 10,
-          rubric: [{ id: 3, name: "n", description: "d", points: 5 }],
+          rubric: [{ id: 3, name: "n", description: "d", points: 5, aiSuggested: false }],
           commonFollowups: [{ id: 4, kind: "reason", body: "왜?" }],
         },
       ],
