@@ -7,6 +7,7 @@ import { createProfessorClient, type ProfessorClient } from "../supabase/profess
 import { resolveProfessor, type ProfessorAuthProblem } from "./auth-core";
 import { cluesOpen, type Confidence } from "./confidence-core";
 import type { ExportSource } from "./export-core";
+import { splitAvailable } from "./highlights-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 
@@ -76,19 +77,20 @@ export type RosterRow = {
 export async function getExamRoster(
   professor: Professor,
   examId: number,
-): Promise<{ exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; attempts: RosterRow[] } | null> {
+): Promise<{ exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; attempts: RosterRow[]; canSplit: boolean } | null> {
   if (!Number.isSafeInteger(examId) || examId <= 0) return null;
   const { data: exam, error } = await professor.client.from("exams").select("id, title, status").eq("id", examId).maybeSingle();
   if (error) throw error;
   if (!exam) return null;
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
-    .select("id, pseudonym, access_code, status, language, highlights_on, answers (id, scores (id))")
+    .select("id, pseudonym, access_code, status, language, highlights_on, answers (id, scores (id)), work_sessions (stage)")
     .eq("exam_id", examId)
     .order("id");
   if (attemptsError) throw attemptsError;
   return {
     exam,
+    canSplit: splitAvailable(exam.status, attempts.map(splitRow)),
     attempts: attempts.map((a) => ({
       attemptId: a.id,
       pseudonym: a.pseudonym,
@@ -102,10 +104,20 @@ export async function getExamRoster(
   };
 }
 
+/** 나눌 수 있는지 볼 때 응시 한 줄 (highlights-core.splitAvailable). */
+const splitRow = (a: { status: AttemptStatus; highlights_on: boolean | null; answers: { scores: unknown[] }[]; work_sessions: { stage: string }[] }) => ({
+  completed: a.status === "completed",
+  highlightsOn: a.highlights_on,
+  scored: a.answers.some((w) => w.scores.length > 0),
+  opened: a.work_sessions.some((w) => w.stage === "grading"),
+});
+
 export type AnswerSheet = {
   exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] };
   attempt: { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; highlightsOn: boolean | null };
   questions: SheetQuestion[];
+  /** 하이라이트 켬·끔을 아직 나눌 수 있는지 (그 시험 전체). 그렇다면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 못 나눈다). */
+  splitOpen: boolean;
   /** 확신 전·후 (응시마다 한 쌍). */
   confidence: Confidence;
   /** 소문항 번호 → 단서. 채점할 수 있는 답안지에서 "전"을 적기 전에는 null (읽지도 보내지도 않는다, confidence-core). */
@@ -192,11 +204,21 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   if (confidenceError) throw confidenceError;
   const confidence: Confidence = { before: confidenceRow?.confidence_before ?? null, after: confidenceRow?.confidence_after ?? null };
   const open = cluesOpen(attempt.exams.status, attempt.status, confidence);
+  let splitOpen = false;
+  if (attempt.exams.status === "grading") {
+    const { data: all, error: allError } = await db
+      .from("attempts")
+      .select("status, highlights_on, answers (scores (id)), work_sessions (stage)")
+      .eq("exam_id", examId);
+    if (allError) throw allError;
+    splitOpen = splitAvailable(attempt.exams.status, all.map(splitRow));
+  }
 
   return {
     exam: attempt.exams,
     attempt: { attemptId: attempt.id, pseudonym: attempt.pseudonym, status: attempt.status, language: attempt.language, highlightsOn: attempt.highlights_on },
     questions,
+    splitOpen,
     confidence,
     clues: open ? await loadClues(db, answersRes.data) : null,
   };

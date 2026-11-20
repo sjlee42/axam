@@ -3,7 +3,8 @@
 --
 -- 규칙
 --   * 시험 줄을 잠그고(for update) 본다. 점수 넣기(scores_stage)는 같은 줄을 for share로 잡으므로, 확인과 적기 사이에 점수가 들어오지 않는다.
---   * 시험이 채점 중이어야 한다. 점수가 하나라도 있으면 안 된다 (이미 본 답안이 어느 쪽인지 섞인다).
+--   * 시험이 채점 중이어야 한다. 점수가 하나라도 있거나 답안지를 하나라도 열었으면(채점 기록) 안 된다.
+--     배정 전에는 답안지가 하이라이트를 켠 채 보이므로, 이미 본 답안이 '끔'으로 가면 비교가 섞인다. 채점 시간도 섞인다.
 --   * 그 시험에 이미 배정된 응시가 있으면 안 된다 (한 번만. highlights_on은 한 번 적으면 고정).
 --   * 켬·끔 목록을 합치면 그 시험의 완료된 응시와 정확히 같아야 한다 (빠지거나, 겹치거나, 다른 시험의 응시가 섞이면 안 된다).
 
@@ -27,6 +28,10 @@ begin
       join public.answers as w on w.id = s.answer_id
       join public.attempts as a on a.id = w.attempt_id
      where a.exam_id = p_exam_id
+  ) or exists (
+    select 1 from public.work_sessions as ws
+      join public.attempts as a on a.id = ws.attempt_id
+     where a.exam_id = p_exam_id and ws.stage = 'grading'
   ) then
     raise exception 'assign_highlights: grading has started';
   end if;

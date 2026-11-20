@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { assignHighlightsCore, balancedSplit, type HighlightsRepo } from "./highlights-core";
+import { assignHighlightsCore, balancedSplit, splitAvailable, type HighlightsRepo } from "./highlights-core";
 
 type Row = Awaited<ReturnType<HighlightsRepo["listAttempts"]>>[number];
-const row = (attemptId: number, length: number, extra: Partial<Row> = {}): Row => ({ attemptId, completed: true, highlightsOn: null, length, scored: false, ...extra });
+const row = (attemptId: number, length: number, extra: Partial<Row> = {}): Row => ({ attemptId, completed: true, highlightsOn: null, length, scored: false, opened: false, ...extra });
 
 function fakeRepo(init: { status?: "grading" | "open" | null; rows?: Row[]; raced?: boolean } = {}) {
   const calls: string[] = [];
@@ -54,6 +54,7 @@ describe("assignHighlightsCore", () => {
   it("채점 중이 아니거나, 점수를 넣기 시작했거나, 이미 나눴으면 막는다", async () => {
     expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ status: "open" }).repo, Math.random)).toEqual({ ok: false, reason: "not_grading" });
     expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ rows: [row(1, 1, { scored: true }), row(2, 2)] }).repo, Math.random)).toEqual({ ok: false, reason: "started" });
+    expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ rows: [row(1, 1, { opened: true }), row(2, 2)] }).repo, Math.random)).toEqual({ ok: false, reason: "started" });
     expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ rows: [row(1, 1, { highlightsOn: true }), row(2, 2)] }).repo, Math.random)).toEqual({ ok: false, reason: "already" });
     expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ rows: [row(1, 0, { completed: false })] }).repo, Math.random)).toEqual({ ok: false, reason: "empty" });
   });
@@ -62,5 +63,15 @@ describe("assignHighlightsCore", () => {
     expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ status: null }).repo, Math.random)).toEqual({ ok: false, reason: "not_found" });
     expect(await assignHighlightsCore({ examId: "7" }, fakeRepo().repo, Math.random)).toEqual({ ok: false, reason: "invalid" });
     expect(await assignHighlightsCore({ examId: 7 }, fakeRepo({ raced: true }).repo, Math.random)).toEqual({ ok: false, reason: "conflict" });
+  });
+});
+
+describe("splitAvailable", () => {
+  it("채점 중, 완료된 응시가 있고, 아무도 배정·점수·열람 전일 때만", () => {
+    expect(splitAvailable("grading", [row(1, 1), row(2, 2, { completed: false })])).toBe(true);
+    expect(splitAvailable("open", [row(1, 1)])).toBe(false);
+    expect(splitAvailable("grading", [row(1, 1), row(2, 2, { opened: true })])).toBe(false);
+    expect(splitAvailable("grading", [row(1, 1, { highlightsOn: false })])).toBe(false);
+    expect(splitAvailable("grading", [row(1, 0, { completed: false })])).toBe(false);
   });
 });

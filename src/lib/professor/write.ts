@@ -300,7 +300,7 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
       // 분량 = 제출한 답안 문장(확인 답변 말고) 글자 수 합. 완료된 응시는 제출 때 문장으로 나뉘어 있다.
       const { data, error } = await db
         .from("attempts")
-        .select("id, status, highlights_on, answers (scores (id), sentences (body, is_followup))")
+        .select("id, status, highlights_on, answers (scores (id), sentences (body, is_followup)), work_sessions (stage)")
         .eq("exam_id", examId);
       if (error) throw error;
       return data.map((a) => ({
@@ -308,6 +308,7 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
         completed: a.status === "completed",
         highlightsOn: a.highlights_on,
         scored: a.answers.some((w) => w.scores.length > 0),
+        opened: a.work_sessions.some((w) => w.stage === "grading"),
         length: a.answers.reduce((sum, w) => sum + w.sentences.filter((x) => !x.is_followup).reduce((n, x) => n + [...x.body].length, 0), 0),
       }));
     },

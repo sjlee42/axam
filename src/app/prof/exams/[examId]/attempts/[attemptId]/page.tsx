@@ -13,17 +13,23 @@ import { GradingSession, ScoreForm } from "./score-form";
 // S5 답안지 (C-5 1·2): 문항·채점 기준, 제출한 원문, 점수 넣기, 확신 전·후와 단서. 하이라이트·확인 답 일치·번역은 C-5 뒤 항목에서 더한다.
 // 단서(AI 대화·확인 질문과 답변)는 채점할 수 있는 답안지에서 "전" 확신을 적은 뒤에만 서버가 보낸다 (confidence-core).
 // AI가 점수를 제안하거나 미리 채우지 않는다 (FRD 9절).
-export default function AnswerSheetPage({ params }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
+export default function AnswerSheetPage({ params, searchParams }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
       <Suspense fallback={<p className="p-8 text-zinc-500">…</p>}>
-        <Sheet params={params} />
+        <Sheet params={params} searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: string }> }) {
+async function Sheet({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ examId: string; attemptId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { professor, problem } = await professorOrProblem();
   if (!professor) return problem;
   const p = await params;
@@ -32,6 +38,25 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
   const { exam, attempt, questions, confidence, clues } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
   const phase = nextPhase(exam.status, attempt.status, confidence);
+
+  // 아직 나눌 수 있으면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 이 시험은 더 나눌 수 없다, highlights-core).
+  // 나눠 채점 비교는 시범의 측정이라 막지 않고 고르게 한다.
+  if (gradable && sheet.splitOpen && (await searchParams).nosplit !== "1") {
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-16">
+        <h1 className="text-xl font-semibold">{profText.splitGateTitle}</h1>
+        <p className="text-sm text-zinc-600">{profText.splitGateNote}</p>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <Link href={`/prof/exams/${exam.id}`} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700">
+            {profText.splitGateGo}
+          </Link>
+          <Link href={`/prof/exams/${exam.id}/attempts/${attempt.attemptId}?nosplit=1`} className="rounded-md border border-zinc-300 bg-white px-4 py-2 hover:bg-zinc-100">
+            {profText.splitGateSkip}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">

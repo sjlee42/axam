@@ -700,6 +700,12 @@ select pg_temp.check_error('23e 다른 시험의 응시가 섞임',
   pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002'), pg_temp.ids('T-H-DONE-003', 'T-G-DONE-01')), 'do not match');
 select pg_temp.check_error('23f 교수 로그인으로 직접 부르기',
   pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-002'), pg_temp.ids('T-H-DONE-003')), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
+insert into public.work_sessions (attempt_id, stage) values (pg_temp.hid('T-H-DONE-002'), 'grading');
+select pg_temp.check_error('23f2 답안지를 하나라도 열었으면 (채점 기록)',
+  pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-003'), pg_temp.ids('T-H-DONE-002')), 'grading has started');
+alter table public.work_sessions disable trigger work_sessions_fill_once;
+delete from public.work_sessions where attempt_id = pg_temp.hid('T-H-DONE-002');
+alter table public.work_sessions enable trigger work_sessions_fill_once;
 select pg_temp.check_ok('23g 배정',
   pg_temp.assign(pg_temp.ids('T-H-DONE-001', 'T-H-DONE-003'), pg_temp.ids('T-H-DONE-002')));
 select pg_temp.check_value('23h 켬 2 · 끔 1 · 입장 전은 비어 있음',

@@ -10,7 +10,7 @@ import { IssueCodes } from "./issue-codes";
 
 // S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서. 발급할 때 섞어서 넣으므로 학번 순서가 드러나지 않는다).
 // 응시 코드 발급도 여기서 한다 (채점 중 전까지). 신호 개수(확인 답 일치·거절·신고)는 C-5 4에서 더한다.
-// 채점 중에는 나눠 채점 비교(하이라이트 켬·끔 나누기, 점수 전 한 번)와 점수 CSV.
+// 채점 중에는 나눠 채점 비교(하이라이트 켬·끔 나누기, 답안지를 하나도 열기 전에 한 번)와 점수 CSV.
 export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
@@ -27,9 +27,8 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
   const examId = Number((await params).examId);
   const roster = await getExamRoster(professor, examId);
   if (!roster) return <NotFound />;
-  const { exam, attempts } = roster;
+  const { exam, attempts, canSplit } = roster;
   const assigned = attempts.some((a) => a.highlightsOn !== null);
-  const canSplit = exam.status === "grading" && !assigned && !attempts.some((a) => a.scored > 0) && attempts.some((a) => a.status === "completed");
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
