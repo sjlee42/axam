@@ -6,10 +6,11 @@ import { PDFDocument } from "pdf-lib";
 
 import { createClaudeCall } from "../ai/server";
 import { runAttemptTranslation } from "../attempt-translation";
+import { createAttemptTranslationRepo } from "../attempt-translation-repo";
 import { splitRubric as splitRubricText } from "../exam-ai/rubric-split";
 import { CURRENT_RUBRIC_SPLIT_PROMPT } from "../exam-ai/rubric-split-prompt";
-import { extractGlossary, translateContent } from "../exam-ai/translate";
-import { CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT } from "../exam-ai/translate-prompt";
+import { extractGlossary, translateContent, translateSentences } from "../exam-ai/translate";
+import { ANSWER_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT } from "../exam-ai/translate-prompt";
 import { examGlossary } from "../attempt-translation-repo";
 import { loadMaterialDocs } from "../materials-repo";
 import { GLOSSARY_TIMEOUT_MS } from "../rules";
@@ -45,7 +46,13 @@ import {
   type RegisterResult,
 } from "./materials-core";
 import { sumPoints } from "./sheet-core";
-import { translateSheetCore, type SheetTranslationRepo, type SheetTranslationResult } from "./sheet-translation-core";
+import {
+  retranslateSentenceCore,
+  translateSheetCore,
+  type RetranslateResult,
+  type SheetTranslationRepo,
+  type SheetTranslationResult,
+} from "./sheet-translation-core";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
 import { existingTranslationKeys, getExamSetup, LEAK_SUB_SELECT, leakSubSource, loadSetupDoc, requireProfessor, type Professor } from "./read";
 import { missingTranslationCounts, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
@@ -84,6 +91,28 @@ export async function translateExamContent(input: { examId: unknown }): Promise<
 export async function translateAttempt(input: { examId: unknown; attemptId: unknown }): Promise<SheetTranslationResult> {
   const professor = await requireProfessor();
   return translateSheetCore(input, sheetTranslationRepo(professor), (attemptId) => runAttemptTranslation(createAdminClient(), attemptId, { check: false }));
+}
+
+/** 답안지의 [다시 번역] (sheet-translation-core): 끝난 외국어 응시의 문장 하나를 다른 방식으로 한 번 더 옮겨 번역을 한 줄 더 쌓는다. */
+export async function retranslateSentence(input: { examId: unknown; attemptId: unknown; sentenceId: unknown }): Promise<RetranslateResult> {
+  const professor = await requireProfessor();
+  const admin = createAdminClient();
+  const call = createClaudeCall(admin);
+  const attemptRepo = createAttemptTranslationRepo(admin);
+  return retranslateSentenceCore(
+    input,
+    {
+      ...sheetTranslationRepo(professor),
+      load: attemptRepo.load,
+      insertTranslations: attemptRepo.insertTranslations,
+      async translationsOf(sentenceId) {
+        const { data, error } = await admin.from("sentence_translations").select("body").eq("sentence_id", sentenceId).order("id");
+        if (error) throw error;
+        return data.map((r) => r.body);
+      },
+    },
+    { prompt: ANSWER_TRANSLATION_PROMPT, translate: (inp, scope) => translateSentences(inp, scope, { call }) },
+  );
 }
 
 /** 응시가 보이는지는 교수의 로그인 정보로 (RLS가 자기 시험의 응시만 보여 준다). 번역 쓰기는 서버 열쇠로. */

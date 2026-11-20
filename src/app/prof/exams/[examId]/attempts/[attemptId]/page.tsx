@@ -47,6 +47,7 @@ async function Sheet({
   const { exam, attempt, questions, confidence, clues, translation, verdictTally, directAsks, materials } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
   const phase = nextPhase(exam.status, attempt.status, confidence);
+  const retranslate = attempt.status === "completed" ? { examId: exam.id, attemptId: attempt.attemptId } : undefined;
 
   // 아직 나눌 수 있으면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 이 시험은 더 나눌 수 없다, highlights-core).
   // 나눠 채점 비교는 시범의 측정이라 막지 않고 고르게 한다.
@@ -155,6 +156,7 @@ async function Sheet({
                     sentences={translation.bySubquestion.get(s.subquestionId)!.answer}
                     marks={clues?.get(s.subquestionId)?.signals.sentences}
                     terms={translation.bySubquestion.get(s.subquestionId)!.answerTerms}
+                    retranslate={retranslate}
                   />
                 )}
                 {clues ? <Clues clues={clues.get(s.subquestionId)} materials={materials} /> : <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-600">{profText.cluesLocked}</p>}
@@ -163,6 +165,7 @@ async function Sheet({
                     title={profText.sheetFollowupTranslation}
                     sentences={translation.bySubquestion.get(s.subquestionId)!.followup!}
                     terms={translation.bySubquestion.get(s.subquestionId)!.followupTerms ?? undefined}
+                    retranslate={retranslate}
                   />
                 ) : null}
                 {s.answer && (

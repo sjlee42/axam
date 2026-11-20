@@ -190,7 +190,7 @@ export function DirectAskPanel({
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
+    <section id="direct-ask" className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5 text-sm">
       <h2 className="font-semibold">{profText.directAskTitle}</h2>
       <p className="text-zinc-600">{enabled ? profText.directAskNote : profText.directAskLocked}</p>
       <ul className="flex flex-col gap-3">

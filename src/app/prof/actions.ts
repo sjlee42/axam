@@ -28,6 +28,7 @@ import {
   prepareMaterialUpload,
   recordConfidence,
   registerMaterial,
+  retranslateSentence,
   saveExamSetup,
   saveScore,
   splitRubric,
@@ -205,6 +206,11 @@ export async function translateAttemptAction(input: { examId: number; attemptId:
   return guarded("translateAttemptAction", () => translateAttempt(input), (r) => {
     if (r.ok) refresh();
   });
+}
+
+/** 답안지의 [다시 번역]: 문장 하나를 다른 방식으로 한 번 더 옮긴다. 넣었으면 다시 그린다 (앞 번역과 같이 보인다). */
+export async function retranslateSentenceAction(input: { examId: number; attemptId: number; sentenceId: number }): Promise<Awaited<ReturnType<typeof retranslateSentence>> | Failed> {
+  return guarded("retranslateSentenceAction", () => retranslateSentence(input), refreshIfOk);
 }
 
 /** 직접 물어볼 학생 체크 (이유 하나). 한 번 적으면 풀 수 없다. */

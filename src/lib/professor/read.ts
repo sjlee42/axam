@@ -154,9 +154,13 @@ export type AnswerSheet = {
 
 /** 문장 하나: 학생이 쓴 원문, 가장 최근 AI 번역(없으면 null), 번역 확인 줄(뜻이 달라졌다고 본 문장만). */
 export type SheetSentence = {
+  /** sentences.id ([다시 번역]이 가리킨다). */
+  sentenceId: number;
   position: number;
   original: string;
   ko: string | null;
+  /** ko보다 앞선 번역 (오래된 것부터). [다시 번역]을 했으면 처음 번역이 여기 있다. */
+  earlierKo: string[];
   check: { backTranslation: string; agrees: boolean | null; memo: string | null; memoKo: string | null } | null;
 };
 
@@ -292,7 +296,7 @@ async function loadTranslation(db: ProfessorClient, answers: { id: number; subqu
   if (ids.length === 0) return out;
   const { data, error } = await db
     .from("sentences")
-    .select("answer_id, is_followup, position, body, sentence_translations (id, body), translation_checks (back_translation, agrees, memo, memo_ko)")
+    .select("id, answer_id, is_followup, position, body, sentence_translations (id, body), translation_checks (back_translation, agrees, memo, memo_ko)")
     .in("answer_id", ids)
     .order("position");
   if (error) throw error;
@@ -304,10 +308,13 @@ async function loadTranslation(db: ProfessorClient, answers: { id: number; subqu
     const rows = data.filter((r) => r.answer_id === a.id);
     const toView = (r: (typeof rows)[number]): SheetSentence => {
       const c = r.translation_checks;
+      const ko = latestById(r.sentence_translations);
       return {
+        sentenceId: r.id,
         position: r.position,
         original: r.body,
-        ko: latestById(r.sentence_translations)?.body ?? null,
+        ko: ko?.body ?? null,
+        earlierKo: r.sentence_translations.filter((t) => t.id !== ko?.id).sort((x, y) => x.id - y.id).map((t) => t.body),
         check: c ? { backTranslation: c.back_translation, agrees: c.agrees, memo: c.memo, memoKo: c.memo_ko } : null,
       };
     };
