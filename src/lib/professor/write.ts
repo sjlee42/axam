@@ -43,7 +43,7 @@ import {
 import { sumPoints } from "./sheet-core";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
 import { existingTranslationKeys, getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
-import { neededSlots, rowKey, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
+import { missingTranslationCounts, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
 import { isPositiveInt } from "../ids";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
@@ -217,13 +217,11 @@ function statusRepo(professor: Professor): StatusRepo {
       if (materials.error) throw materials.error;
       if (attempts.error) throw attempts.error;
       // 자리는 번역을 만드는 쪽(translation-core)과 같은 목록이다
-      const needed = neededSlots(setup.doc);
-      const missing = (language: "en" | "zh") => needed.filter((slot) => !have.has(rowKey({ ...slot, language }))).length;
       return {
         doc: setup.doc,
         rules: setup.rules,
         materials: materials.data.map((m) => ({ fileName: m.file_name, pages: m.material_pages[0]?.count ?? 0 })),
-        missingTranslations: { en: missing("en"), zh: missing("zh") },
+        missingTranslations: missingTranslationCounts(setup.doc, have),
         attempts: attempts.data.map((a) => ({ status: a.status, answers: a.answers.length, scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length })),
       };
     },

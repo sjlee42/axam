@@ -9,6 +9,7 @@ import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
 import { backTranslate, checkMeaning, translateSentences } from "../exam-ai/translate";
 import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, MEANING_CHECK_PROMPT } from "../exam-ai/translate-prompt";
 import { translateAttemptCore } from "../attempt-translation-core";
+import { isForeignLanguage } from "../languages";
 import { createAdminClient } from "../supabase/admin";
 import type { Database } from "../supabase/database.types";
 import {
@@ -230,7 +231,7 @@ export async function replyTranslationChecks(input: unknown): Promise<WriteResul
   const session = await requireStudentSession();
   const { db, call } = translationCall();
   return replyTranslationChecksCore(session, input, createTranslationCheckRepo(db, "student"), async (memos) => {
-    if (session.language === null || session.language === "ko") return new Map();
+    if (!isForeignLanguage(session.language)) return new Map();
     const r = await translateSentences(
       {
         prompt: ANSWER_TRANSLATION_PROMPT,

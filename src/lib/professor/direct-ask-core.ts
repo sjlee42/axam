@@ -7,6 +7,7 @@
 // - 번역이 의심스러움은 외국어 응시에만 받는다 (한국어 응시에는 번역이 없다).
 import type { Database } from "../supabase/database.types";
 import { isPositiveInt } from "../ids";
+import { isForeignLanguage } from "../languages";
 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
@@ -21,7 +22,7 @@ export type DirectAsk = { reason: DirectAskReason; result: string | null; result
 
 /** 그 응시에서 고를 수 있는 이유. */
 export function directAskReasons(language: ExamLanguage | null): DirectAskReason[] {
-  return language === "en" || language === "zh" ? [...DIRECT_ASK_REASONS] : ["followup_mismatch"];
+  return isForeignLanguage(language) ? [...DIRECT_ASK_REASONS] : ["followup_mismatch"];
 }
 
 export type DirectAskResult = { ok: true } | { ok: false; reason: "invalid" | "not_found" | "conflict" };

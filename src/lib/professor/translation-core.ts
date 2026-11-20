@@ -7,17 +7,16 @@
 // - 이미 있는 번역은 덮어쓰지 않는다. 빠진 것이 있는 언어만 다시 옮기고, 빠진 줄만 넣는다 (멈췄다 다시 눌러도 된다).
 // - 개념어 대응표는 아직 어디에 둘지 정하지 않았다(데이터구조 남은 결정 4). 지금은 빈 표로 옮긴다.
 import type { AiCallScope } from "../ai/claude";
-import type { ContentInput, ContentItem, ContentResult, ForeignLanguage } from "../exam-ai/translate";
+import type { ContentInput, ContentItem, ContentResult } from "../exam-ai/translate";
 import { composeScopeGuide, scopeGuideItems } from "../exam-ai/translate";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import type { Database } from "../supabase/database.types";
 import type { Rulebook, SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
+import { FOREIGN_LANGUAGES, type ForeignLanguage } from "../languages";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type Part = "passage" | "prompt" | "scope_guide" | "followup_sample";
-
-export const FOREIGN_LANGUAGES: readonly ForeignLanguage[] = ["en", "zh"];
 
 /** content_translations 한 줄. 대상은 셋 중 하나만 채운다 (DB 검사와 같다). */
 export type ContentRow = {
@@ -47,6 +46,13 @@ export function neededSlots(doc: SetupDoc): Omit<ContentRow, "language" | "body"
     }
   }
   return out;
+}
+
+/** 언어별로 아직 없는 번역 수. 설정 화면(read)과 [응시 열기] 확인(write readiness)이 같이 쓴다. */
+export function missingTranslationCounts(doc: SetupDoc, have: ReadonlySet<string>): Record<ForeignLanguage, number> {
+  const slots = neededSlots(doc);
+  const count = (language: ForeignLanguage) => slots.filter((slot) => !have.has(rowKey({ ...slot, language }))).length;
+  return Object.fromEntries(FOREIGN_LANGUAGES.map((language) => [language, count(language)])) as Record<ForeignLanguage, number>;
 }
 
 /** 번역 함수에 넘길 항목. 범위 안내는 쓰인 묶음마다 한 번. */

@@ -23,13 +23,12 @@
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
-import type { Database } from "../supabase/database.types";
+import type { ForeignLanguage } from "../languages";
 import { callStructured, guardTags, type CallFn } from "./common";
 import type { BundleRules, MaterialDoc } from "./judge";
 import type { ExamAiPrompt } from "./prompt";
 
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
-export type ForeignLanguage = Exclude<ExamLanguage, "ko">;
+export type { ForeignLanguage };
 
 export type TranslateDeps = { call: CallFn };
 type Failed = { outcome: "failed"; failure: AiFailure };

@@ -56,7 +56,7 @@ export type ConfidenceRepo = {
   setAfter(sessionId: number, value: number): Promise<boolean>;
 };
 
-const isScale = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5;
+const isScale = (v: unknown): v is number => typeof v === "number" && (CONFIDENCE_SCALE as readonly number[]).includes(v);
 
 export async function recordConfidenceCore(input: { attemptId: unknown; phase: unknown; value: unknown }, repo: ConfidenceRepo): Promise<ConfidenceResult> {
   if (!input || typeof input !== "object" || !isPositiveInt(input.attemptId) || !isScale(input.value)) return { ok: false, reason: "invalid" };

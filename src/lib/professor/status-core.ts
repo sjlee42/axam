@@ -12,10 +12,10 @@
 import type { Database } from "../supabase/database.types";
 import { missingForSelection, type Missing, type Rulebook, type SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
+import { FOREIGN_LANGUAGES, type ForeignLanguage } from "../languages";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
-type Language = Database["public"]["Enums"]["exam_language"];
 
 export const EXAM_ACTIONS = {
   select_done: { from: "draft", to: "checking" },
@@ -52,7 +52,7 @@ export type Blocker =
   | { kind: "setup"; missing: Missing }
   | { kind: "no_materials" }
   | { kind: "material_without_pages"; fileName: string }
-  | { kind: "translations_missing"; language: Exclude<Language, "ko">; count: number }
+  | { kind: "translations_missing"; language: ForeignLanguage; count: number }
   | { kind: "unfinished_attempts"; count: number }
   | { kind: "unscored_attempts"; count: number };
 
@@ -61,7 +61,7 @@ export type Readiness = {
   rules: Rulebook;
   materials: { fileName: string; pages: number }[];
   /** 언어별로 아직 없는 번역 수 (제시문·소문항 질문·범위 안내·공통 확인 질문). */
-  missingTranslations: Record<Exclude<Language, "ko">, number>;
+  missingTranslations: Record<ForeignLanguage, number>;
   attempts: { status: AttemptStatus; answers: number; scoredAnswers: number }[];
 };
 
@@ -81,7 +81,7 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
     case "open": {
       // 외국어 응시자가 문항·범위 안내·공통 확인 질문을 볼 수 있어야 연다. 번역은 준비 완료 상태에서 만든다(문항 번역은 응시가 열리면 잠김).
       const out: Blocker[] = [];
-      for (const language of ["en", "zh"] as const) {
+      for (const language of FOREIGN_LANGUAGES) {
         const count = r.missingTranslations[language];
         if (count > 0) out.push({ kind: "translations_missing", language, count });
       }

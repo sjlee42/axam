@@ -7,11 +7,12 @@ import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline, remainingSeco
 import { byPosition, countAnswered } from "./common";
 import type { StudentSession } from "./session-core";
 import { isPositiveInt } from "../ids";
+import { isForeignLanguage, type ForeignLanguage } from "../languages";
 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 type Bundle = Database["public"]["Enums"]["bundle"];
-type Translated = Partial<Record<Exclude<ExamLanguage, "ko">, string>>;
+type Translated = Partial<Record<ForeignLanguage, string>>;
 
 /** 답안 한 칸의 글 상한. 분량 제한(예: 400자)은 경고만 하지만, 터무니없이 큰 글은 받지 않는다. */
 export const MAX_ANSWER_CHARS = 10_000;
@@ -191,7 +192,7 @@ function buildFollowup(
 
 export function buildExamView(session: StudentSession, content: ExamContent, now: Date): StudentExamView {
   const lang = session.language;
-  const pick = (original: string, tr: Translated) => (lang && lang !== "ko" ? (tr[lang] ?? original) : original);
+  const pick = (original: string, tr: Translated) => (isForeignLanguage(lang) ? (tr[lang] ?? original) : original);
   const answers = new Map(content.answers.map((a) => [a.subquestionId, a]));
 
   return {
@@ -219,7 +220,7 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
                 enabled,
                 allowed: enabled && rules ? rules.allowed : [],
                 forbidden: enabled && rules ? rules.forbidden : [],
-                translatedGuide: lang && lang !== "ko" ? (s.scopeGuideTr[lang] ?? null) : null,
+                translatedGuide: isForeignLanguage(lang) ? (s.scopeGuideTr[lang] ?? null) : null,
               },
               aiQuestionsLeft: enabled ? Math.max(0, s.aiQuestionLimit - countAnswered(a?.turns ?? [])) : 0,
               latestBody: a?.latestBody ?? "",

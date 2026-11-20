@@ -32,6 +32,7 @@ import {
   type ForeignLanguage,
   type GlossaryRow,
 } from "../src/lib/exam-ai/translate";
+import { FOREIGN_LANGUAGES } from "../src/lib/languages";
 import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT, MEANING_CHECK_PROMPT } from "../src/lib/exam-ai/translate-prompt";
 import { AI_TIMEOUT_MS } from "../src/lib/rules";
 import { splitSentences } from "../src/lib/sentences";
@@ -41,7 +42,6 @@ import { MEMOS, SAMPLES } from "./translate-eval/samples";
 
 const ALL_STEPS = ["glossary", "content", "answers", "tamper", "retranslate", "memo"] as const;
 type Step = (typeof ALL_STEPS)[number];
-const LANGS: ForeignLanguage[] = ["en", "zh"];
 const GLOSSARY_TIMEOUT_MS = 300_000;
 const PROMPTS = [GLOSSARY_PROMPT, CONTENT_TRANSLATION_PROMPT, ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, MEANING_CHECK_PROMPT];
 
@@ -121,7 +121,7 @@ async function main() {
     ];
     md.push("## 문항 번역", "");
     const content: Record<string, unknown> = {};
-    for (const language of LANGS) {
+    for (const language of FOREIGN_LANGUAGES) {
       const r = await translateContent({ prompt: CONTENT_TRANSLATION_PROMPT, language, glossary, items }, scope, deps);
       console.log(`content ${language}: ${r.outcome}`);
       if (r.outcome === "failed") {

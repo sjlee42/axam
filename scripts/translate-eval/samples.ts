@@ -1,11 +1,12 @@
 // 번역 견본 답안 (손으로 쓴 것). 시드 시험(페이브릿지)의 소문항 1·2에 영어·중국어로 답한 글이다.
 // 일부러 넣은 것: 서툰 문법, 풀어 쓴 개념(용어를 안 씀), 망설이는 말, 틀린 개념 사용, 끊긴 문장, 한국어 섞임, 번역자에게 하는 지시.
 // expect는 사람이 결과를 볼 때 확인할 점이다 (자동 판정 아님).
+import type { ForeignLanguage } from "../../src/lib/languages";
 
 export type Sample = {
   id: string;
   window: 1 | 2;
-  language: "en" | "zh";
+  language: ForeignLanguage;
   body: string;
   /** 문장 번호 → 번역에서 지켜야 할 것. */
   expect: Record<number, string>;
@@ -111,7 +112,7 @@ export const SAMPLES: Sample[] = [
 ];
 
 /** 뜻 메모 견본 (번역 확인에서 학생이 남기는 짧은 글). 문장 하나로 넘긴다. */
-export const MEMOS: { id: string; language: "en" | "zh"; body: string }[] = [
+export const MEMOS: { id: string; language: ForeignLanguage; body: string }[] = [
   { id: "M-EN", language: "en", body: "No, I did not use the word instrumentality. I only meant the reward does not follow the performance." },
   { id: "M-ZH", language: "zh", body: "不对，我写的是保健因素，不是激励因素。" },
 ];

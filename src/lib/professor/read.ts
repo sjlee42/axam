@@ -15,7 +15,8 @@ import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 import { buildAnswerSignals, rosterSignals, tallyAttempt, type AnswerSignals, type PageRef, type RosterSignals, type VerdictTally, verdictRows } from "./signals-core";
 import { latestById, latestByKey } from "../latest";
 import { extensionTotalSeconds } from "../rules";
-import { FOREIGN_LANGUAGES, neededSlots, rowKey } from "./translation-core";
+import { missingTranslationCounts, rowKey } from "./translation-core";
+import { isForeignLanguage, type ForeignLanguage } from "../languages";
 import { isPositiveInt } from "../ids";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
@@ -274,7 +275,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     splitOpen,
     confidence,
     clues: clues?.bySubquestion ?? null,
-    translation: attempt.language === "en" || attempt.language === "zh" ? await loadTranslation(db, answersRes.data, open) : null,
+    translation: isForeignLanguage(attempt.language) ? await loadTranslation(db, answersRes.data, open) : null,
     verdictTally: clues?.tally ?? null,
     directAsks: attempt.direct_asks.map((d) => ({ reason: d.reason as DirectAskReason, result: d.result, resultAt: d.result_at })),
     materials: materialsRes.data.map((m) => ({ materialId: m.id, title: m.file_name })),
@@ -440,12 +441,8 @@ export async function existingTranslationKeys(db: ProfessorClient, doc: SetupDoc
 }
 
 /** 언어별로 빠진 문항 번역 수 (설정 화면의 [번역 만들기]). */
-export async function getMissingTranslations(professor: Professor, doc: SetupDoc): Promise<Record<"en" | "zh", number>> {
-  const have = await existingTranslationKeys(professor.client, doc);
-  const slots = neededSlots(doc);
-  const out = { en: 0, zh: 0 };
-  for (const language of FOREIGN_LANGUAGES) out[language] = slots.filter((slot) => !have.has(rowKey({ ...slot, language }))).length;
-  return out;
+export async function getMissingTranslations(professor: Professor, doc: SetupDoc): Promise<Record<ForeignLanguage, number>> {
+  return missingTranslationCounts(doc, await existingTranslationKeys(professor.client, doc));
 }
 
 /** 저장된 설정 (교수의 로그인 정보로). write.ts의 점검 중 비교도 이것을 쓴다. */

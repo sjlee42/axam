@@ -11,7 +11,8 @@
 import type { AiCallScope } from "./ai/claude";
 import { retry } from "./exam-ai/common";
 import type { ExamAiPrompt } from "./exam-ai/prompt";
-import type { BackInput, BackResult, CheckInput, CheckResult, ForeignLanguage, SentencesInput, SentencesResult } from "./exam-ai/translate";
+import type { BackInput, BackResult, CheckInput, CheckResult, SentencesInput, SentencesResult } from "./exam-ai/translate";
+import { isForeignLanguage, type ForeignLanguage } from "./languages";
 import type { Database } from "./supabase/database.types";
 
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
@@ -65,7 +66,7 @@ export async function translateAttemptCore(
 ): Promise<AttemptTranslationResult> {
   const data = await repo.load(attemptId);
   if (!data) return { ok: false, reason: "not_found" };
-  if (data.language === null || data.language === "ko") return { ok: true, skipped: true };
+  if (!isForeignLanguage(data.language)) return { ok: true, skipped: true };
   const language: ForeignLanguage = data.language;
   const scope: AiCallScope = { purpose: "translation", examId: data.examId, attemptId };
 

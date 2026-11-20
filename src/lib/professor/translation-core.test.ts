@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ContentInput, ContentResult } from "../exam-ai/translate";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import type { Rulebook, SetupDoc } from "./setup-core";
-import { contentItems, neededSlots, rowKey, rowsFromTranslation, translateExamContentCore, type ContentRepo, type ContentRow } from "./translation-core";
+import { contentItems, missingTranslationCounts, neededSlots, rowKey, rowsFromTranslation, translateExamContentCore, type ContentRepo, type ContentRow } from "./translation-core";
 
 const rules: Rulebook = {
   A: { allowed: [], forbidden: ["전부"], followup_kinds: ["reason"] },
@@ -76,6 +76,10 @@ describe("contentItems / neededSlots", () => {
       "scope_guide:3",
       "followup_sample:5",
     ]);
+  });
+  it("빠진 번역 수는 언어마다 센다", () => {
+    const have = new Set([rowKey({ part: "passage", language: "en", questionId: 1, subquestionId: null, followupSampleId: null })]);
+    expect(missingTranslationCounts(doc, have)).toEqual({ en: 6, zh: 7 });
   });
 });
 
