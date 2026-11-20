@@ -54,7 +54,7 @@ const fakeTranslate = (fail: string[] = []) => {
 };
 
 const row = (ko: string): GlossaryRow => ({ ko, koVariants: [], en: ko.toUpperCase(), zh: null, enFromMaterial: false, page: 1 });
-const material: MaterialDoc = { materialId: 1, title: "자료", pdfBase64: "x", pageCount: 3 };
+const material: MaterialDoc = { materialId: 1, title: "자료", unit: "page", pages: [{ page: 1, body: "x" }] };
 
 const fakeRepo = (
   status: "ready" | "checking" | "open" = "ready",

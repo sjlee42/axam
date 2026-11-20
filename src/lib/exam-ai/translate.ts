@@ -4,7 +4,7 @@
 //
 // 언제 무엇을 부르나 (앱이 넘길 입력과 받을 출력은 각 함수의 Input·Result 타입이다)
 //   [최종 완료] 때, 시험마다
-//     extractGlossary      근거 자료 PDF → 개념어 대응표. 한 번 뽑아 exam_glossaries에 두고 아래 함수들에 넘긴다 (professor/translation-core).
+//     extractGlossary      근거 자료(쪽 글자) → 개념어 대응표. 한 번 뽑아 exam_glossaries에 두고 아래 함수들에 넘긴다 (professor/translation-core).
 //     translateContent     제시문·발문·범위 안내·공통 확인 질문 → 영어 한 번, 중국어 한 번. content_translations.body가 된다.
 //   확인 질문이 끝난 뒤, 외국어 응시의 답안 칸마다 (답안 문장과 확인 답변 문장을 따로 부른다)
 //     translateSentences   문장 번호마다 한국어 번역문 → sentence_translations.body
@@ -26,7 +26,8 @@ import type { AiCallScope, AiFailure } from "../ai/claude";
 import { uniqueTerms } from "../glossary";
 import type { ForeignLanguage } from "../languages";
 import { callStructured, guardTags, type CallFn } from "./common";
-import type { BundleRules, MaterialDoc } from "./judge";
+import type { BundleRules } from "./judge";
+import { MATERIAL_TAGS, renderMaterials, type MaterialDoc } from "./materials";
 import type { ExamAiPrompt } from "./prompt";
 
 export type { ForeignLanguage };
@@ -269,7 +270,7 @@ export async function checkMeaning(input: CheckInput, scope: AiCallScope, deps: 
 
 export type GlossaryInput = {
   prompt: ExamAiPrompt;
-  /** 그 시험의 근거 자료 PDF 전부. */
+  /** 그 시험의 근거 자료 전부 (쪽 글자). */
   materials: MaterialDoc[];
   /** 제시문과 발문 (관련 단원의 개념어를 빠뜨리지 않으려고). */
   examText: string;
@@ -283,11 +284,6 @@ export type GlossaryRow = GlossaryTerm & {
 export type GlossaryResult = { outcome: "extracted"; terms: GlossaryRow[] } | Failed;
 
 export async function extractGlossary(input: GlossaryInput, scope: AiCallScope, deps: TranslateDeps): Promise<GlossaryResult> {
-  const docs: BetaContentBlockParam[] = input.materials.map((m) => ({
-    type: "document",
-    source: { type: "base64", media_type: "application/pdf", data: m.pdfBase64 },
-    title: m.title,
-  }));
   const schema = {
     type: "object",
     properties: {
@@ -311,7 +307,10 @@ export async function extractGlossary(input: GlossaryInput, scope: AiCallScope, 
     required: ["terms"],
     additionalProperties: false,
   };
-  const content: BetaContentBlockParam[] = [...docs, { type: "text", text: `<시험_문항>\n${guard(input.examText)}\n</시험_문항>` }];
+  const content: BetaContentBlockParam[] = [
+    { type: "text", text: renderMaterials(input.materials, TAGS) },
+    { type: "text", text: `<시험_문항>\n${guard(input.examText)}\n</시험_문항>` },
+  ];
   const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content, schema });
   if (!parsed.ok) return { outcome: "failed", failure: parsed.failure };
   if (!Array.isArray(parsed.value.terms)) return { outcome: "failed", failure: "api_error" };
@@ -361,6 +360,7 @@ const TAGS = [
   "한국어_번역",
   "역번역",
   "시험_문항",
+  ...MATERIAL_TAGS,
 ] as const;
 
 /** 학생 글·번역문이 감싸는 표시를 흉내 내 빠져나가지 못하게 한다. */

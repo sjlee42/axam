@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 
-import { citedLabel } from "@/app/exam/cited";
+import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import type { DirectAsk, DirectAskReason } from "@/lib/professor/direct-ask-core";
 import type { SheetClues } from "@/lib/professor/read";
 import type { PageRef, SentenceSignal } from "@/lib/professor/signals-core";
@@ -10,10 +10,10 @@ import type { PageRef, SentenceSignal } from "@/lib/professor/signals-core";
 import { markDirectAskAction, writeDirectAskResultAction } from "../../../../actions";
 import { profText } from "../../../../text";
 
-type Materials = { materialId: number; title: string }[];
+type Materials = CitedMaterial[];
 
 const pagesLabel = (pages: PageRef[], materials: Materials) =>
-  pages.length === 0 ? profText.hlNoPages : citedLabel(pages, materials, { aiPage: profText.profPage, aiCited: profText.profCited });
+  pages.length === 0 ? profText.hlNoPages : citedLabel(pages, materials, { aiPage: profText.profPage, aiSection: profText.profSection, aiCited: profText.profCited });
 
 const marked = (s: SentenceSignal) => s.rubric.length > 0 || s.copiedTurns.length > 0 || s.mismatch;
 

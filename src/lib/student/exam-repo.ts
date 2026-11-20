@@ -1,11 +1,11 @@
 // exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
 // 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_questions,
-// sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름 칸.
+// sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름·형식 칸.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
-import { materialTitle } from "./common";
+import { materialTitle, materialUnit } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
 import type { SubmitRepo } from "./submit-core";
 
@@ -98,8 +98,8 @@ export function createExamRepo(db: Db): ExamRepo {
           .select("id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit)")
           .eq("exam_id", examId),
         db.from("answers").select("id, subquestion_id").eq("attempt_id", attemptId),
-        // 근거 자료는 이름만 (인용 쪽 표시용). 파일 경로·쪽 글은 읽지 않는다.
-        db.from("materials").select("id, file_name").eq("exam_id", examId),
+        // 강의자료는 이름과 형식만 (인용 쪽·절 표시용). 파일 경로·쪽 글자는 읽지 않는다.
+        db.from("materials").select("id, file_name, source_type").eq("exam_id", examId),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
       if (materials.error) fail("materials lookup", materials.error);
@@ -186,7 +186,7 @@ export function createExamRepo(db: Db): ExamRepo {
           latestBody: bodies[i],
           turns: turnsByAnswer.get(a.id) ?? [],
         })),
-        materials: materials.data.map((m) => ({ id: m.id, title: materialTitle(m.file_name) })),
+        materials: materials.data.map((m) => ({ id: m.id, title: materialTitle(m.file_name), unit: materialUnit(m.source_type) })),
         followups: (followups.data ?? []).map((f, i) => ({
           subquestionId: subOfAnswer.get(f.answer_id)!,
           question: f.body,

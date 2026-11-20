@@ -2,7 +2,6 @@ import "server-only";
 
 import { randomInt, randomUUID } from "node:crypto";
 
-import { PDFDocument } from "pdf-lib";
 
 import { createClaudeCall } from "../ai/server";
 import { runAttemptTranslation } from "../attempt-translation";
@@ -13,7 +12,8 @@ import { extractGlossary, translateContent, translateSentences } from "../exam-a
 import { ANSWER_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT } from "../exam-ai/translate-prompt";
 import { examGlossary } from "../attempt-translation-repo";
 import { loadMaterialDocs } from "../materials-repo";
-import { GLOSSARY_TIMEOUT_MS } from "../rules";
+import { CONVERT_LEASE_SECONDS, GLOSSARY_TIMEOUT_MS } from "../rules";
+import { TRANSCRIBE_BATCH_PAGES, transcribeBatch } from "../exam-ai/transcribe";
 import { createSubmitRepo } from "../student/exam-repo";
 import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
@@ -45,15 +45,21 @@ import {
   type SetupSaveResult,
 } from "./setup-core";
 import {
+  convertMaterialCore,
   deleteMaterialCore,
+  MaterialLockedError,
   MATERIALS_BUCKET,
+  parseSourceType,
   prepareUploadCore,
   registerMaterialCore,
+  type ConvertRepo,
+  type ConvertResult,
   type MaterialKind,
   type MaterialsRepo,
   type PrepareResult,
   type RegisterResult,
 } from "./materials-core";
+import { countPdfPages, openPdf } from "./pdf-pages";
 import { sumPoints } from "./sheet-core";
 import {
   retranslateSentenceCore,
@@ -205,6 +211,99 @@ export async function deleteMaterial(input: { examId: unknown; materialId: unkno
   return deleteMaterialCore(input, materialsRepo(await requireProfessor()));
 }
 
+/** change_exam_status가 글자 없는 자료 때문에 막을 때 예외 글에 넣는 낱말 (마이그레이션 material_text). */
+const MATERIALS_NOT_CONVERTED = "materials_not_converted";
+/** 준비 완료 뒤 시험 내용을 쓰려 하면 잠금 트리거(lock_exam_content)가 내는 예외 글. */
+const EXAM_CONTENT_LOCKED = "exam content is locked";
+
+/**
+ * 강의자료 PDF 변환 한 바퀴 (convert 경로가 부른다). 자료가 교수의 로그인 정보로 보이는지 먼저 보고, 쓰기는 서버 열쇠로 한다.
+ * 그사이 시험이 준비 완료로 넘어가 잠금 트리거가 막으면 core가 locked로 돌려준다 (dbError가 MaterialLockedError로 바꾼다).
+ */
+export async function convertMaterial(input: { examId: unknown; materialId: unknown }): Promise<ConvertResult> {
+  const professor = await requireProfessor();
+  const call = createClaudeCall(createAdminClient());
+  const examId = typeof input?.examId === "number" ? input.examId : 0;
+  return convertMaterialCore(input, {
+    repo: convertRepo(professor),
+    openPdf,
+    transcribe: (batch, timeoutMs) => transcribeBatch(batch, { examId }, { call, timeoutMs }),
+    batchPages: TRANSCRIBE_BATCH_PAGES,
+    now: () => Date.now(),
+  });
+}
+
+/** DB 예외를 Error로 (PostgrestError는 Error가 아니라 message만 있다). 잠금 트리거의 예외는 MaterialLockedError로. */
+function dbError(error: { message: string }): Error {
+  return error.message.includes(EXAM_CONTENT_LOCKED) ? new MaterialLockedError(error.message) : new Error(error.message);
+}
+
+function convertRepo(professor: Professor): ConvertRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findMaterial(examId, materialId) {
+      const { data, error } = await db
+        .from("materials")
+        .select("source_type, file_name, storage_path, converted_by, convert_error, exams!inner (status)")
+        .eq("id", materialId)
+        .eq("exam_id", examId)
+        .maybeSingle();
+      if (error) throw dbError(error);
+      if (!data) return null;
+      return {
+        examStatus: data.exams.status,
+        sourceType: parseSourceType(data.source_type),
+        fileName: data.file_name,
+        path: data.storage_path,
+        convertedBy: data.converted_by,
+        convertError: data.convert_error,
+      };
+    },
+    async acquireLease(materialId) {
+      const now = new Date();
+      const until = new Date(now.getTime() + CONVERT_LEASE_SECONDS * 1000).toISOString();
+      const { data, error } = await admin
+        .from("materials")
+        .update({ convert_lease_until: until })
+        .eq("id", materialId)
+        .or(`convert_lease_until.is.null,convert_lease_until.lt.${now.toISOString()}`)
+        .select("id");
+      if (error) throw dbError(error);
+      return data.length === 1;
+    },
+    async releaseLease(materialId) {
+      const { error } = await admin.from("materials").update({ convert_lease_until: null }).eq("id", materialId);
+      if (error) throw dbError(error);
+    },
+    async pageState(materialId) {
+      // PDF는 시험 합계 300쪽까지라 남은 쪽 목록이 한 번(1,000줄)에 든다
+      const [total, pending] = await Promise.all([
+        admin.from("material_pages").select("page_no", { count: "exact", head: true }).eq("material_id", materialId),
+        admin.from("material_pages").select("page_no").eq("material_id", materialId).is("body", null).order("page_no"),
+      ]);
+      if (total.error) throw dbError(total.error);
+      if (pending.error) throw dbError(pending.error);
+      return { total: total.count ?? 0, pending: pending.data.map((p) => p.page_no) };
+    },
+    async download(path) {
+      const { data, error } = await admin.storage.from(MATERIALS_BUCKET).download(path);
+      if (error) return null;
+      return new Uint8Array(await data.arrayBuffer());
+    },
+    async savePages(materialId, pages) {
+      const results = await Promise.all(
+        pages.map((p) => admin.from("material_pages").update({ body: p.body }).eq("material_id", materialId).eq("page_no", p.page).is("body", null)),
+      );
+      for (const r of results) if (r.error) throw dbError(r.error);
+    },
+    async finishRound(materialId, result) {
+      const { error } = await admin.from("materials").update({ convert_error: result.error, converted_by: result.convertedBy }).eq("id", materialId);
+      if (error) throw dbError(error);
+    },
+  };
+}
+
 /**
  * S1 작업 시간 (FRD 9절 "교수의 준비 시간: S1·S2 화면에서 작업한 시간"). 설정 화면이 보이면 기록을 열고, 숨겨지거나 [선택 완료]를 누르면 닫는다.
  * 여러 날에 나눠 쓰면 기록이 여러 줄이 된다. 준비 시간은 끝 시각이 있는 줄을 더한다. 작성 중일 때만 연다.
@@ -257,24 +356,24 @@ function statusRepo(professor: Professor): StatusRepo {
     async readiness(examId) {
       const setup = await getExamSetup(professor, examId);
       if (!setup) throw new Error(`readiness: exam ${examId} not visible`);
-      const [materials, have, attempts] = await Promise.all([
-        db.from("materials").select("file_name, material_pages (count)").eq("exam_id", examId),
+      const [have, attempts] = await Promise.all([
         existingTranslationKeys(db, setup.doc),
         db.from("attempts").select("status, answers (id, scores (id))").eq("exam_id", examId),
       ]);
-      if (materials.error) throw materials.error;
       if (attempts.error) throw attempts.error;
       // 자리는 번역을 만드는 쪽(translation-core)과 같은 목록이다
       return {
         doc: setup.doc,
         rules: setup.rules,
-        materials: materials.data.map((m) => ({ fileName: m.file_name, pages: m.material_pages[0]?.count ?? 0 })),
+        materials: setup.materials.map((m) => ({ fileName: m.fileName, pages: m.pages, converted: m.converted })),
         missingTranslations: missingTranslationCounts(setup.doc, have),
         attempts: attempts.data.map((a) => ({ status: a.status, answers: a.answers.length, scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length })),
       };
     },
     async changeStatus(examId, from, to) {
       const { data, error } = await admin.rpc("change_exam_status", { p_exam_id: examId, p_from: from, p_to: to, p_actor: "professor" });
+      // 글자 없는 자료가 있으면 DB가 막는다 (마이그레이션 material_text, 예외 글에 이 낱말이 들어 있다)
+      if (error?.message.includes(MATERIALS_NOT_CONVERTED)) return MATERIALS_NOT_CONVERTED;
       if (error) throw error;
       return data === true;
     },
@@ -313,7 +412,7 @@ function materialsRepo(professor: Professor): MaterialsRepo {
       return data;
     },
     async listMaterials(examId) {
-      const { data, error } = await db.from("materials").select("id, kind, file_name, storage_path, material_pages (count)").eq("exam_id", examId).order("id");
+      const { data, error } = await db.from("materials").select("id, kind, source_type, file_name, storage_path, material_pages (count)").eq("exam_id", examId).order("id");
       if (error) throw error;
       // 크기는 Storage에 적혀 있다. 버킷은 서버 열쇠로만 읽힌다 (시험이 이 교수의 것인지는 위에서 교수 로그인 정보로 봤다).
       const { data: files, error: listError } = await admin.storage.from(MATERIALS_BUCKET).list(`exams/${examId}`, { limit: 1000 });
@@ -323,6 +422,7 @@ function materialsRepo(professor: Professor): MaterialsRepo {
         id: m.id,
         fileName: m.file_name,
         kind: m.kind as MaterialKind,
+        sourceType: parseSourceType(m.source_type),
         pages: m.material_pages[0]?.count ?? 0,
         bytes: size.get(m.storage_path) ?? null,
       }));
@@ -345,14 +445,15 @@ function materialsRepo(professor: Professor): MaterialsRepo {
     async insertMaterial(row) {
       const { data, error } = await admin
         .from("materials")
-        .insert({ exam_id: row.examId, kind: row.kind, file_name: row.fileName, storage_path: row.path })
+        .insert({ exam_id: row.examId, kind: row.kind, source_type: row.sourceType, file_name: row.fileName, storage_path: row.path, converted_by: row.convertedBy })
         .select("id")
         .single();
       if (error) throw error;
-      const pages = Array.from({ length: row.pages }, (_, i) => ({ material_id: data.id, page_no: i + 1 }));
+      // pdf는 body null(아직 안 옮김)로, md·html은 절 글자와 함께. page_no는 1..n
+      const pages = row.bodies.map((body, i) => ({ material_id: data.id, page_no: i + 1, body }));
       const { error: pagesError } = await admin.from("material_pages").insert(pages);
       if (pagesError) {
-        // 쪽 없는 근거 자료가 남지 않게 되돌린다 (작성 중이라 지울 수 있다).
+        // 쪽 없는 강의자료가 남지 않게 되돌린다 (작성 중이라 지울 수 있다).
         await admin.from("materials").delete().eq("id", data.id);
         throw pagesError;
       }
@@ -363,15 +464,6 @@ function materialsRepo(professor: Professor): MaterialsRepo {
       if (error) throw error;
     },
   };
-}
-
-async function countPdfPages(pdf: Uint8Array): Promise<number | null> {
-  try {
-    const doc = await PDFDocument.load(pdf, { ignoreEncryption: true, updateMetadata: false });
-    return doc.getPageCount();
-  } catch {
-    return null;
-  }
 }
 
 /** 학생별 시간 연장 (extension-core). 여러 응시에 같은 분·사유로 한 번에. 잘못 넣었으면 음수로 바로잡는다, 사유 필수. */

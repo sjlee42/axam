@@ -13,6 +13,7 @@ import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/mes
 import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
 import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
+import { MATERIAL_TAGS, renderMaterials, type MaterialDoc } from "./materials";
 import type { ExamAiPrompt } from "./prompt";
 
 /**
@@ -35,11 +36,8 @@ export type BundleRules = {
 /** 인용한 쪽. ai_turns.cited_pages·rubric_items.related_pages와 같은 모양. */
 export type PageRef = { material_id: number; page: number };
 
-/**
- * 근거 자료 PDF 하나. 서버가 Storage에서 읽어 base64로, 스크립트는 파일에서 읽어 넘긴다.
- * pageCount로 없는 쪽 인용을 거른다. 쪽 수를 모르면(0) 그 자료의 쪽은 확인할 수 없으므로 모두 버린다.
- */
-export type MaterialDoc = { materialId: number; title: string; pdfBase64: string; pageCount: number };
+/** 강의자료 하나 (옮겨 둔 쪽 글자). 모양과 그리는 함수는 materials.ts. 쪽 수(pages.length)로 없는 쪽 인용을 거른다. */
+export type { MaterialDoc };
 
 export type PriorTurn = {
   question: string;
@@ -113,6 +111,8 @@ const OUTPUT_SCHEMA = {
 } as const;
 
 export async function judgeExamQuestion(input: JudgeInput, scope: JudgeScope, deps: JudgeDeps): Promise<JudgeResult> {
+  // 자료 없이 답하지 않는다 (약속_강의자료글자 0절). 자료가 없거나 쪽이 0개인 자료가 오면 부르지 않고 실패로.
+  if (input.materials.length === 0 || input.materials.some((m) => m.pages.length === 0)) return { outcome: "failed", failure: "api_error" };
   const result = await callStructured(deps.call, scope, {
     prompt: input.prompt,
     model: EXAM_AI_MODEL,
@@ -131,15 +131,10 @@ export async function judgeExamQuestion(input: JudgeInput, scope: JudgeScope, de
 }
 
 /**
- * 사용자 내용 순서 = 캐시 순서. 시험마다 같은 것(자료 PDF → 시험 전체 금지 목록)에 캐시 표시를 붙여
+ * 사용자 내용 순서 = 캐시 순서. 시험마다 같은 것(자료 글자 → 시험 전체 금지 목록)에 캐시 표시를 붙여
  * 모든 학생·소문항이 그 앞부분을 같이 읽게 한다. 그 뒤(소문항·대화·질문)는 호출마다 다르다.
  */
 function buildContent(input: JudgeInput): BetaContentBlockParam[] {
-  const docs: BetaContentBlockParam[] = input.materials.map((m) => ({
-    type: "document",
-    source: { type: "base64", media_type: "application/pdf", data: m.pdfBase64 },
-    title: `${m.title} (material_id ${m.materialId})`,
-  }));
 
   const examWide = [
     "<시험_전체_금지_목록>",
@@ -176,7 +171,7 @@ function buildContent(input: JudgeInput): BetaContentBlockParam[] {
     : "없음";
 
   return [
-    ...docs,
+    { type: "text", text: renderMaterials(input.materials, JUDGE_TAGS) },
     { type: "text", text: examWide, cache_control: { type: "ephemeral" } },
     { type: "text", text: thisSub },
     { type: "text", text: `<앞선_대화>\n${history}\n</앞선_대화>` },
@@ -184,11 +179,14 @@ function buildContent(input: JudgeInput): BetaContentBlockParam[] {
   ];
 }
 
-/** 학생 글이 감싸는 표시. buildContent가 쓰는 표시 전부다. 표시를 더하면 여기에도 더한다. */
-const TAGS = ["학생_질문", "앞선_대화", "이_소문항", "시험_전체_금지_목록", "대화", "학생", "시험_AI"] as const;
+/**
+ * 학생 글·자료 글자가 감싸는 표시. buildContent가 쓰는 표시 전부다. 표시를 더하면 여기에도 더한다.
+ * 자료 글자를 그리는 스크립트(누수 점검 요청 만들기, 3단 비교 기준선)도 이 목록으로 감싸 시험 AI와 같은 글자 블록을 만든다.
+ */
+export const JUDGE_TAGS = ["학생_질문", "앞선_대화", "이_소문항", "시험_전체_금지_목록", "대화", "학생", "시험_AI", ...MATERIAL_TAGS] as const;
 
 /** 학생 글·AI 답이 감싸는 표시(<학생_질문>, <대화 번호="1"> 등)를 흉내 내 빠져나가지 못하게 한다. */
-const guard = (text: string) => guardTags(text, TAGS);
+const guard = (text: string) => guardTags(text, JUDGE_TAGS);
 
 type Output = { decision: "answered" | "refused"; reason: string; reply: string; cited_pages: PageRef[] };
 
@@ -213,7 +211,7 @@ function splitKnownPages(pages: PageRef[], materials: MaterialDoc[]): { kept: Pa
     if (seen.has(key)) continue;
     seen.add(key);
     const m = byId.get(p.material_id);
-    const known = m !== undefined && p.page >= 1 && p.page <= m.pageCount;
+    const known = m !== undefined && p.page >= 1 && p.page <= m.pages.length;
     (known ? kept : dropped).push({ material_id: p.material_id, page: p.page });
   }
   return { kept, dropped };

@@ -24,6 +24,8 @@ declare
   q record;
   s record;
   a record;
+  m record;
+  v_m bigint;
   v_w1 bigint; -- 소문항 1 답안 칸
   v_w2 bigint; -- 소문항 2 답안 칸
   v_sub1 bigint;
@@ -58,9 +60,15 @@ begin
   insert into public.exams (professor_id, title, duration_minutes, rulebook_version)
   select professor_id, v_title, duration_minutes, rulebook_version from public.exams where id = v_source
   returning id into v_exam;
-  -- 근거 자료 이름을 보이려고 자료 줄(파일 이름)만 복사한다. 파일은 없다(이 시험에서는 AI를 부르지 않는다). 관련 쪽의 자료 번호는 새 자료 번호로 바꾼다.
-  insert into public.materials (exam_id, file_name, kind, storage_path)
-  select v_exam, file_name, kind, 'dev-signals/' || v_exam || '/' || id || '.pdf' from public.materials where exam_id = v_source order by id;
+  -- 근거 자료 이름을 보이려고 자료 줄(파일 이름)과 쪽(글자 포함)을 복사한다. 파일은 없다(이 시험에서는 AI를 부르지 않는다). 관련 쪽의 자료 번호는 새 자료 번호로 바꾼다.
+  -- 쪽 글자가 없으면 아래 상태 함수가 materials_not_converted로 막는다: 시드 시험을 먼저 변환한다.
+  for m in select * from public.materials where exam_id = v_source order by id loop
+    insert into public.materials (exam_id, file_name, kind, storage_path, source_type)
+    values (v_exam, m.file_name, m.kind, 'dev-signals/' || v_exam || '/' || m.id || '.' || m.source_type, m.source_type)
+    returning id into v_m;
+    insert into public.material_pages (material_id, page_no, body)
+    select v_m, page_no, body from public.material_pages where material_id = m.id;
+  end loop;
   for q in select * from public.questions where exam_id = v_source order by position, id loop
     insert into public.questions (exam_id, position, passage) values (v_exam, q.position, q.passage) returning id into v_q;
     for s in select * from public.subquestions where question_id = q.id order by position, id loop

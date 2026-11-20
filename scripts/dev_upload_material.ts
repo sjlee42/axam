@@ -1,5 +1,5 @@
 // 개발용 시드 사이: seed.sql이 만든 시드 시험의 근거 자료 PDF를 Storage(materials 칸)에 올린다.
-// 순서: seed.sql → 이 스크립트 → dev_open.sql
+// 순서: seed.sql → 이 스크립트 → 변환(교수 설정 화면을 열면 convert 경로가 쪽 글자를 채운다) → dev_open.sql
 //
 // 실행: pnpm exec tsx --env-file=.env.local scripts/dev_upload_material.ts <PDF 경로>
 //   * PDF는 저장소에 넣지 않는다 (강의자료). 경로를 인자로 받는다.
@@ -9,6 +9,7 @@
 
 import { readFileSync } from "node:fs";
 
+import { countPdfPages } from "../src/lib/professor/pdf-pages";
 import { connect, SEED_TITLE } from "./lib/common";
 
 const EXPECTED_PAGES = 62; // seed.sql의 material_pages 수
@@ -21,8 +22,8 @@ async function main() {
 
   const pdf = readFileSync(pdfPath);
   if (pdf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Error(`${pdfPath} is not a PDF`);
-  // 쪽 수를 대강 센다 (/Type /Page 개수). 시드의 쪽 수와 다르면 다른 파일이다.
-  const pages = pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g)?.length ?? 0;
+  // 앱이 올릴 때와 같은 방법으로 쪽 수를 센다. 시드의 쪽 수와 다르면 다른 파일이다.
+  const pages = (await countPdfPages(pdf)) ?? 0;
   if (pages !== EXPECTED_PAGES) throw new Error(`PDF has ${pages} pages, seed expects ${EXPECTED_PAGES}`);
 
   const { data: exams, error: examError } = await db
@@ -42,7 +43,7 @@ async function main() {
     .upload(path, pdf, { contentType: "application/pdf", upsert: false });
   if (uploadError) throw new Error(`upload to materials/${path} failed: ${uploadError.message}`);
 
-  console.log(`uploaded ${pdf.length} bytes (${pages} pages) to materials/${path}. 다음: dev_open.sql`);
+  console.log(`uploaded ${pdf.length} bytes (${pages} pages) to materials/${path}. 다음: /prof/exams/${exam.id}/setup 을 열어 변환 → dev_open.sql`);
 }
 
 main().catch((e: unknown) => {

@@ -20,6 +20,10 @@ import { missingTranslationCounts, rowKey } from "./translation-core";
 import { isForeignLanguage, type ForeignLanguage } from "../languages";
 import { isPositiveInt } from "../ids";
 import type { GlossaryRow } from "../exam-ai/translate";
+import type { MaterialUnit } from "../exam-ai/materials";
+import { readMaterialPageRows } from "../materials-repo";
+import { materialTitle, materialUnit } from "../student/common";
+import { parseSourceType, type SourceType } from "./materials-core";
 import { parseGlossary, uniqueTerms, type TermPair } from "../glossary";
 import type { FollowupSampleRow } from "./followup-samples-core";
 
@@ -166,8 +170,8 @@ export type AnswerSheet = {
   verdictTally: VerdictTally | null;
   /** 직접 물어볼 학생: 체크한 이유와 결과 한 줄. 단서가 아니라 교수가 적은 것이라 늘 보낸다. */
   directAsks: DirectAsk[];
-  /** 그 시험의 근거 자료 이름 (쪽 번호를 "파일 이름 · 쪽"으로 보이려고). */
-  materials: { materialId: number; title: string }[];
+  /** 그 시험의 강의자료 이름과 단위 (인용을 "이름 · n쪽(절)"으로 보이려고). 학생 화면과 같은 이름(확장자 뗀 것)을 쓴다. */
+  materials: { materialId: number; title: string; unit: MaterialUnit }[];
 };
 
 /** 문장 하나: 학생이 쓴 원문, 가장 최근 AI 번역(없으면 null), 번역 확인 줄(뜻이 달라졌다고 본 문장만). */
@@ -215,7 +219,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
       .select("id, position, passage, subquestions (id, position, prompt, char_limit, rubric_items (id, position, name, description, points, related_pages))")
       .eq("exam_id", examId),
     db.from("answers").select("id, subquestion_id, scores (id, points, memo, created_at)").eq("attempt_id", attemptId),
-    db.from("materials").select("id, file_name").eq("exam_id", examId).order("id"),
+    db.from("materials").select("id, file_name, source_type").eq("exam_id", examId).order("id"),
   ]);
   if (questionsRes.error) throw questionsRes.error;
   if (answersRes.error) throw answersRes.error;
@@ -308,7 +312,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     translation: isForeignLanguage(attempt.language) ? await loadTranslation(db, answersRes.data, open) : null,
     verdictTally: clues?.tally ?? null,
     directAsks: attempt.direct_asks.map((d) => ({ reason: d.reason as DirectAskReason, result: d.result, resultAt: d.result_at })),
-    materials: materialsRes.data.map((m) => ({ materialId: m.id, title: m.file_name })),
+    materials: materialsRes.data.map((m) => ({ materialId: m.id, title: materialTitle(m.file_name), unit: materialUnit(m.source_type) })),
   };
 }
 
@@ -430,7 +434,8 @@ export type ExamSetup = {
   exam: { id: number; status: Database["public"]["Enums"]["exam_status"]; rulebookVersion: string };
   doc: SetupDoc;
   rules: Rulebook;
-  materials: { id: number; fileName: string; kind: string; pages: number }[];
+  /** 강의자료 한 줄: 쪽(절) 수와 옮긴 수, 마지막 변환 실패 이유. 쪽 글자는 싣지 않는다 ([글자 보기]가 따로 읽는다). */
+  materials: { id: number; fileName: string; sourceType: SourceType; pages: number; converted: number; error: string | null }[];
   /** 끝나지 않은 응시 수 (채점 중에 [응시 닫기]를 다시 보여 줄지). */
   unfinishedAttempts: number;
 };
@@ -448,7 +453,12 @@ export async function getExamSetup(professor: Professor, examId: number): Promis
   if (!exam) return null;
   const [doc, materials, unfinished] = await Promise.all([
     loadSetupDoc(db, examId, { title: exam.title, durationMinutes: exam.duration_minutes }),
-    db.from("materials").select("id, file_name, kind, material_pages (count)").eq("exam_id", examId).order("id"),
+    db
+      .from("materials")
+      .select("id, file_name, source_type, convert_error, pages:material_pages (count), converted:material_pages (count)")
+      .eq("exam_id", examId)
+      .not("converted.body", "is", null)
+      .order("id"),
     db.from("attempts").select("id", { count: "exact", head: true }).eq("exam_id", examId).in("status", ["in_progress", "followup", "translation_check"]),
   ]);
   if (materials.error) throw materials.error;
@@ -457,9 +467,33 @@ export async function getExamSetup(professor: Professor, examId: number): Promis
     exam: { id: exam.id, status: exam.status, rulebookVersion: exam.rulebook_version },
     doc,
     rules: (exam.rulebooks as unknown as { rules: Rulebook }).rules,
-    materials: materials.data.map((m) => ({ id: m.id, fileName: m.file_name, kind: m.kind, pages: m.material_pages[0]?.count ?? 0 })),
+    materials: materials.data.map((m) => ({
+      id: m.id,
+      fileName: m.file_name,
+      sourceType: parseSourceType(m.source_type),
+      pages: m.pages[0]?.count ?? 0,
+      converted: m.converted[0]?.count ?? 0,
+      error: m.convert_error,
+    })),
     unfinishedAttempts: unfinished.count ?? 0,
   };
+}
+
+export type MaterialText = { fileName: string; unit: MaterialUnit; pages: { page: number; body: string | null }[] };
+
+/** [글자 보기]: 강의자료 하나의 옮긴 글자 (body null = 아직 안 옮김). 교수의 로그인 정보로 읽는다. 안 보이거나 다른 시험의 자료면 null. */
+export async function getMaterialText(professor: Professor, examId: number, materialId: number): Promise<MaterialText | null> {
+  if (![examId, materialId].every(isPositiveInt)) return null;
+  const { data, error } = await professor.client
+    .from("materials")
+    .select("file_name, source_type, material_pages (count)")
+    .eq("id", materialId)
+    .eq("exam_id", examId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const pages = await readMaterialPageRows(professor.client, materialId, data.material_pages[0]?.count ?? 0);
+  return { fileName: data.file_name, unit: materialUnit(data.source_type), pages };
 }
 
 /** 그 시험에 이미 있는 문항 번역의 자리 (translation-core rowKey). 교수의 로그인 정보로 읽는다. */

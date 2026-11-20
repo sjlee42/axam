@@ -107,7 +107,7 @@ export type ContentRepo = {
   insert(rows: ContentRow[]): Promise<void>;
   /** 저장된 개념어 대응표. 아직 뽑지 않았으면 null (빈 표 []와 다르다). */
   glossary(examId: number): Promise<GlossaryRow[] | null>;
-  /** 그 시험의 근거 자료 PDF 전부. 대응표를 뽑을 때만 부른다. */
+  /** 그 시험의 근거 자료 전부 (쪽 글자). 대응표를 뽑을 때만 부른다. */
   materials(examId: number): Promise<MaterialDoc[]>;
   /** 대응표를 넣는다. 그사이 다른 요청이 넣었으면 건너뛴다 (덮어쓰지 않는다). */
   saveGlossary(examId: number, promptVersion: string, terms: GlossaryRow[]): Promise<void>;

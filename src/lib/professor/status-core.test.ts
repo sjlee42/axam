@@ -35,7 +35,7 @@ const fullDoc = (bundle: "A" | "B" = "B"): SetupDoc => ({
 const ready = (over: Partial<Readiness> = {}): Readiness => ({
   doc: fullDoc(),
   rules,
-  materials: [{ fileName: "a.pdf", pages: 62 }],
+  materials: [{ fileName: "a.pdf", pages: 62, converted: 62 }],
   missingTranslations: { en: 0, zh: 0 },
   attempts: [],
   ...over,
@@ -72,7 +72,19 @@ describe("blockersFor", () => {
   });
 
   it("쪽이 없는 근거 자료", () => {
-    expect(blockersFor("finalize", ready({ materials: [{ fileName: "x.pdf", pages: 0 }] }))).toEqual([{ kind: "material_without_pages", fileName: "x.pdf" }]);
+    expect(blockersFor("finalize", ready({ materials: [{ fileName: "x.pdf", pages: 0, converted: 0 }] }))).toEqual([{ kind: "material_without_pages", fileName: "x.pdf" }]);
+  });
+
+  it("글자로 다 옮기지 않은 자료가 있으면 [선택 완료]·[최종 완료] 둘 다 막는다 (한 줄만)", () => {
+    const materials = [
+      { fileName: "a.pdf", pages: 10, converted: 9 },
+      { fileName: "b.pdf", pages: 4, converted: 0 },
+      { fileName: "c.md", pages: 3, converted: 3 },
+    ];
+    for (const action of ["select_done", "finalize"] as const) {
+      expect(blockersFor(action, ready({ materials }))).toEqual([{ kind: "materials_not_converted" }]);
+    }
+    expect(blockersFor("select_done", ready({ materials: [materials[2]] }))).toEqual([]);
   });
 
   it("[응시 열기]: 언어별로 빠진 번역", () => {
@@ -94,7 +106,7 @@ describe("blockersFor", () => {
   });
 });
 
-function fakeRepo(init: { status?: "draft" | "checking" | "open" | "grading" | null; readiness?: Readiness; change?: boolean; unfinished?: number[]; failOn?: number } = {}) {
+function fakeRepo(init: { status?: "draft" | "checking" | "open" | "grading" | null; readiness?: Readiness; change?: boolean | "materials_not_converted"; unfinished?: number[]; failOn?: number } = {}) {
   const calls: string[] = [];
   const repo: StatusRepo = {
     async findExam() {
@@ -122,6 +134,11 @@ function fakeRepo(init: { status?: "draft" | "checking" | "open" | "grading" | n
 }
 
 describe("changeExamStatusCore", () => {
+  it("미리 본 뒤 그사이 글자 없는 자료가 생겨 DB가 막으면 not_ready (materials_not_converted)", async () => {
+    const { repo } = fakeRepo({ change: "materials_not_converted" });
+    expect(await changeExamStatusCore({ examId: 1, action: "select_done" }, repo)).toEqual({ ok: false, reason: "not_ready", blockers: [{ kind: "materials_not_converted" }] });
+  });
+
   it("[선택 완료]: 상태를 바꾸고 S1 작업 시간을 닫는다", async () => {
     const { repo, calls } = fakeRepo();
     expect(await changeExamStatusCore({ examId: 1, action: "select_done", setupSessionId: 9 }, repo)).toEqual({ ok: true });

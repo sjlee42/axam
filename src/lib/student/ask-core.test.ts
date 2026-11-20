@@ -37,7 +37,7 @@ function context(over: Partial<AskContext> = {}): AskContext {
     passage: "제시문",
     subquestionPrompt: "발문",
     examForbidden: [{ questionPosition: 1, position: 1, prompt: "발문", bundle: "B", forbidden: ["사례 적용"] }],
-    materials: [{ materialId: 7, title: "03-동기부여", pageCount: 62 }],
+    materials: [{ materialId: 7, title: "03-동기부여", unit: "page", pageCount: 62 }],
     ...over,
   };
 }
@@ -84,9 +84,9 @@ function setup(
       log.push(`end:${answerId}:${token}`);
       if (opts.releaseFails) throw new Error("db down");
     },
-    async loadMaterialPdf(materialId) {
-      log.push(`pdf:${materialId}`);
-      return "UERG";
+    async loadMaterialPages(materialId, pageCount) {
+      log.push(`pages:${materialId}:${pageCount}`);
+      return [{ page: 1, body: "1쪽 글" }];
     },
     async currentDeadline(attemptId) {
       log.push(`deadline:${attemptId}`);
@@ -122,7 +122,7 @@ describe("시험 AI 질문", () => {
       turn: { turnNo: 3, question: "What is equity theory?", outcome: "answered", reply: "답변", citedPages: [{ material_id: 7, page: 29 }], reported: false },
       aiQuestionsLeft: 1,
     });
-    expect(log).toEqual(["load:1:10:5", "begin:21:9:60", "history:21", "pdf:7", "judge", "deadline:1", "insert", "end:21:tok"]);
+    expect(log).toEqual(["load:1:10:5", "begin:21:9:60", "history:21", "pages:7:62", "judge", "deadline:1", "insert", "end:21:tok"]);
     expect(judged[0]).toMatchObject({
       prompt: PROMPT,
       bundle: "B",
@@ -131,7 +131,7 @@ describe("시험 AI 질문", () => {
       subquestionPrompt: "발문",
       language: "en",
       examForbidden: context().examForbidden,
-      materials: [{ materialId: 7, title: "03-동기부여", pdfBase64: "UERG", pageCount: 62 }],
+      materials: [{ materialId: 7, title: "03-동기부여", unit: "page", pages: [{ page: 1, body: "1쪽 글" }] }],
       history: HISTORY,
       question: "What is equity theory?",
     });

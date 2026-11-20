@@ -6,6 +6,7 @@ import { examGlossary } from "../attempt-translation-repo";
 import { generateFollowupQuestion } from "../exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
+import type { MaterialDoc } from "../exam-ai/materials";
 import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
 import { translateSentences } from "../exam-ai/translate";
 import { ANSWER_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
@@ -86,7 +87,7 @@ export async function saveAnswer(input: { subquestionId: number; body: string; p
 export async function askExamAi(input: { subquestionId: number; question: string }): Promise<AskResult> {
   const session = await requireStudentSession();
   const db = createAdminClient();
-  const repo = withPdfCache(createAskRepo(db));
+  const repo = withMaterialCache(createAskRepo(db));
   const call = createClaudeCall(db);
   return askExamAiCore(session, input, {
     repo,
@@ -97,19 +98,19 @@ export async function askExamAi(input: { subquestionId: number; question: string
 }
 
 /**
- * 근거 자료 PDF는 시험 중에 바뀌지 않으므로(시험 내용 잠금) 서버 메모리에 둔다. 질문마다 Storage에서 받으면 느리다.
- * 실패한 받기는 남기지 않는다 (다음 질문이 다시 받는다).
+ * 강의자료 글자는 시험 중에 바뀌지 않으므로(시험 내용 잠금) 서버 메모리에 둔다. 질문마다 300쪽을 DB에서 다시 읽지 않는다.
+ * 실패한 읽기(덜 옮겨진 자료 포함)는 남기지 않는다 (다음 질문이 다시 읽는다).
  */
-const pdfCache = new Map<number, Promise<string>>();
-function withPdfCache(repo: AskRepo): AskRepo {
+const materialCache = new Map<number, Promise<MaterialDoc["pages"]>>();
+function withMaterialCache(repo: AskRepo): AskRepo {
   return {
     ...repo,
-    loadMaterialPdf(materialId) {
-      let p = pdfCache.get(materialId);
+    loadMaterialPages(materialId, pageCount) {
+      let p = materialCache.get(materialId);
       if (!p) {
-        p = repo.loadMaterialPdf(materialId);
-        pdfCache.set(materialId, p);
-        p.catch(() => pdfCache.delete(materialId));
+        p = repo.loadMaterialPages(materialId, pageCount);
+        materialCache.set(materialId, p);
+        p.catch(() => materialCache.delete(materialId));
       }
       return p;
     },

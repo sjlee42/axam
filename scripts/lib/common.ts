@@ -55,7 +55,7 @@ export async function loadExamRow(db: Db, examId: number | null): Promise<ExamRo
   return { id: exam.id, title: exam.title, status: exam.status, rules: (exam.rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules };
 }
 
-/** 근거 자료 PDF (앱의 lib/materials-repo와 같은 함수). 큰 파일이라 필요한 스크립트만 부른다. 하나도 없으면 멈춘다. */
+/** 근거 자료의 쪽 글자 (앱의 lib/materials-repo와 같은 함수). 자료 전체라 필요한 스크립트만 부른다. 하나도 없으면 멈춘다. */
 export async function loadMaterials(db: Db, examId: number): Promise<MaterialDoc[]> {
   const docs = await loadMaterialDocs(db, examId);
   if (docs.length === 0) throw new Error(`exam ${examId} has no materials (seed exam: scripts/dev_upload_material.ts)`);

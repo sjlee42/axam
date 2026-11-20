@@ -27,7 +27,20 @@ export function maxAiTurns(aiQuestionLimit: number): number {
 }
 
 /**
- * 개념어 대응표 뽑기 한 번의 시간 제한. 근거 자료 PDF 전체를 읽고 표 전체를 쓰느라 30초를 넘는다 (견본 41~91초).
+ * 강의자료 PDF 변환 (약속_강의자료글자 3절). 변환 경로(prof/exams/[examId]/materials/[materialId]/convert) 한 번이
+ * CONVERT_ROUND_MS 안에서 4쪽 묶음(exam-ai/transcribe TRANSCRIBE_BATCH_PAGES)을 CONVERT_CONCURRENCY개씩 동시에 옮긴다.
+ * 묶음 하나의 시간 제한은 시험 AI(30초)와 따로 둔다: 4쪽을 쪽마다 마크다운으로 다 쓰는 데 걸리는 시간이다.
+ * 120초는 재기 전의 값이다 (6d의 Opus 4쪽 실측을 보고 맞춘다). 남은 시간이 이보다 적으면 새 묶음을 시작하지 않으므로
+ * 한 번 부른 경로는 길어야 CONVERT_ROUND_MS + DB 시간 안에 끝난다: 240초 < maxDuration 300초.
+ * 임대는 경로의 maxDuration과 같게 둔다: 함수가 이보다 오래 살 수 없으니, 놓지 못하고 죽어도 임대가 끝나기 전에 겹치지 않는다.
+ */
+export const CONVERT_CONCURRENCY = 4;
+export const CONVERT_ROUND_MS = 240_000;
+export const CONVERT_BATCH_TIMEOUT_MS = 120_000;
+export const CONVERT_LEASE_SECONDS = 300;
+
+/**
+ * 개념어 대응표 뽑기 한 번의 시간 제한. 강의자료 글자 전체를 읽고 표 전체를 쓰느라 30초를 넘는다 (PDF로 줄 때의 견본 41~91초).
  * 시험 중이 아니라 [번역 만들기](준비 완료) 때 한 번 도는 일이라 이것만 길게 둔다. 그 뒤 문항 번역(30초)까지
  * 설정 화면의 서버 액션 한도(setup/page.tsx maxDuration 300초, Vercel Hobby 최대) 안에 끝나야 한다: 240 + 30 < 300.
  */

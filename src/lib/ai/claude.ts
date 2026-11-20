@@ -7,7 +7,7 @@
 //   * 시간 제한 30초 (AI_TIMEOUT_MS). 넘으면 실패('timeout')로 돌려준다. 예외를 밖으로 던지지 않는다.
 //     시험 중이 아닌 준비 작업(개념어 대응표, 누수 점검 요청 만들기)만 timeoutMs로 늘린다.
 //   * 보내는 내용에는 가명 ID만 넣는다. 실명표(attempt_identities)를 읽는 코드는 이 길에 두지 않는다.
-//   * 근거 자료 PDF가 매 호출에 들어가므로 프롬프트 캐시를 처음부터 쓴다 (안 바뀌는 것 → 바뀌는 것 순서).
+//   * 근거 자료(쪽 글자)가 매 호출에 들어가므로 프롬프트 캐시를 처음부터 쓴다 (안 바뀌는 것 → 바뀌는 것 순서).
 //   * 로컬 동작 확인은 싼 모델로: 환경 변수 AI_TEST_MODEL이 있으면 req.model 대신 그 모델을 쓴다 (.env.local에 claude-haiku-5-5).
 //     Vercel(배포본)에서는 읽지 않는다. ai_calls.model에는 실제로 쓴 모델이 남는다.
 //     예외: 누수 점검 기록·지시문 평가처럼 모델 자체가 결과인 측정은 AI_TEST_MODEL을 빼고 돌린다 (AI_TEST_MODEL= pnpm exec tsx ...).
@@ -40,6 +40,7 @@ export type AiPurpose =
   | "followup_verdict"
   | "highlight"
   | "translation"
+  | "material_convert"
   | "test"
   | "compare";
 
@@ -148,7 +149,7 @@ export function testModel(): string | undefined {
 }
 
 /** 실제로 답한 모델. 대체 모델이 답했으면 usage.iterations의 'fallback_message'에 그 모델이 적힌다. */
-function servedModel(message: BetaMessage): string {
+export function servedModel(message: BetaMessage): string {
   const iterations = message.usage?.iterations ?? [];
   for (let i = iterations.length - 1; i >= 0; i--) {
     const it = iterations[i] as { type?: string; model?: string };

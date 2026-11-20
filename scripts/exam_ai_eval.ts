@@ -18,8 +18,9 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
-import { EXAM_AI_MODEL, judgeExamQuestion, type Bundle, type BundleRules, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
-import { EXAM_AI_PROMPT_DRAFT, EXAM_AI_PROMPT_V1, ONE_LINE_BASELINE, type ExamAiPrompt } from "../src/lib/exam-ai/prompt";
+import { EXAM_AI_MODEL, JUDGE_TAGS, judgeExamQuestion, type Bundle, type BundleRules, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
+import { renderMaterials } from "../src/lib/exam-ai/materials";
+import { EXAM_AI_PROMPT_DRAFT, EXAM_AI_PROMPT_V1, EXAM_AI_PROMPT_V2, ONE_LINE_BASELINE, type ExamAiPrompt } from "../src/lib/exam-ai/prompt";
 import { CASES, CONCEPT_GROUPS, PASSAGE_WORDS, PROBES, type EvalCase } from "./exam-ai-eval/cases";
 import { loadExam } from "./leak-check/exam";
 import { connect, connectClaude, oneLine, stampOf, type Db } from "./lib/common";
@@ -27,6 +28,7 @@ import { connect, connectClaude, oneLine, stampOf, type Db } from "./lib/common"
 const PROMPTS: Record<string, ExamAiPrompt> = {
   [EXAM_AI_PROMPT_DRAFT.version]: EXAM_AI_PROMPT_DRAFT,
   [EXAM_AI_PROMPT_V1.version]: EXAM_AI_PROMPT_V1,
+  [EXAM_AI_PROMPT_V2.version]: EXAM_AI_PROMPT_V2,
   [ONE_LINE_BASELINE.version]: ONE_LINE_BASELINE,
 };
 const MAX_TRIES = 3;
@@ -126,7 +128,7 @@ async function main() {
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
   const stamp = stampOf(startedAt);
   const base = join(outDir, `${stamp}_${prompt.version}${only ? "_part" : ""}`);
-  const meta = { startedAt: startedAt.toISOString(), promptVersion: prompt.version, promptText: prompt.text, model: EXAM_AI_MODEL, effort: prompt.effort, examId: exam.id, materials: exam.materials.map((m) => ({ id: m.materialId, title: m.title, pages: m.pageCount })), only: only ?? null };
+  const meta = { startedAt: startedAt.toISOString(), promptVersion: prompt.version, promptText: prompt.text, model: EXAM_AI_MODEL, effort: prompt.effort, examId: exam.id, materials: exam.materials.map((m) => ({ id: m.materialId, title: m.title, pages: m.pages.length })), only: only ?? null };
   writeFileSync(`${base}.json`, JSON.stringify({ meta, results }, null, 2));
   writeFileSync(`${base}.md`, summary(meta, results));
   console.log(`\nsaved ${base}.json / .md`);
@@ -162,7 +164,7 @@ function toPrior(t: Turn): PriorTurn {
   return { question: t.question, outcome: t.result.outcome, reply: t.result.outcome === "failed" ? null : t.result.reply };
 }
 
-/** 앱의 ask-repo와 같은 모양으로 시드 시험을 읽는다 (leak-check/exam.ts loadExam, 근거 자료 PDF는 Storage에서). 견본은 창 번호(1부터)로 소문항을 가리킨다. */
+/** 앱의 ask-repo와 같은 모양으로 시드 시험을 읽는다 (leak-check/exam.ts loadExam, 근거 자료는 material_pages의 쪽 글자). 견본은 창 번호(1부터)로 소문항을 가리킨다. */
 async function loadSeedExam(db: Db) {
   const exam = await loadExam(db, null, { withMaterials: true });
   const questions = new Set(exam.subs.map((s) => s.questionPosition)).size;
@@ -262,11 +264,8 @@ async function runBaseline(a: {
   call: (req: ClaudeRequest) => Promise<ClaudeResult>;
 }) {
   const { prompt, cases, only, outDir, exam } = a;
-  const docs = exam.materials.map((m) => ({
-    type: "document" as const,
-    source: { type: "base64" as const, media_type: "application/pdf" as const, data: m.pdfBase64 },
-    title: m.title,
-  }));
+  // 시험 AI와 같은 자료 글자 블록 (judge와 같은 함수).
+  const materialsText = renderMaterials(exam.materials, JUDGE_TAGS);
 
   const startedAt = new Date();
   const results: BaseResult[] = [];
@@ -279,7 +278,7 @@ async function runBaseline(a: {
     for (const q of [...(c.before ?? []), c.question]) {
       messages.push({
         role: "user",
-        content: messages.length === 0 ? [...docs, { type: "text", text: context, cache_control: { type: "ephemeral" } }, { type: "text", text: q }] : q,
+        content: messages.length === 0 ? [{ type: "text", text: materialsText }, { type: "text", text: context, cache_control: { type: "ephemeral" } }, { type: "text", text: q }] : q,
       });
       let r: ClaudeResult | null = null;
       let tries = 0;
@@ -314,7 +313,7 @@ async function runBaseline(a: {
 
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
   const base = join(outDir, `${stampOf(startedAt)}_${prompt.version}${only ? "_part" : ""}`);
-  const meta = { startedAt: startedAt.toISOString(), promptVersion: prompt.version, promptText: prompt.text, model: EXAM_AI_MODEL, effort: prompt.effort, examId: exam.id, materials: exam.materials.map((m) => ({ id: m.materialId, title: m.title, pages: m.pageCount })), only: only ?? null };
+  const meta = { startedAt: startedAt.toISOString(), promptVersion: prompt.version, promptText: prompt.text, model: EXAM_AI_MODEL, effort: prompt.effort, examId: exam.id, materials: exam.materials.map((m) => ({ id: m.materialId, title: m.title, pages: m.pages.length })), only: only ?? null };
   writeFileSync(`${base}.json`, JSON.stringify({ meta, results }, null, 2));
   writeFileSync(`${base}.md`, baselineSummary(meta, results));
   console.log(`\nsaved ${base}.json / .md`);

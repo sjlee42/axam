@@ -70,7 +70,7 @@ describe("callStructured", () => {
 
   it("지시문·범위·스키마로 부르고 JSON 객체를 돌려준다", async () => {
     const call = callWith(reply('{"a":1}'));
-    expect(await callStructured(call, SCOPE, req)).toEqual({ ok: true, value: { a: 1 } });
+    expect(await callStructured(call, SCOPE, req)).toMatchObject({ ok: true, value: { a: 1 } });
     expect(call.mock.calls[0][0]).toEqual({
       purpose: "highlight",
       examId: 1,
@@ -93,7 +93,9 @@ describe("callStructured", () => {
 
   it("호출 실패는 분류 그대로, 끝까지 못 썼거나 글이 없거나 JSON 객체가 아니면 api_error", async () => {
     expect(await callStructured(callWith({ ok: false, failure: "timeout", latencyMs: 1 }), SCOPE, req)).toEqual({ ok: false, failure: "timeout" });
-    for (const r of [reply('{"a":1}', { stop_reason: "max_tokens" }), reply(null), reply("{ 깨짐"), reply("[1]"), reply("null"), reply('"글"')]) {
+    // 출력 한도에서 끊긴 것은 truncated로 따로 알린다 (옮기기는 1쪽씩 다시 한다).
+    expect(await callStructured(callWith(reply('{"a":1}', { stop_reason: "max_tokens" })), SCOPE, req)).toEqual({ ok: false, failure: "api_error", truncated: true });
+    for (const r of [reply('{"a":1}', { stop_reason: "pause_turn" }), reply(null), reply("{ 깨짐"), reply("[1]"), reply("null"), reply('"글"')]) {
       expect(await callStructured(callWith(r), SCOPE, req)).toEqual({ ok: false, failure: "api_error" });
     }
   });

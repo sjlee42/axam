@@ -1,4 +1,5 @@
-// 개발용: 시험 하나를 문항·소문항·채점 기준·공통 확인 질문·근거 자료(Storage 파일 복사)까지 베껴 "준비 완료"로 만든다.
+// 개발용: 시험 하나를 문항·소문항·채점 기준·공통 확인 질문·강의자료(Storage 파일 복사 + 옮긴 쪽 글자)까지 베껴 "준비 완료"로 만든다.
+// 원본 자료에 아직 옮기지 않은 쪽(body null)이 있으면 상태 함수가 막는다 (materials_not_converted). 원본을 먼저 변환한다.
 // 문항 번역은 넣지 않는다. 준비 완료에서 [번역 만들기] → [응시 열기]를 확인하려는 것이다 (구현순서 B-6).
 // 실행: pnpm exec tsx --env-file=.env.local scripts/dev_copy_exam_ready.ts [--from <시험 번호>] [--title "..."] [--to checking]
 //   * --to checking: 점검 중에서 멈춘다 (S2 누수 점검 선택 버튼 확인용).
@@ -6,6 +7,7 @@
 //   * 서버 열쇠를 쓴다 (개발자가 손으로 돌리는 스크립트). 값은 찍지 않는다.
 import { parseArgs } from "node:util";
 
+import { readMaterialPageRows } from "../src/lib/materials-repo";
 import { connect, SEED_TITLE } from "./lib/common";
 
 async function main() {
@@ -53,15 +55,25 @@ async function main() {
     }
   }
 
-  const ms = await db.from("materials").select("id, kind, file_name, storage_path, material_pages (page_no)").eq("exam_id", exam.id).order("id");
+  const ms = await db
+    .from("materials")
+    .select("id, kind, source_type, file_name, storage_path, converted_by, material_pages (count)")
+    .eq("exam_id", exam.id)
+    .order("id");
   if (ms.error) throw new Error(`materials lookup failed: ${ms.error.message}`);
   for (const m of ms.data) {
     const path = `exams/${newId}/${m.storage_path.split("/").pop()}`;
     const cp = await db.storage.from("materials").copy(m.storage_path, path);
     if (cp.error) throw new Error(`storage copy failed (${m.storage_path}): ${cp.error.message}`);
-    const nm = await db.from("materials").insert({ exam_id: newId, kind: m.kind, file_name: m.file_name, storage_path: path }).select("id").single();
+    const nm = await db
+      .from("materials")
+      .insert({ exam_id: newId, kind: m.kind, source_type: m.source_type, file_name: m.file_name, storage_path: path, converted_by: m.converted_by })
+      .select("id")
+      .single();
     if (nm.error) throw new Error(`material insert failed: ${nm.error.message}`);
-    const pg = await db.from("material_pages").insert(m.material_pages.map((p) => ({ material_id: nm.data.id, page_no: p.page_no })));
+    // 쪽 글자를 1,000줄씩 나눠 읽고 쪽 수와 맞춰 본다 (앱과 같은 함수). 아직 안 옮긴 쪽은 null 그대로 베낀다.
+    const pages = await readMaterialPageRows(db, m.id, (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0);
+    const pg = await db.from("material_pages").insert(pages.map((p) => ({ material_id: nm.data.id, page_no: p.page, body: p.body })));
     if (pg.error) throw new Error(`material_pages insert failed: ${pg.error.message}`);
   }
 

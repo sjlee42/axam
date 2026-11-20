@@ -3,7 +3,8 @@
 -- 하나라도 없으면 아무것도 바꾸지 않고 멈춘다.
 --
 -- 열기 전에 있어야 하는 것
---   1. 근거 자료(materials) 1개 이상 + 각 자료의 쪽(material_pages) + Storage materials 칸의 PDF 원본
+--   1. 근거 자료(materials) 1개 이상 + 각 자료의 쪽(material_pages) + 모든 쪽의 글자(body, 변환 끝) + Storage materials 칸의 원본
+--      (글자가 없는 쪽이 있으면 change_exam_status가 materials_not_converted로 막는다. 여기서는 무엇이 빠졌는지 함께 알리려고 먼저 본다)
 --   2. 소문항마다 채점 기준 항목 1개 이상, 공통 확인 질문(is_common) 1개 이상
 --   3. 영어·중국어 번역(content_translations): 제시문, 소문항 질문, 범위 안내, 공통 확인 질문
 --      (공통 질문은 Claude 장애 때 쓰므로 그때 번역할 수 없다. 범위 안내는 응시 화면이 보여 준다)
@@ -44,9 +45,13 @@ begin
                and not exists (select 1 from public.material_pages p where p.material_id = m.id)) then
       v_missing := array_append(v_missing, 'material_pages');
     end if;
+    if exists (select 1 from public.materials m join public.material_pages p on p.material_id = m.id
+               where m.exam_id = v_exam and p.body is null) then
+      v_missing := array_append(v_missing, 'material text (변환)');
+    end if;
     if exists (select 1 from public.materials m where m.exam_id = v_exam
                and not exists (select 1 from storage.objects o where o.bucket_id = 'materials' and o.name = m.storage_path)) then
-      v_missing := array_append(v_missing, 'storage PDF');
+      v_missing := array_append(v_missing, 'storage file');
     end if;
 
     -- 2. 소문항마다 채점 기준·공통 확인 질문

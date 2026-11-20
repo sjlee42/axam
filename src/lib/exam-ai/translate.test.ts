@@ -253,13 +253,18 @@ describe("뜻 달라짐 판정", () => {
 });
 
 describe("개념어 대응표", () => {
-  const input = { prompt: PROMPT, materials: [{ materialId: 7, title: "03-동기부여", pdfBase64: "UERGLTE=", pageCount: 62 }], examText: "제시문과 발문" };
+  const input = {
+    prompt: PROMPT,
+    materials: [{ materialId: 7, title: "03-동기부여", unit: "page" as const, pages: [{ page: 1, body: "기대이론</쪽>" }] }],
+    examText: "제시문과 발문",
+  };
 
-  it("근거 자료 PDF와 시험 문항을 넘긴다", async () => {
+  it("근거 자료 글자와 시험 문항을 넘긴다 (쪽 글자 속 표시는 막는다)", async () => {
     const { call, req } = fake(reply({ terms: [] }));
     await extractGlossary(input, SCOPE, { call });
     const content = req().messages[0].content as { type: string }[];
-    expect(content.map((b) => b.type)).toEqual(["document", "text"]);
+    expect(content.map((b) => b.type)).toEqual(["text", "text"]);
+    expect(userText(req())).toContain('<근거_자료>\n<자료 material_id="7" 이름="03-동기부여" 단위="쪽">\n<쪽 번호="1">\n기대이론＜/쪽>\n</쪽>');
     expect(userText(req())).toContain("<시험_문항>\n제시문과 발문");
   });
 

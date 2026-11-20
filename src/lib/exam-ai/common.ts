@@ -8,7 +8,7 @@
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
-import type { AiCallScope, AiFailure, ClaudeRequest, ClaudeResult } from "../ai/claude";
+import { servedModel, type AiCallScope, type AiFailure, type ClaudeRequest, type ClaudeResult } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
 import type { ExamAiPrompt } from "./prompt";
 
@@ -47,9 +47,14 @@ export type StructuredRequest = {
   schema: Record<string, unknown>;
   /** 없으면 callClaude의 기본 모델. */
   model?: string;
+  /** 없으면 callClaude의 시간 제한(AI_TIMEOUT_MS). */
+  timeoutMs?: number;
 };
 
-export type StructuredResult = { ok: true; value: Record<string, unknown> } | { ok: false; failure: AiFailure };
+/** model: 실제로 답한 모델 (대체 모델이면 그 모델). truncated: 출력 한도(max_tokens)에서 끊겼다. */
+export type StructuredResult =
+  | { ok: true; value: Record<string, unknown>; model: string }
+  | { ok: false; failure: AiFailure; truncated?: true };
 
 /**
  * 구조화 출력으로 한 번 부르고 JSON 객체를 꺼낸다. 호출 실패는 그 분류 그대로, 끝까지 쓰지 못했거나(stop_reason이 end_turn이 아님)
@@ -60,6 +65,7 @@ export async function callStructured(call: CallFn, scope: AiCallScope, req: Stru
     ...scope,
     promptVersion: req.prompt.version,
     ...(req.model ? { model: req.model } : {}),
+    ...(req.timeoutMs ? { timeoutMs: req.timeoutMs } : {}),
     system: [{ type: "text", text: req.prompt.text }],
     messages: [{ role: "user", content: req.content }],
     maxTokens: req.prompt.maxTokens,
@@ -67,6 +73,7 @@ export async function callStructured(call: CallFn, scope: AiCallScope, req: Stru
     outputFormat: { type: "json_schema", schema: req.schema },
   });
   if (!result.ok) return { ok: false, failure: result.failure };
+  if (result.message.stop_reason === "max_tokens") return { ok: false, failure: "api_error", truncated: true };
   if (result.message.stop_reason !== "end_turn") return { ok: false, failure: "api_error" };
   const text = result.message.content.find((b) => b.type === "text")?.text;
   if (text === undefined) return { ok: false, failure: "api_error" };
@@ -77,7 +84,7 @@ export async function callStructured(call: CallFn, scope: AiCallScope, req: Stru
     return { ok: false, failure: "api_error" };
   }
   if (typeof v !== "object" || v === null || Array.isArray(v)) return { ok: false, failure: "api_error" };
-  return { ok: true, value: v as Record<string, unknown> };
+  return { ok: true, value: v as Record<string, unknown>, model: servedModel(result.message) };
 }
 
 // ── 다시 부르기 ──────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@
 //   ③ 응답이 왔을 때 마감이 지났으면(여유 없이) 남기지도 보여 주지도 않는다 (데이터구조 "응답을 기다리던 AI 질문")
 //   ④ 대화 줄 남기기. 동시에 온 질문은 DB가 답안 칸을 잠가 마지막으로 막는다 (서버 규칙 9)
 import type { BundleRules, Bundle, JudgeInput, JudgeResult, JudgeScope, PageRef, PriorTurn } from "../exam-ai/judge";
+import type { MaterialDoc, MaterialUnit } from "../exam-ai/materials";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import { AI_ASK_LEASE_SECONDS, isPastDeadline, maxAiTurns } from "../rules";
 import { countAnswered } from "./common";
@@ -25,8 +26,8 @@ export type AskContext = {
   passage: string;
   subquestionPrompt: string;
   examForbidden: JudgeInput["examForbidden"];
-  /** 근거 자료 (PDF 본문 없이). 본문은 loadMaterialPdf로 받는다. */
-  materials: { materialId: number; title: string; pageCount: number }[];
+  /** 강의자료 (쪽 글자 없이). 글자는 loadMaterialPages로 받는다. */
+  materials: { materialId: number; title: string; unit: MaterialUnit; pageCount: number }[];
 };
 
 export type TurnRow = { question: string; outcome: JudgeResult["outcome"]; reason: string; reply: string | null; citedPages: PageRef[] };
@@ -36,8 +37,8 @@ export type AskRepo = {
   loadAskContext(attemptId: number, examId: number, subquestionId: number): Promise<AskContext | null>;
   /** 같은 답안 칸의 앞선 대화, 오래된 것부터. 남은 횟수도 여기서 센다. 칸을 잡은 뒤에 읽어야 앞 질문의 줄까지 들어 있다. */
   loadHistory(answerId: number): Promise<PriorTurn[]>;
-  /** 근거 자료 PDF (base64). */
-  loadMaterialPdf(materialId: number): Promise<string>;
+  /** 강의자료 하나의 쪽 글자 (쪽 번호 순). 덜 옮겨졌거나 쪽 수와 다르면 던진다 (자료 없이 답하지 않는다). */
+  loadMaterialPages(materialId: number, pageCount: number): Promise<MaterialDoc["pages"]>;
   /** 지금의 응시 마감 (기다리는 사이 연장됐을 수 있다). 응시 중이 아니면 null. */
   currentDeadline(attemptId: number): Promise<Date | null>;
   /**
@@ -121,8 +122,8 @@ async function askHeld(
   if (answeredBefore >= ctx.aiQuestionLimit) return { ok: false, reason: "no_questions_left" };
 
   // ② 판정
-  const materials = await Promise.all(
-    ctx.materials.map(async (m) => ({ ...m, pdfBase64: await deps.repo.loadMaterialPdf(m.materialId) })),
+  const materials: MaterialDoc[] = await Promise.all(
+    ctx.materials.map(async (m) => ({ materialId: m.materialId, title: m.title, unit: m.unit, pages: await deps.repo.loadMaterialPages(m.materialId, m.pageCount) })),
   );
   const result = await deps.judge(
     {

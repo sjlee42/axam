@@ -53,6 +53,8 @@ export type Blocker =
   | { kind: "setup"; missing: Missing }
   | { kind: "no_materials" }
   | { kind: "material_without_pages"; fileName: string }
+  /** 글자로 다 옮기지 않은(body null인 쪽이 있는) 강의자료가 있다. DB(change_exam_status)도 같은 것을 막는다. */
+  | { kind: "materials_not_converted" }
   | { kind: "translations_missing"; language: ForeignLanguage; count: number }
   | { kind: "unfinished_attempts"; count: number }
   | { kind: "unscored_attempts"; count: number };
@@ -60,7 +62,8 @@ export type Blocker =
 export type Readiness = {
   doc: SetupDoc;
   rules: Rulebook;
-  materials: { fileName: string; pages: number }[];
+  /** pages = 쪽(절) 수, converted = 글자가 있는 쪽 수. */
+  materials: { fileName: string; pages: number; converted: number }[];
   /** 언어별로 아직 없는 번역 수 (제시문·소문항 질문·범위 안내·공통 확인 질문). */
   missingTranslations: Record<ForeignLanguage, number>;
   attempts: { status: AttemptStatus; answers: number; scoredAnswers: number }[];
@@ -77,6 +80,7 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
       const aiOn = r.doc.questions.some((q) => q.subquestions.some((s) => s.bundle !== "A"));
       if (aiOn && r.materials.length === 0) out.push({ kind: "no_materials" });
       for (const m of r.materials) if (m.pages === 0) out.push({ kind: "material_without_pages", fileName: m.fileName });
+      if (r.materials.some((m) => m.pages > 0 && m.converted < m.pages)) out.push({ kind: "materials_not_converted" });
       return out;
     }
     case "open": {
@@ -111,8 +115,11 @@ export type StatusRepo = {
   /** 교수의 로그인 정보로 보이는 시험의 상태. 안 보이면 null. */
   findExam(examId: number): Promise<{ status: ExamStatus } | null>;
   readiness(examId: number): Promise<Readiness>;
-  /** change_exam_status (actor professor). 지금 상태가 from이 아니면 false. */
-  changeStatus(examId: number, from: ExamStatus, to: ExamStatus): Promise<boolean>;
+  /**
+   * change_exam_status (actor professor). 지금 상태가 from이 아니면 false.
+   * 미리 본 뒤 그사이 글자 없는 자료가 생겼으면(예: [선택 완료]와 새 자료 올리기가 겹침) DB가 막는다: "materials_not_converted".
+   */
+  changeStatus(examId: number, from: ExamStatus, to: ExamStatus): Promise<boolean | "materials_not_converted">;
   /** 끝나지 않은 응시 번호. */
   unfinishedAttempts(examId: number): Promise<number[]>;
   /** 응시 하나를 완료까지 넘긴다 (finishAttemptOnClose). */
@@ -143,7 +150,9 @@ export async function changeExamStatusCore(
   const blockers = blockersFor(action, await repo.readiness(examId));
   if (blockers.length > 0) return { ok: false, reason: "not_ready", blockers };
 
-  if (!(await repo.changeStatus(examId, from, to))) return { ok: false, reason: "conflict" };
+  const changed = await repo.changeStatus(examId, from, to);
+  if (changed === "materials_not_converted") return { ok: false, reason: "not_ready", blockers: [{ kind: "materials_not_converted" }] };
+  if (!changed) return { ok: false, reason: "conflict" };
 
   if (action === "select_done" && isPositiveInt(input.setupSessionId) && repo.endSetupSession) {
     // 상태는 이미 바뀌었다. 작업 시간 기록이 실패해도 버튼은 성공으로 돌려준다.

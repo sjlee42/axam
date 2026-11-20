@@ -1,7 +1,7 @@
 // 번역 지시문 견본 실행 (구현순서 B-6·B-7). 앱이 쓸 번역 함수(src/lib/exam-ai/translate.ts)를 그대로 부른다.
 // 실행: pnpm exec tsx --env-file=.env.local scripts/translate_eval.ts [--steps content,answers,tamper,retranslate,memo] [--glossary <json>] [--out <폴더>]
 //
-//   glossary     근거 자료 PDF에서 개념어 대응표를 뽑는다 (PDF 전체가 들어가는 큰 호출 한 번). 적어야만 돈다.
+//   glossary     근거 자료(쪽 글자)에서 개념어 대응표를 뽑는다 (자료 전체가 들어가는 큰 호출 한 번). 적어야만 돈다.
 //                결과 json을 사람이 보고 고친 뒤 --glossary로 넘긴다. 안 넘기면 결과 폴더의 가장 최근 대응표를 쓴다.
 //   content      시드 시험의 제시문·발문·범위 안내·공통 확인 질문을 영어·중국어로 옮긴다.
 //   answers      견본 답안(scripts/translate-eval/samples.ts)을 문장 단위로 한국어로 옮기고 → 역번역 → 뜻 달라짐 판정.
@@ -66,7 +66,7 @@ async function main() {
     },
   };
 
-  // 개념어 대응표만 쓰는 긴 호출. PDF 전체를 읽고 표 전체를 쓰느라 앱 공통 제한(30초)을 넘는다 (11.20 실제로 시간 초과).
+  // 개념어 대응표만 쓰는 긴 호출. 자료 전체를 읽고 표 전체를 쓰느라 앱 공통 제한(30초)을 넘는다 (11.20 실제로 시간 초과).
   // 시험 중에 도는 일이 아니라 [최종 완료] 때 한 번 도는 준비 작업이므로 제한만 길게 둔다. 기록(ai_calls, 실패 포함)과 장애 분류는 다른 호출과 같다.
   const longCall = async (req: ClaudeRequest): Promise<ClaudeResult> => {
     const r = await deps.call({ ...req, timeoutMs: GLOSSARY_TIMEOUT_MS });

@@ -433,6 +433,8 @@ select pg_temp.check_error('15e 없는 용도',
 select pg_temp.check_ok('15f 시험 AI 호출 (시험·응시 있음)',
   format($q$insert into public.ai_calls (exam_id, attempt_id, purpose, model, prompt_version, latency_ms, ok) values (%s, %s, 'exam_ai', 'claude', 'exam-ai-v1', 1200, true)$q$,
          pg_temp.exam('T-E2'), pg_temp.att('T-INPROG-01')));
+select pg_temp.check_ok('15g 강의자료 변환 호출',
+  format($q$insert into public.ai_calls (exam_id, purpose, model, prompt_version, latency_ms, ok) values (%s, 'material_convert', 'claude', 'transcribe-v1', 9000, true)$q$, pg_temp.exam('T-E2')));
 
 -- ============================================================
 -- ⑯ 누수 점검 기록 (새 규칙): 시험 AI 지시문 버전 필수
@@ -954,6 +956,56 @@ select pg_temp.check_error('27a 제출한 응시에 연장',
 select pg_temp.check_error('27b 연장 합이 음수 (+60에 -120)',
   format('insert into public.time_extensions (attempt_id, seconds, reason) values (%s, -120, %L)', pg_temp.att('T-EXT-00001'), '검사: 너무 많이 뺌'),
   'time extension refused: total would be negative');
+
+-- ============================================================
+-- ㉘ 강의자료 글자: 쪽 글자가 null인 쪽이나 쪽 0개 자료가 있으면 [선택 완료]·[최종 완료] 거부, 형식·실패 이유 칸
+-- ============================================================
+-- 교수 1의 시험 T-MT (작성 중). PDF 자료 하나를 쪽 둘(아직 안 옮김)로 등록한 것과 같은 모양.
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version)
+values ('11111111-1111-1111-1111-111111111111', 'T-MT', 60, 'v1');
+insert into public.materials (exam_id, file_name, storage_path)
+values (pg_temp.exam('T-MT'), '검사.pdf', 'exams/t-mt/1.pdf');
+insert into public.material_pages (material_id, page_no)
+select id, n from public.materials, generate_series(1, 2) as n where storage_path = 'exams/t-mt/1.pdf';
+
+create function pg_temp.mt_status(p_from text, p_to text) returns text language sql as
+$$ select format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-MT'), p_from, p_to, 'professor') $$;
+create function pg_temp.mt_state() returns text language sql as
+$$ select format('select status::text from public.exams where id = %s', pg_temp.exam('T-MT')) $$;
+
+select pg_temp.check_value('28a 새 PDF 자료의 형식 기본값', format('select source_type from public.materials where storage_path = %L', 'exams/t-mt/1.pdf'), 'pdf');
+select pg_temp.check_error('28b 안 옮긴 쪽이 있으면 작성 중 → 점검 중 거부', pg_temp.mt_status('draft', 'checking'), 'materials_not_converted');
+select pg_temp.check_value('28c 거부되면 상태도 기록도 그대로',
+  format('select (select status::text from public.exams where id = %1$s) || '','' || (select count(*) from public.state_changes where exam_id = %1$s)', pg_temp.exam('T-MT')), 'draft,0');
+select pg_temp.check_ok('28d 쪽 1은 빈 쪽, 쪽 2는 글자로 채우기',
+  $q$update public.material_pages set body = case page_no when 1 then '' else '옮긴 글' end
+     where body is null and material_id = (select id from public.materials where storage_path = 'exams/t-mt/1.pdf')$q$);
+select pg_temp.check_value('28e 다 옮기면 작성 중 → 점검 중', pg_temp.mt_status('draft', 'checking'), 'true');
+select pg_temp.check_value('28f 지금 상태가 아니면 예전처럼 false (거부가 아님)', pg_temp.mt_status('draft', 'checking'), 'false');
+
+-- 점검 중에 쪽 없는 자료가 생긴 경우 (잠금 트리거는 점검 중 쓰기를 받는다)
+insert into public.materials (exam_id, file_name, storage_path, source_type)
+values (pg_temp.exam('T-MT'), '검사.md', 'exams/t-mt/2.md', 'md');
+select pg_temp.check_error('28g 쪽이 0개인 자료가 있으면 점검 중 → 준비 완료 거부', pg_temp.mt_status('checking', 'ready'), 'materials_not_converted');
+insert into public.material_pages (material_id, page_no)
+select id, 1 from public.materials where storage_path = 'exams/t-mt/2.md';
+select pg_temp.check_error('28h 안 옮긴 쪽이 있으면 점검 중 → 준비 완료 거부', pg_temp.mt_status('checking', 'ready'), 'materials_not_converted');
+select pg_temp.check_value('28i 점검 중 → 작성 중은 자료와 상관없이 허용', pg_temp.mt_status('checking', 'draft'), 'true');
+select pg_temp.check_ok('28j 절 글자 채우기',
+  $q$update public.material_pages set body = '# 절 1' where material_id = (select id from public.materials where storage_path = 'exams/t-mt/2.md')$q$);
+select pg_temp.check_value('28k 다 옮기면 작성 중 → 점검 중', pg_temp.mt_status('draft', 'checking'), 'true');
+select pg_temp.check_value('28l 다 옮기면 점검 중 → 준비 완료', pg_temp.mt_status('checking', 'ready'), 'true');
+select pg_temp.check_value('28m 상태', pg_temp.mt_state(), 'ready');
+select pg_temp.check_error('28n 준비 완료 뒤 변환 임대 잡기 막힘',
+  $q$update public.materials set convert_lease_until = now() + interval '5 min' where storage_path = 'exams/t-mt/1.pdf'$q$, 'exam content is locked');
+select pg_temp.check_error('28o 준비 완료 뒤 쪽 글자 고치기 막힘',
+  $q$update public.material_pages set body = '바꾼 글' where material_id = (select id from public.materials where storage_path = 'exams/t-mt/1.pdf')$q$, 'exam content is locked');
+
+-- 칸 검사 (작성 중 시험 T-E1)
+select pg_temp.check_error('28p 받지 않는 형식 (pptx)',
+  format($q$insert into public.materials (exam_id, file_name, storage_path, source_type) values (%s, 'a.pptx', 'exams/t-e1/a.pptx', 'pptx')$q$, pg_temp.exam('T-E1')), 'materials_source_type_check');
+select pg_temp.check_error('28q 실패 이유 500자 넘음',
+  format($q$insert into public.materials (exam_id, file_name, storage_path, convert_error) values (%s, 'a.pdf', 'exams/t-e1/a.pdf', repeat('가', 501))$q$, pg_temp.exam('T-E1')), 'materials_convert_error_check');
 
 -- ============================================================
 -- 끝

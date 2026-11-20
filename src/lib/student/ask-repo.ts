@@ -1,22 +1,20 @@
 // ask-core의 AskRepo·RefusalRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것.
-// 학생 화면용 표(서버 규칙 2) 밖에서 읽는 것은 근거 자료(materials·material_pages·Storage)뿐이다.
+// 학생 화면용 표(서버 규칙 2) 밖에서 읽는 것은 강의자료(materials·material_pages의 글자)뿐이다.
 // 이것은 시험 AI에게 보내려고 읽고, 학생 화면(브라우저)으로는 나가지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Bundle, BundleRules, PriorTurn } from "../exam-ai/judge";
+import { listMaterialHeads, loadMaterialPages } from "../materials-repo";
 import { attemptDeadline } from "../rules";
 import type { Database } from "../supabase/database.types";
 import type { AskRepo, RefusalRepo } from "./ask-core";
-import { byPosition, materialTitle } from "./common";
+import { byPosition } from "./common";
 
 type Db = SupabaseClient<Database>;
 
 function fail(what: string, error: { message: string }): never {
   throw new Error(`${what} failed: ${error.message}`);
 }
-
-/** 근거 자료가 든 Storage 버킷 (scripts/dev_upload_material.ts와 같은 값). */
-const MATERIALS_BUCKET = "materials";
 
 export function createAskRepo(db: Db): AskRepo {
   return {
@@ -34,11 +32,10 @@ export function createAskRepo(db: Db): AskRepo {
       const [exam, questions, materials] = await Promise.all([
         db.from("exams").select("rulebooks (rules)").eq("id", examId).single(),
         db.from("questions").select("id, position, subquestions (id, position, prompt, bundle)").eq("exam_id", examId),
-        db.from("materials").select("id, file_name, material_pages (count)").eq("exam_id", examId).order("id"),
+        listMaterialHeads(db, examId),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
       if (questions.error) fail("questions lookup", questions.error);
-      if (materials.error) fail("materials lookup", materials.error);
 
       const rules = (exam.data.rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules;
       const forbiddenOf = (b: Bundle | null) => (b ? (rules[b]?.forbidden ?? []) : []);
@@ -59,12 +56,10 @@ export function createAskRepo(db: Db): AskRepo {
         passage: sub.questions.passage,
         subquestionPrompt: sub.prompt,
         examForbidden,
-        materials: materials.data.map((m) => {
-          // 쪽 정보가 없으면 0을 넘긴다. 판정 함수는 확인할 수 없는 쪽을 모두 버린다 (예전에는 검사를 건너뛰어 가짜 쪽이 그대로 나갔다).
-          // 열린 시험에 쪽 정보 없는 자료가 있는 것은 설정 잘못이라 크게 남긴다.
-          const pageCount = (m.material_pages as unknown as { count: number }[])[0]?.count ?? 0;
-          if (pageCount === 0) console.error(`material ${m.id} has no material_pages; cited pages cannot be checked`);
-          return { materialId: m.id, title: materialTitle(m.file_name), pageCount };
+        // 쪽이 0개인 자료는 판정 함수가 실패로 돌려준다 (자료 없이 답하지 않는다). 열린 시험에 있는 것은 설정 잘못이라 크게 남긴다.
+        materials: materials.map((m) => {
+          if (m.pageCount === 0) console.error(`material ${m.materialId} has no material_pages`);
+          return m;
         }),
       };
     },
@@ -75,13 +70,7 @@ export function createAskRepo(db: Db): AskRepo {
       return data.map((t) => ({ question: t.question, outcome: t.outcome as PriorTurn["outcome"], reply: t.reply }));
     },
 
-    async loadMaterialPdf(materialId) {
-      const { data: m, error } = await db.from("materials").select("storage_path").eq("id", materialId).single();
-      if (error) fail("materials lookup", error);
-      const { data: blob, error: dlError } = await db.storage.from(MATERIALS_BUCKET).download(m.storage_path);
-      if (dlError) fail("materials download", dlError);
-      return Buffer.from(await blob.arrayBuffer()).toString("base64");
-    },
+    loadMaterialPages: (materialId, pageCount) => loadMaterialPages(db, materialId, pageCount),
 
     async currentDeadline(attemptId) {
       const { data, error } = await db

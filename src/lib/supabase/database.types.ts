@@ -1,4 +1,4 @@
-// 자동 생성 파일 (Supabase MCP generate_typescript_types, axam-dev, 2026-11-19 마이그레이션 2개 적용 뒤).
+// 자동 생성 파일 (Supabase MCP generate_typescript_types, axam-dev, 2026-11-21 material_text 적용 뒤).
 // 손으로 고치지 않는다. 마이그레이션을 더하면 다시 생성해 덮어쓴다.
 
 export type Json =
@@ -792,27 +792,39 @@ export type Database = {
       }
       materials: {
         Row: {
+          convert_error: string | null
+          convert_lease_until: string | null
+          converted_by: string | null
           created_at: string
           exam_id: number
           file_name: string
           id: number
           kind: string
+          source_type: string
           storage_path: string
         }
         Insert: {
+          convert_error?: string | null
+          convert_lease_until?: string | null
+          converted_by?: string | null
           created_at?: string
           exam_id: number
           file_name: string
           id?: never
           kind?: string
+          source_type?: string
           storage_path: string
         }
         Update: {
+          convert_error?: string | null
+          convert_lease_until?: string | null
+          converted_by?: string | null
           created_at?: string
           exam_id?: number
           file_name?: string
           id?: never
           kind?: string
+          source_type?: string
           storage_path?: string
         }
         Relationships: [

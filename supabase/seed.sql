@@ -6,7 +6,7 @@
 --   시험이 열리면(준비 완료 뒤) 근거 자료·쪽·채점 기준·확인 질문 샘플·문항 번역이 잠긴다. 시험 줄은 지울 수 없다.
 --   PDF 원본은 SQL로 올릴 수 없다. 그래서 이 파일은 작성 중까지만 만들고, PDF를 Storage에 올린 뒤 dev_open.sql로 연다.
 --
--- 순서: seed.sql → PDF 올리기(scripts/dev_upload_material.ts) → dev_open.sql
+-- 순서: seed.sql → PDF 올리기(scripts/dev_upload_material.ts) → 변환(교수 설정 화면을 열면 convert 경로가 쪽 글자를 채운다) → dev_open.sql
 -- 근거 자료: 조직행동 03-동기부여.pdf (62쪽, 강의자료). 저장소에는 넣지 않는다. Storage 경로는 exams/<시험 번호>/03-motivation.pdf
 --
 -- 주의
@@ -14,8 +14,8 @@
 --   * 같은 제목의 시험이 이미 있으면 아무것도 하지 않는다 (다시 돌려도 안전).
 --   * 채점 기준·공통 확인 질문은 개발용 임시안이다 (시범 교수의 것이 아니다). 진짜 시범 문항(11.21 확정)은 새 시험으로 넣는다.
 --   * 시험 시간 60분은 개발용 임시값이다.
---   * material_pages.body(쪽 글자)는 비워 둔다: 시험 AI는 PDF 전체를 받고, 쪽 글자를 읽는 기능(도구 검색)은 아직 없다.
---     도구 검색을 붙이면 새 시험에서 쓴다.
+--   * material_pages는 쪽마다 body null(아직 안 옮김)로 만든다. 앱이 PDF를 올릴 때와 같은 모양이다.
+--     쪽 글자는 SQL로 넣을 수 없어(강의자료는 저장소에 넣지 않는다) 변환이 채운다. 다 채워지기 전에는 시험을 열 수 없다(change_exam_status).
 
 do $$
 declare
@@ -69,9 +69,9 @@ begin
   values (v_question, 2, '팀장의 성과급 인상안이 효과가 있을지 평가하고, 강의 개념에 근거한 대안 하나를 제시하시오.', 400, 'B', 10)
   returning id into v_sub2;
 
-  -- 근거 자료와 쪽 (62쪽). 쪽 글자(body)는 비워 둔다 (머리 주석).
-  insert into public.materials (exam_id, kind, file_name, storage_path)
-  values (v_exam, 'lecture', '03-동기부여.pdf', format('exams/%s/03-motivation.pdf', v_exam))
+  -- 근거 자료와 쪽 (62쪽). 쪽 글자(body)는 null로 두고 변환이 채운다 (머리 주석).
+  insert into public.materials (exam_id, kind, file_name, storage_path, source_type)
+  values (v_exam, 'lecture', '03-동기부여.pdf', format('exams/%s/03-motivation.pdf', v_exam), 'pdf')
   returning id into v_material;
 
   insert into public.material_pages (material_id, page_no)
@@ -143,6 +143,6 @@ begin
   ) as t (subquestion_id, language, body) on t.subquestion_id = f.subquestion_id
   where f.is_common;
 
-  raise notice 'seed: exam % created (draft). PDF를 % 에 올린 뒤 dev_open.sql로 연다', v_exam, format('materials/exams/%s/03-motivation.pdf', v_exam);
+  raise notice 'seed: exam % created (draft). PDF를 % 에 올리고 변환한 뒤 dev_open.sql로 연다', v_exam, format('materials/exams/%s/03-motivation.pdf', v_exam);
 end;
 $$;

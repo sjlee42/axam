@@ -129,6 +129,8 @@ function Result({ outcome }: { outcome: Outcome }) {
         return B.no_materials;
       case "material_without_pages":
         return B.material_without_pages(b.fileName);
+      case "materials_not_converted":
+        return B.materials_not_converted;
       case "translations_missing":
         return B.translations_missing(profText.language[b.language], b.count);
       case "unfinished_attempts":

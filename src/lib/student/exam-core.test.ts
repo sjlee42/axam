@@ -266,8 +266,8 @@ describe("화면 내용 만들기", () => {
       { subquestionId: 102, latestBody: null, turns: [] },
     ],
     materials: [
-      { id: 8, title: "보충 자료" },
-      { id: 7, title: "03-동기부여" },
+      { id: 8, title: "보충 자료", unit: "section" },
+      { id: 7, title: "03-동기부여", unit: "page" },
     ],
     followups: [
       { subquestionId: 102, question: "Common question for 2", quote: null, latestBody: null },
@@ -302,10 +302,10 @@ describe("화면 내용 만들기", () => {
     });
   });
 
-  it("근거 자료 이름을 자료 번호 순으로 넘긴다 (인용 쪽을 '파일 이름 · 쪽'으로 보이려고)", () => {
+  it("강의자료 이름과 단위를 자료 번호 순으로 넘긴다 (인용을 '이름 · n쪽(절)'으로 보이려고)", () => {
     expect(buildExamView(inProgress(), content, now).materials).toEqual([
-      { materialId: 7, title: "03-동기부여" },
-      { materialId: 8, title: "보충 자료" },
+      { materialId: 7, title: "03-동기부여", unit: "page" },
+      { materialId: 8, title: "보충 자료", unit: "section" },
     ]);
   });
 

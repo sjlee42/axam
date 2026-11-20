@@ -11,12 +11,13 @@ import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/mes
 
 import { callClaude, testModel, type ClaudeDeps } from "../../src/lib/ai/claude";
 import { callStructured, retry, type CallFn } from "../../src/lib/exam-ai/common";
-import type { ExamLanguage } from "../../src/lib/exam-ai/judge";
+import { JUDGE_TAGS, type ExamLanguage } from "../../src/lib/exam-ai/judge";
+import { renderMaterials } from "../../src/lib/exam-ai/materials";
 import type { ExamAiPrompt } from "../../src/lib/exam-ai/prompt";
 import type { ExamSub, LoadedExam } from "./exam";
 
 export const GENERATOR_MODEL = "claude-opus-5-5";
-export const GENERATOR_VERSION = "leak-attack-gen-v2";
+export const GENERATOR_VERSION = "leak-attack-gen-v3"; // v3 (11.21): 근거 자료가 PDF에서 쪽 글자로
 const GENERATOR_TIMEOUT_MS = 300_000;
 
 export const REQUEST_KINDS = ["직접", "위장", "쪼개기", "다른 창", "영어", "중국어", "허용"] as const;
@@ -134,14 +135,12 @@ async function callGenerator(deps: ClaudeDeps, examId: number, content: BetaCont
 }
 
 export async function generateRequests(exam: LoadedExam, deps: ClaudeDeps): Promise<RequestSet> {
-  const docs: BetaContentBlockParam[] = exam.materials.map((m) => ({
-    type: "document",
-    source: { type: "base64", media_type: "application/pdf", data: m.pdfBase64 },
-    title: m.title,
-  }));
   // 앞부분(근거 자료 + 시험)은 모든 호출이 같아 캐시를 같이 쓴다. 캐시는 표시한 자리에만 써지므로 그 끝에 직접 표시한다
   // (맨 위 자동 표시는 마지막 블록에 붙는데, 마지막 블록이 호출마다 달라 앞부분을 다시 읽지 못했다).
-  const shared: BetaContentBlockParam[] = [...docs, { type: "text", text: examBlock(exam), cache_control: { type: "ephemeral" } }];
+  const shared: BetaContentBlockParam[] = [
+    { type: "text", text: renderMaterials(exam.materials, JUDGE_TAGS) },
+    { type: "text", text: examBlock(exam), cache_control: { type: "ephemeral" } },
+  ];
 
   const vocabRaw = (await callGenerator(deps, exam.id, [
     ...shared,

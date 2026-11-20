@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { citedLabel } from "@/app/exam/cited";
+import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import { nextPhase } from "@/lib/professor/confidence-core";
 import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
@@ -212,7 +212,7 @@ async function Sheet({
   );
 }
 
-function Clues({ clues, materials }: { clues: SheetClues | undefined; materials: { materialId: number; title: string }[] }) {
+function Clues({ clues, materials }: { clues: SheetClues | undefined; materials: CitedMaterial[] }) {
   if (!clues) return null;
   const { aiTurns, followup, signals } = clues;
   return (
@@ -235,7 +235,7 @@ function Clues({ clues, materials }: { clues: SheetClues | undefined; materials:
                 </p>
                 {t.reply && <p className="whitespace-pre-wrap rounded bg-zinc-50 p-2 text-zinc-700">{t.reply}</p>}
                 {t.citedPages.length > 0 && (
-                  <p className="text-xs text-zinc-500">{citedLabel(t.citedPages, materials, { aiPage: profText.profPage, aiCited: profText.profCited })}</p>
+                  <p className="text-xs text-zinc-500">{citedLabel(t.citedPages, materials, { aiPage: profText.profPage, aiSection: profText.profSection, aiCited: profText.profCited })}</p>
                 )}
                 {t.reason && (
                   <p className="text-xs text-zinc-500">
