@@ -11,6 +11,7 @@
 //   시험 AI는 한 시험의 근거 자료를 전부 한 요청에 넣으므로(FRD 1절 "전체 문맥") 시험마다 합쳐서 본다.
 //   base64로 보내면 1.33배가 되므로 시험 합계 90MB까지 받는다. 넘는 과목은 도구 검색 단계(FRD 1절 2단계)의 몫이다.
 import type { Database } from "../supabase/database.types";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
@@ -63,7 +64,6 @@ export type RegisterResult =
   | { ok: true; materialId: number; pages: number }
   | { ok: false; reason: "invalid" | "not_found" | "locked" | "not_uploaded" | "not_pdf" | "too_many_pages" | "too_large" | "duplicate" };
 
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const totalBytes = (rows: MaterialRow[]) => rows.reduce((sum, m) => sum + (m.bytes ?? 0), 0);
 
 /** ① 올릴 자리 만들기. 크기는 브라우저가 알려 준 값으로 미리 걸러 낸다 (진짜 크기는 ③에서 다시 본다). */

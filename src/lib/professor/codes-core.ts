@@ -8,6 +8,7 @@
 //   교수가 파일로 받아 둔다.
 import { toCsv } from "../csv";
 import type { Database } from "../supabase/database.types";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
@@ -84,7 +85,7 @@ const CLOSED: readonly ExamStatus[] = ["grading", "graded"];
 export async function issueCodesCore(input: { examId: unknown; roster: unknown }, repo: CodesRepo, randomInt: (n: number) => number): Promise<IssueResult> {
   if (!input || typeof input !== "object") return { ok: false, reason: "invalid" };
   const { examId } = input;
-  if (typeof examId !== "number" || !Number.isSafeInteger(examId) || examId <= 0) return { ok: false, reason: "invalid" };
+  if (!isPositiveInt(examId)) return { ok: false, reason: "invalid" };
   if (typeof input.roster !== "string") return { ok: false, reason: "invalid" };
   const parsed = parseRoster(input.roster);
   if (!parsed.ok) return { ok: false, reason: "roster", problem: parsed.problem };

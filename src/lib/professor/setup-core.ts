@@ -7,6 +7,7 @@
 //   타입·길이·범위가 맞지 않는 값만 저장을 막는다.
 import type { BundleRules } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 export type Bundle = Database["public"]["Enums"]["bundle"];
@@ -54,7 +55,7 @@ export type SetupDoc = { title: string; durationMinutes: number; questions: Ques
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
-const isId = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isSafeInteger(v) && v > 0);
+const isId = (v: unknown): v is number | null => v === null || isPositiveInt(v);
 const isText = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
 const oneDecimal = (n: number) => Math.abs(n * 10 - Math.round(n * 10)) < 1e-9;
 
@@ -210,7 +211,7 @@ export type SetupRepo = {
 export async function saveSetupCore(input: { examId: unknown; doc: unknown }, repo: SetupRepo): Promise<SetupSaveResult> {
   if (!input || typeof input !== "object") return { ok: false, reason: "invalid" };
   const examId = input.examId;
-  if (typeof examId !== "number" || !Number.isSafeInteger(examId) || examId <= 0) return { ok: false, reason: "invalid" };
+  if (!isPositiveInt(examId)) return { ok: false, reason: "invalid" };
   const parsed = parseSetupDoc(input.doc);
   if (!parsed) return { ok: false, reason: "invalid" };
   const doc = dropEmptyFollowups(parsed);

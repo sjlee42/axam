@@ -12,6 +12,7 @@ import { composeScopeGuide, scopeGuideItems } from "../exam-ai/translate";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import type { Database } from "../supabase/database.types";
 import type { Rulebook, SetupDoc } from "./setup-core";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type Part = "passage" | "prompt" | "scope_guide" | "followup_sample";
@@ -105,8 +106,6 @@ export type TranslateContentResult =
   | { ok: true; added: Record<ForeignLanguage, number> }
   | { ok: false; reason: "invalid" | "not_found" | "not_ready" | "no_content" }
   | { ok: false; reason: "failed"; languages: ForeignLanguage[] };
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 export async function translateExamContentCore(input: { examId: unknown }, repo: ContentRepo, deps: TranslateContentDeps): Promise<TranslateContentResult> {
   if (!input || typeof input !== "object" || !isPositiveInt(input.examId)) return { ok: false, reason: "invalid" };

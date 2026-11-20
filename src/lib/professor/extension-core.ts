@@ -12,6 +12,7 @@
 // - 학생 화면은 따로 알리지 않는다: 타이머가 0이 되면 시간 끝 제출을 부르고, 서버가 아직 마감 전이라고 거절하면 남은 시간을 다시 받는다.
 import type { Database } from "../supabase/database.types";
 import { extensionTotalSeconds } from "../rules";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
@@ -45,8 +46,6 @@ export type ExtensionResult =
   | { ok: false; reason: "invalid" | "not_found" | "exam_closed" }
   /** 제출한 응시(submitted) 또는 넣으면 연장 합이 음수가 되는 응시(negative_total). 가명을 돌려준다. */
   | { ok: false; reason: "submitted" | "negative_total"; pseudonyms: string[] };
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 type ParsedInput = { examId: number; attemptIds: number[]; seconds: number; reason: string };
 

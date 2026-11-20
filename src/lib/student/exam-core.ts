@@ -6,6 +6,7 @@ import type { BundleRules, PageRef } from "../exam-ai/judge";
 import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline, remainingSeconds } from "../rules";
 import { byPosition, countAnswered } from "./common";
 import type { StudentSession } from "./session-core";
+import { isPositiveInt } from "../ids";
 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
@@ -117,8 +118,6 @@ export type StudentExamView = {
 };
 
 const isLanguage = (v: unknown): v is ExamLanguage => typeof v === "string" && (LANGUAGES as string[]).includes(v);
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-
 export async function chooseLanguageCore(session: StudentSession, language: ExamLanguage, repo: ExamRepo): Promise<WriteResult> {
   if (!isLanguage(language)) return { ok: false, reason: "invalid_input" };
   if (session.status !== "entered") return { ok: false, reason: "wrong_stage" };

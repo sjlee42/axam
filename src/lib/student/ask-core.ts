@@ -9,6 +9,7 @@ import { isPastDeadline } from "../rules";
 import { countAnswered } from "./common";
 import type { TurnView, WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
+import { isPositiveInt } from "../ids";
 
 /** 질문 하나의 최대 길이. 답안 칸 글을 통째로 붙여 넣어 평가를 받으려는 것도 이 선에서 걸린다. */
 export const MAX_QUESTION_CHARS = 2000;
@@ -58,8 +59,6 @@ export type AskResult =
       ok: false;
       reason: "invalid_input" | "wrong_stage" | "past_deadline" | "unknown_subquestion" | "ai_off" | "no_questions_left" | "ai_unavailable";
     };
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 export async function askExamAiCore(
   session: StudentSession,

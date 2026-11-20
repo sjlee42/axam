@@ -9,6 +9,7 @@
 //   어느 쪽이 켬인지는 짝마다 무작위다. 홀수면 마지막 하나도 무작위.
 // - 완료된 응시만 나눈다. 입장 전·입장(시작 안 함)은 답안이 없어 채점하지 않는다.
 import type { Database } from "../supabase/database.types";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
@@ -46,8 +47,6 @@ export type HighlightsRepo = {
   /** DB 함수 assign_highlights. 조건이 그사이 바뀌었으면(점수가 들어옴·다른 요청이 먼저 나눔) "conflict". */
   assign(examId: number, on: number[], off: number[]): Promise<"ok" | "conflict">;
 };
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 export async function assignHighlightsCore(input: { examId: unknown }, repo: HighlightsRepo, random: () => number): Promise<AssignResult> {
   if (!input || typeof input !== "object" || !isPositiveInt(input.examId)) return { ok: false, reason: "invalid" };

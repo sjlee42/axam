@@ -44,6 +44,7 @@ import { sumPoints } from "./sheet-core";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
 import { existingTranslationKeys, getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
 import { neededSlots, rowKey, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
+import { isPositiveInt } from "../ids";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
@@ -163,7 +164,7 @@ export async function deleteMaterial(input: { examId: unknown; materialId: unkno
 export async function startSetupSession(input: { examId: unknown }): Promise<{ ok: true; sessionId: number } | { ok: false }> {
   const professor = await requireProfessor();
   const examId = input?.examId;
-  if (typeof examId !== "number" || !Number.isSafeInteger(examId) || examId <= 0) return { ok: false };
+  if (!isPositiveInt(examId)) return { ok: false };
   const { data: exam, error } = await professor.client.from("exams").select("status").eq("id", examId).maybeSingle();
   if (error) throw error;
   if (!exam || exam.status !== "draft") return { ok: false };

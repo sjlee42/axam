@@ -11,6 +11,7 @@
 //   이미 채점 중인 시험에서 다시 누르면 남은 응시만 마저 끝낸다 (중간에 멈췄을 때).
 import type { Database } from "../supabase/database.types";
 import { missingForSelection, type Missing, type Rulebook, type SetupDoc } from "./setup-core";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
@@ -118,8 +119,6 @@ export type StatusRepo = {
   /** [선택 완료] 때 S1 작업 시간 기록을 끝낸다 (그 시험의 열린 기록이면). */
   endSetupSession?(examId: number, sessionId: number): Promise<void>;
 };
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 export async function changeExamStatusCore(
   input: { examId: unknown; action: unknown; setupSessionId?: unknown },

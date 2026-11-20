@@ -16,6 +16,7 @@ import type { Database } from "../supabase/database.types";
 import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline } from "../rules";
 import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
+import { isPositiveInt } from "../ids";
 
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
@@ -133,8 +134,6 @@ export type FollowupWriteRepo = {
   /** 확인 답변 줄 하나 쌓기. DB가 마감·단계로 막으면 그 이유. */
   insertFollowupRevision(answerId: number, body: string, pasted: boolean): Promise<"ok" | "past_deadline" | "wrong_stage">;
 };
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 /** 확인 답 자동 저장 (글 전체 한 줄 쌓기). 확인 질문 시작 + 10분 + 15초를 넘기면 서버도 DB도 막는다. 10분 시작 전에는 받지 않는다. */
 export async function saveFollowupAnswerCore(

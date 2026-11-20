@@ -6,6 +6,7 @@
 // - 끝난(완료) 응시에만 받는다. 아직 쓰는 중인 답안을 두고 물어볼 학생을 정하지 않는다.
 // - 번역이 의심스러움은 외국어 응시에만 받는다 (한국어 응시에는 번역이 없다).
 import type { Database } from "../supabase/database.types";
+import { isPositiveInt } from "../ids";
 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
@@ -34,7 +35,6 @@ export type DirectAskRepo = {
   setResult(attemptId: number, reason: DirectAskReason, result: string): Promise<boolean>;
 };
 
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const isReason = (v: unknown): v is DirectAskReason => typeof v === "string" && (DIRECT_ASK_REASONS as readonly string[]).includes(v);
 
 async function findAllowed(repo: DirectAskRepo, attemptId: number, reason: DirectAskReason): Promise<DirectAskResult> {

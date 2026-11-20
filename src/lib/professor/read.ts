@@ -16,6 +16,7 @@ import { buildAnswerSignals, rosterSignals, tallyAttempt, type AnswerSignals, ty
 import { latestById, latestByKey } from "../latest";
 import { extensionTotalSeconds } from "../rules";
 import { FOREIGN_LANGUAGES, neededSlots, rowKey } from "./translation-core";
+import { isPositiveInt } from "../ids";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
 // 서버 열쇠를 여기서 쓰지 않는다. 로그인 세션 갱신은 src/proxy.ts가 한다.
@@ -91,7 +92,7 @@ export async function getExamRoster(
   professor: Professor,
   examId: number,
 ): Promise<{ exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; attempts: RosterRow[]; canSplit: boolean } | null> {
-  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  if (!isPositiveInt(examId)) return null;
   const { data: exam, error } = await professor.client.from("exams").select("id, title, status").eq("id", examId).maybeSingle();
   if (error) throw error;
   if (!exam) return null;
@@ -180,7 +181,7 @@ export type SheetClues = {
 
 /** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
 export async function getAnswerSheet(professor: Professor, examId: number, attemptId: number): Promise<AnswerSheet | null> {
-  if (![examId, attemptId].every((n) => Number.isSafeInteger(n) && n > 0)) return null;
+  if (![examId, attemptId].every(isPositiveInt)) return null;
   const db = professor.client;
   const { data: attempt, error } = await db
     .from("attempts")
@@ -393,7 +394,7 @@ export type ExamSetup = {
 
 /** S1 설정 화면: 시험 제목·시간, 문항·소문항·채점 기준·공통 확인 질문, 그 시험이 쓰는 규칙표. 안 보이는 시험이면 null. */
 export async function getExamSetup(professor: Professor, examId: number): Promise<ExamSetup | null> {
-  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  if (!isPositiveInt(examId)) return null;
   const db = professor.client;
   const { data: exam, error } = await db
     .from("exams")
@@ -482,7 +483,7 @@ export async function getScoresExport(
   examId: number,
   statusLabel: (s: AttemptStatus) => string,
 ): Promise<{ title: string; source: ExportSource } | null> {
-  if (!Number.isSafeInteger(examId) || examId <= 0) return null;
+  if (!isPositiveInt(examId)) return null;
   const db = professor.client;
   const { data: exam, error } = await db.from("exams").select("id, title").eq("id", examId).maybeSingle();
   if (error) throw error;

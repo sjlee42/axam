@@ -7,6 +7,7 @@
 // - 채점 시간은 응시 한 장마다: 답안지를 열면 시작, 그 응시의 소문항에 점수가 다 들어간 순간 끝. 다시 열면 새 기록이 생긴다
 //   (점수가 이미 다 찬 답안지는 열지 않는다).
 import type { Database } from "../supabase/database.types";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
@@ -18,8 +19,6 @@ export const MAX_SCORE_MEMO = 2_000;
 export function canGrade(examStatus: ExamStatus, attemptStatus: AttemptStatus): boolean {
   return examStatus === "grading" && attemptStatus === "completed";
 }
-
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 /** 점수·메모 읽기. 메모는 앞뒤 공백을 지우고, 비면 null. 맞지 않으면 null. */
 export function parseScoreInput(input: { points: number; memo: string }, maxPoints: number): { points: number; memo: string | null } | null {

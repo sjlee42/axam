@@ -11,6 +11,7 @@
 //   채점 완료 뒤에 확신 없이 단서가 영영 가려지면 안 된다.
 import type { Database } from "../supabase/database.types";
 import { canGrade } from "./grading-core";
+import { isPositiveInt } from "../ids";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
@@ -55,7 +56,6 @@ export type ConfidenceRepo = {
   setAfter(sessionId: number, value: number): Promise<boolean>;
 };
 
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const isScale = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5;
 
 export async function recordConfidenceCore(input: { attemptId: unknown; phase: unknown; value: unknown }, repo: ConfidenceRepo): Promise<ConfidenceResult> {
