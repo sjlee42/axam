@@ -50,6 +50,16 @@ export function useTimedSheet(opts: {
   const [timeUp, setTimeUp] = useState(opts.remainingSeconds <= 0);
   const [submitState, setSubmitState] = useState<SubmitState>("idle");
 
+  // 시간 끝 다시 보내기. 시간 끝 잠금이 풀리면(아래) 걸어 둔 다시 보내기를 지운다.
+  // 콜백은 timeUpRef로 아직 시간 끝 상태인지 보고, 풀렸으면 아무것도 하지 않는다 (풀린 뒤 다시 잠그지 않게).
+  const submitRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const submitTimeUp = useRef<() => void>(() => {});
+  const timeUpRef = useRef(timeUp);
+  useEffect(() => {
+    timeUpRef.current = timeUp;
+    if (!timeUp) clearTimeout(submitRetry.current);
+  }, [timeUp]);
+
   // 서버가 남은 시간을 새로 보냈는데(화면 다시 받기) 시간이 남아 있으면 시간 끝 잠금을 푼다: 시간 연장을 받았거나,
   // 브라우저 타이머가 서버 시각보다 조금 일찍 0이 된 경우. 세션 문제로 잠근 것은 풀지 않는다.
   const [seenRemaining, setSeenRemaining] = useState(opts.remainingSeconds);
@@ -147,8 +157,6 @@ export function useTimedSheet(opts: {
   }, [locked, save]);
 
   // 제출: 저장 전 글을 먼저 보내고(같은 줄에 차례로), 그 뒤에 제출한다. 성공하면 서버가 화면을 다시 그린다.
-  const submitRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const submitTimeUp = useRef<() => void>(() => {});
   function submit(kind: "button" | "timeup") {
     clearTimeout(submitRetry.current);
     setLocked(true);
@@ -177,10 +185,13 @@ export function useTimedSheet(opts: {
       if (kind === "timeup") {
         if (r && !r.ok && r.reason === "wrong_stage") {
           // 서버 시각으로 아직 마감 전: 시간 연장을 받았을 수 있다. 남은 시간을 다시 받는다 (시간이 남았으면 위에서 잠금을 푼다).
+          // 풀리면 새 타이머가 다시 0이 될 때 제출한다. 아래 다시 보내기는 다시 받기가 실패했거나 남은 시간이 0으로 왔을 때만 돈다.
           router.refresh();
         }
-        // 여유 15초 안(in_grace)이거나 네트워크 실패: 잠시 뒤 다시 보낸다.
-        submitRetry.current = setTimeout(() => submitTimeUp.current(), TIMEUP_RETRY_MS);
+        // 여유 15초 안(in_grace)이거나 네트워크 실패: 잠시 뒤 다시 보낸다 (그사이 잠금이 풀렸으면 보내지 않는다).
+        submitRetry.current = setTimeout(() => {
+          if (timeUpRef.current) submitTimeUp.current();
+        }, TIMEUP_RETRY_MS);
         return;
       }
       setSubmitState("failed");
