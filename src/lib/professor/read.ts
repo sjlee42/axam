@@ -123,6 +123,23 @@ export type AnswerSheet = {
   confidence: Confidence;
   /** 소문항 번호 → 단서. 채점할 수 있는 답안지에서 "전"을 적기 전에는 null (읽지도 보내지도 않는다, confidence-core). */
   clues: Map<number, SheetClues> | null;
+  /** 외국어 응시의 원문·한국어 번역 (C-5-5). 한국어 응시면 null. */
+  translation: SheetTranslation | null;
+};
+
+/** 문장 하나: 학생이 쓴 원문, 가장 최근 AI 번역(없으면 null), 번역 확인 줄(뜻이 달라졌다고 본 문장만). */
+export type SheetSentence = {
+  position: number;
+  original: string;
+  ko: string | null;
+  check: { backTranslation: string; agrees: boolean | null; memo: string | null; memoKo: string | null } | null;
+};
+
+export type SheetTranslation = {
+  /** 소문항 번호 → 답안 문장과 확인 답변 문장. 확인 답변은 단서가 닫혀 있으면 null (단서와 같이 연다). */
+  bySubquestion: Map<number, { answer: SheetSentence[]; followup: SheetSentence[] | null }>;
+  /** 번역이 없는 문장 수 ([번역 만들기]를 보일지). 단서가 닫혀 있어도 확인 답변 문장까지 센다. */
+  missing: number;
 };
 
 /** 답안 한 칸의 단서: 시험 AI 대화(오래된 것부터)와 확인 질문·답변. 하이라이트·확인 답 일치는 C-5 뒤 항목에서 더한다. */
@@ -222,7 +239,37 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     splitOpen,
     confidence,
     clues: open ? await loadClues(db, answersRes.data) : null,
+    translation: attempt.language === "en" || attempt.language === "zh" ? await loadTranslation(db, answersRes.data, open) : null,
   };
+}
+
+async function loadTranslation(db: ProfessorClient, answers: { id: number; subquestion_id: number }[], withFollowup: boolean): Promise<SheetTranslation> {
+  const ids = answers.map((a) => a.id);
+  const out: SheetTranslation = { bySubquestion: new Map(), missing: 0 };
+  if (ids.length === 0) return out;
+  const { data, error } = await db
+    .from("sentences")
+    .select("answer_id, is_followup, position, body, sentence_translations (id, body), translation_checks (back_translation, agrees, memo, memo_ko)")
+    .in("answer_id", ids)
+    .order("position");
+  if (error) throw error;
+  for (const a of answers) {
+    const rows = data.filter((r) => r.answer_id === a.id);
+    const toView = (r: (typeof rows)[number]): SheetSentence => {
+      const c = r.translation_checks;
+      return {
+        position: r.position,
+        original: r.body,
+        ko: [...r.sentence_translations].sort((x, y) => y.id - x.id)[0]?.body ?? null,
+        check: c ? { backTranslation: c.back_translation, agrees: c.agrees, memo: c.memo, memoKo: c.memo_ko } : null,
+      };
+    };
+    const answer = rows.filter((r) => !r.is_followup).map(toView);
+    const followup = rows.filter((r) => r.is_followup).map(toView);
+    out.missing += [...answer, ...followup].filter((x) => x.ko === null).length;
+    out.bySubquestion.set(a.subquestion_id, { answer, followup: withFollowup ? followup : null });
+  }
+  return out;
 }
 
 async function loadClues(db: ProfessorClient, answers: { id: number; subquestion_id: number }[]): Promise<Map<number, SheetClues>> {

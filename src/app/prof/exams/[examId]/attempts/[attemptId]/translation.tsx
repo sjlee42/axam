@@ -1,0 +1,78 @@
+"use client";
+
+import { useState, useTransition } from "react";
+
+import type { SheetSentence } from "@/lib/professor/read";
+
+import { translateAttemptAction } from "../../../../actions";
+import { profText } from "../../../../text";
+
+/** 원문과 AI 번역을 문장마다 나란히 (C-5-5). 번역 확인 줄이 있는 문장은 학생의 답과 메모를 함께 보인다. */
+export function SentencePairs({ title, sentences }: { title: string; sentences: SheetSentence[] }) {
+  if (sentences.length === 0) return <p className="text-sm text-zinc-500">{profText.sheetNoSentences}</p>;
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <span className="font-medium text-zinc-600">{title}</span>
+      <div className="overflow-hidden rounded-md border border-zinc-200">
+        <div className="hidden grid-cols-2 gap-4 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-500 md:grid">
+          <span>{profText.sheetOriginal}</span>
+          <span>{profText.sheetKo}</span>
+        </div>
+        <ol>
+          {sentences.map((s) => (
+            <li key={s.position} className={`border-t border-zinc-100 px-3 py-2 first:border-t-0 ${s.check ? "bg-amber-50" : ""}`}>
+              <div className="grid gap-1 md:grid-cols-2 md:gap-4">
+                <p className="whitespace-pre-wrap text-zinc-700">{s.original}</p>
+                <p className="whitespace-pre-wrap">{s.ko ?? <span className="text-zinc-400">{profText.sheetNoKo}</span>}</p>
+              </div>
+              {s.check && (
+                <div className="mt-2 flex flex-col gap-1 border-l-2 border-amber-400 pl-3 text-xs text-amber-900">
+                  <p className="font-medium">{profText.sheetCheck(s.check.agrees)}</p>
+                  <p>
+                    {profText.sheetCheckBack}: {s.check.backTranslation}
+                  </p>
+                  {s.check.memo && (
+                    <p>
+                      {profText.sheetCheckMemo}: {s.check.memo}
+                      {s.check.memoKo && ` → ${profText.sheetCheckMemoKo}: ${s.check.memoKo}`}
+                    </p>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+/** 번역이 빠진 문장이 있을 때 [번역 만들기] (끝난 응시만). */
+export function TranslateAttemptButton({ examId, attemptId, missing }: { examId: number; attemptId: number; missing: number }) {
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const run = () => {
+    setMessage(null);
+    startTransition(async () => {
+      const r = await translateAttemptAction({ examId, attemptId });
+      if (r.ok) setMessage({ ok: r.failed === 0, text: profText.sheetTranslateDone(r.translated, r.failed) });
+      else setMessage({ ok: false, text: profText.sheetTranslateErrors[r.reason] });
+    });
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      <p>{profText.sheetMissing(missing)}</p>
+      <div className="flex items-center gap-3">
+        <button type="button" disabled={pending} onClick={run} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 disabled:opacity-40">
+          {profText.sheetTranslateButton}
+        </button>
+        {pending && <span className="text-zinc-600">{profText.sheetTranslateWorking}</span>}
+      </div>
+      {message && (
+        <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-emerald-700" : "text-red-700"}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  );
+}

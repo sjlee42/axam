@@ -5,7 +5,7 @@ import { getExamView } from "@/lib/student/exam";
 import { StudentSessionError } from "@/lib/student/session";
 
 import { entryText, t } from "./i18n";
-import { AnswerSheet, FollowupPreparing, FollowupSheet, LanguageChooser, StartButton } from "./screens";
+import { AnswerSheet, FollowupPreparing, FollowupSheet, LanguageChooser, StartButton, TranslationCheck } from "./screens";
 
 // 응시 화면 (S3). 쿠키를 읽으므로 Suspense 안에서 그린다 (cacheComponents). 남은 시간은 서버 시각으로 센 값을 내려보낸다.
 export default function ExamPage() {
@@ -64,8 +64,8 @@ async function ExamScreen() {
     return view.followup?.ready ? <FollowupSheet view={view} /> : <FollowupPreparing language={view.language} />;
   }
 
-  // 번역 확인(B-7)은 아직 없다.
-  if (view.status === "translation_check") return <p className="mx-auto max-w-3xl px-4 py-10">{text.translationCheckPending}</p>;
+  // 번역 확인 (B-7 기본): 화면이 번역·뜻 비교를 부르고, 확인할 문장이 없으면 서버가 완료로 넘긴다.
+  if (view.status === "translation_check") return <TranslationCheck language={view.language} />;
   return <p className="mx-auto max-w-3xl px-4 py-10">{text.finished}</p>;
 }
 

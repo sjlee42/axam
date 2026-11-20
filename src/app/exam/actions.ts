@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 
 import {
   chooseLanguage,
+  replyTranslationChecks,
   reportRefusal,
   saveAnswer,
   saveFollowupAnswer,
@@ -78,6 +79,13 @@ export async function saveFollowupAnswerAction(input: { subquestionId: number; b
 /** 확인 답 제출: 학생이 누른 제출(button) 또는 10분 타이머가 0이 된 시간 끝(timeup). 화면을 다시 그린다. */
 export async function submitFollowupAction(kind: "button" | "timeup"): Promise<ActionResult> {
   const result = await withSession(() => (kind === "timeup" ? submitFollowupOnTimeUp() : submitFollowup()));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** 번역 확인 답 (줄마다 같다/다르다 + 메모). 메모를 한국어로 옮기느라 AI를 한 번 기다린다. 끝나면 화면을 다시 그린다. */
+export async function replyTranslationChecksAction(input: { sentenceId: number; agrees: boolean; memo: string }[]): Promise<ActionResult> {
+  const result = await withSession(() => replyTranslationChecks(input));
   if (result.ok) refresh();
   return result;
 }

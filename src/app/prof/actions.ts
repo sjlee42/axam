@@ -25,6 +25,7 @@ import {
   saveScore,
   startGrading,
   startSetupSession,
+  translateAttempt,
   translateExamContent,
 } from "@/lib/professor/write";
 import { createProfessorClient } from "@/lib/supabase/professor";
@@ -182,5 +183,12 @@ export async function translateExamContentAction(input: { examId: number }): Pro
   return guarded("translateExamContentAction", () => translateExamContent(input), (r) => {
     // 한 언어만 실패해도 다른 언어는 들어갔으므로 늘 다시 그린다
     if (r.ok || r.reason === "failed") refresh();
+  });
+}
+
+/** 답안지의 [번역 만들기]: 끝난 외국어 응시에서 번역이 빠진 문장만 옮긴다. 넣은 게 있으면 다시 그린다. */
+export async function translateAttemptAction(input: { examId: number; attemptId: number }): Promise<Awaited<ReturnType<typeof translateAttempt>> | Failed> {
+  return guarded("translateAttemptAction", () => translateAttempt(input), (r) => {
+    if (r.ok) refresh();
   });
 }

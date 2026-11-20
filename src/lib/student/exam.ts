@@ -6,6 +6,9 @@ import { generateFollowupQuestion } from "../exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
 import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
+import { backTranslate, checkMeaning, translateSentences } from "../exam-ai/translate";
+import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, MEANING_CHECK_PROMPT } from "../exam-ai/translate-prompt";
+import { translateAttemptCore } from "../attempt-translation-core";
 import { createAdminClient } from "../supabase/admin";
 import type { Database } from "../supabase/database.types";
 import {
@@ -30,6 +33,8 @@ import {
   submitOnTimeUpCore,
 } from "./submit-core";
 import { requireStudentSession } from "./session";
+import { prepareTranslationCheckCore, replyTranslationChecksCore, type TranslationCheckView } from "./translation-check-core";
+import { createAttemptTranslationRepo, createTranslationCheckRepo } from "./translation-repo";
 
 // 학생이 하는 일 전부 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5). 판단은 exam-core.ts, DB는 exam-repo.ts.
 // 모든 함수는 먼저 requireStudentSession()으로 응시를 꺼낸다. 매개값에는 응시 번호·답안 칸 번호가 없다 (서버 규칙 1).
@@ -45,6 +50,8 @@ export type { StudentExamView, WriteResult } from "./exam-core";
 export type { AskResult } from "./ask-core";
 
 export type { PrepareResult } from "./followup-core";
+
+export type { CheckItem, TranslationCheckView } from "./translation-check-core";
 
 const repo = () => createExamRepo(createAdminClient());
 
@@ -172,4 +179,71 @@ export async function submitFollowup(): Promise<WriteResult> {
 /** 확인 질문 시간 끝: 화면 타이머가 0이 되면 부른다. 서버 시각으로 10분이 지났을 때만 서버(system) 제출로 처리한다. */
 export async function submitFollowupOnTimeUp(): Promise<WriteResult> {
   return submitFollowupOnTimeUpCore(await requireStudentSession(), new Date(), createSubmitRepo(createAdminClient()));
+}
+
+/**
+ * 번역 확인 화면을 열 때 (B-7 기본): 확인 줄이 없으면 답안·확인 답변을 옮기고 뜻이 달라진 문장을 찾는다 → 답할 줄을 돌려준다.
+ * 답할 줄이 없으면(뜻이 그대로이거나 AI가 실패) 완료로 넘긴다. AI를 기다리므로 route(app/exam/translation/route.ts)에서 부른다.
+ * 학생에게 가는 것은 원문과 역번역뿐이다 (한국어 번역문은 보내지 않는다).
+ */
+export async function prepareTranslationCheck(): Promise<TranslationCheckView> {
+  const session = await requireStudentSession();
+  const db = createAdminClient();
+  const repo = createTranslationCheckRepo(db, "system");
+  return prepareTranslationCheckCore(session, repo, () => {
+    // 같은 응시의 번역이 이미 돌고 있으면 그것을 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행)
+    let running = translating.get(session.attemptId);
+    if (!running) {
+      running = runTranslation(session.attemptId).finally(() => translating.delete(session.attemptId));
+      translating.set(session.attemptId, running);
+    }
+    return running;
+  });
+}
+
+const translating = new Map<number, Promise<unknown>>();
+
+function translationCall() {
+  const db = createAdminClient();
+  const log = createAiCallLogger(db);
+  const client = getAnthropicClient();
+  return { db, call: (req: Parameters<typeof callClaude>[0]) => callClaude(req, { client, log }) };
+}
+
+async function runTranslation(attemptId: number) {
+  const { db, call } = translationCall();
+  return translateAttemptCore(
+    attemptId,
+    createAttemptTranslationRepo(db),
+    {
+      prompts: { answer: ANSWER_TRANSLATION_PROMPT, back: BACK_TRANSLATION_PROMPT, check: MEANING_CHECK_PROMPT },
+      translate: (input, scope) => translateSentences(input, scope, { call }),
+      back: (input, scope) => backTranslate(input, scope, { call }),
+      check: (input, scope) => checkMeaning(input, scope, { call }),
+    },
+    { check: true },
+  );
+}
+
+/** 번역 확인 답 (줄마다 내 뜻이 맞다/아니다 + 짧은 메모) → 메모를 한국어로 옮기고 완료로 넘긴다. */
+export async function replyTranslationChecks(input: unknown): Promise<WriteResult> {
+  const session = await requireStudentSession();
+  const { db, call } = translationCall();
+  return replyTranslationChecksCore(session, input, createTranslationCheckRepo(db, "student"), async (memos) => {
+    if (session.language === null || session.language === "ko") return new Map();
+    const r = await translateSentences(
+      {
+        prompt: ANSWER_TRANSLATION_PROMPT,
+        language: session.language,
+        glossary: [],
+        context: null,
+        sentences: memos.map((m, i) => ({ position: i + 1, body: m.memo })),
+      },
+      { purpose: "translation", examId: session.examId, attemptId: session.attemptId },
+      { call },
+    );
+    if (r.outcome === "failed") return new Map();
+    const byPos = new Map(r.sentences.map((x) => [x.position, x.ko]));
+    return new Map(memos.flatMap((m, i) => (byPos.has(i + 1) ? [[m.sentenceId, byPos.get(i + 1)!] as const] : [])));
+  });
 }

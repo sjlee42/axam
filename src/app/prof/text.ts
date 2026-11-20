@@ -253,6 +253,29 @@ export const profText = {
     error: "번역을 만들지 못했습니다. 잠시 뒤 다시 해 주세요.",
   },
 
+  // 답안지의 번역 (C-5-5)
+  sheetTranslationTitle: "원문 · AI 번역 (한국어)",
+  sheetOriginal: "원문",
+  sheetKo: "AI 번역",
+  sheetNoKo: "번역 없음",
+  sheetNoSentences: "나눈 문장이 없습니다. 위 원문을 보세요.",
+  sheetFollowupTranslation: "확인 답변 원문 · AI 번역",
+  sheetCheck: (agrees: boolean | null) =>
+    agrees === null ? "번역 확인: 뜻이 달라졌을 수 있음 (학생이 답하지 않음)" : agrees ? "번역 확인: 뜻이 달라졌을 수 있음 → 학생: 내 뜻과 같다" : "번역 확인: 뜻이 달라졌을 수 있음 → 학생: 내 뜻과 다르다",
+  sheetCheckBack: "역번역 (학생이 본 글)",
+  sheetCheckMemo: "학생 메모",
+  sheetCheckMemoKo: "메모 번역",
+  sheetMissing: (n: number) => `번역이 없는 문장이 ${n}개 있습니다.`,
+  sheetTranslateButton: "번역 만들기",
+  sheetTranslateWorking: "옮기는 중입니다 (30초쯤 걸립니다)…",
+  sheetTranslateDone: (n: number, failed: number) => (failed > 0 ? `${n}문장을 옮겼고 ${failed}칸은 실패했습니다. 다시 눌러 주세요.` : `${n}문장을 옮겼습니다.`),
+  sheetTranslateErrors: {
+    not_found: "이 응시를 찾을 수 없습니다.",
+    not_completed: "끝난 응시만 번역을 만듭니다 (번역 확인 중이면 학생 화면이 만듭니다).",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "번역을 만들지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  },
+
   // 근거 자료
   materialsTitle: "근거 자료",
   materialsNote: "시험 AI는 이 시험의 근거 자료와 제시문 안에서만 답합니다. 시험마다 PDF를 합쳐 100쪽까지 넣을 수 있습니다.",

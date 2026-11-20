@@ -11,6 +11,7 @@ import type { StudentExamView } from "@/lib/student/exam";
 
 import {
   chooseLanguageAction,
+  replyTranslationChecksAction,
   reportRefusalAction,
   saveAnswerAction,
   saveFollowupAnswerAction,
@@ -20,6 +21,9 @@ import {
   type ActionResult,
 } from "./actions";
 import type { PrepareResponse } from "./followup/route";
+import type { TranslationCheckResponse } from "./translation/route";
+import type { CheckItem } from "@/lib/student/exam";
+import { TRANSLATION_MEMO_MAX } from "@/lib/student/translation-check-core";
 import type { AskResponse } from "./ask/route";
 import { citedLabel } from "./cited";
 import { dict, entryText, t, type Lang } from "./i18n";
@@ -603,6 +607,159 @@ function AiPanel(props: {
           {notice}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * 번역 확인 (B-7 기본). 열면 서버가 답안·확인 답을 한국어로 옮기고 뜻이 달라졌을 수 있는 문장을 찾는다 (route).
+ * 그런 문장이 없으면 서버가 바로 완료로 넘기고 화면을 다시 그린다. 있으면 원문과 역번역을 보여 주고 줄마다 같다/다르다 + 메모를 받는다.
+ * 학생은 한국어 번역문을 보지 않는다. 답안은 고칠 수 없다. 시간 제한은 두지 않았다.
+ */
+export function TranslationCheck({ language }: { language: Lang | null }) {
+  const text = t(language);
+  const router = useRouter();
+  const [items, setItems] = useState<CheckItem[] | null>(null);
+  const [problem, setProblem] = useState<SessionProblem | null>(null);
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function run() {
+      let r: TranslationCheckResponse | null = null;
+      try {
+        const res = await fetch("/exam/translation", { method: "POST" });
+        r = (await res.json()) as TranslationCheckResponse;
+      } catch {
+        r = null;
+      }
+      if (stopped) return;
+      if (r?.ok && r.done) {
+        router.refresh();
+        return;
+      }
+      if (r?.ok) {
+        setItems(r.items);
+        return;
+      }
+      if (r && isSessionProblem(r)) {
+        setProblem(r.reason);
+        return;
+      }
+      if (r && r.reason === "wrong_stage") {
+        router.refresh();
+        return;
+      }
+      setSlow(true);
+      timer = setTimeout(run, PREPARE_RETRY_MS);
+    }
+    run();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [router]);
+
+  if (problem) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+        <SessionBanner problem={problem} />
+      </div>
+    );
+  }
+  if (items === null) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-10">
+        <p aria-live="polite">{text.tcPreparing}</p>
+        {slow && <p className="text-sm text-zinc-600">{text.tcPreparingSlow}</p>}
+      </div>
+    );
+  }
+  return <TranslationCheckForm items={items} language={language} />;
+}
+
+function TranslationCheckForm({ items, language }: { items: CheckItem[]; language: Lang | null }) {
+  const text = t(language);
+  const [agrees, setAgrees] = useState<Record<number, boolean>>({});
+  const [memos, setMemos] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<SessionProblem | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function submit() {
+    if (items.some((i) => agrees[i.sentenceId] === undefined)) {
+      setError(text.tcChooseAll);
+      return;
+    }
+    setError(null);
+    startTransition(async () => {
+      const r = await replyTranslationChecksAction(items.map((i) => ({ sentenceId: i.sentenceId, agrees: agrees[i.sentenceId], memo: memos[i.sentenceId] ?? "" })));
+      if (r.ok) return;
+      if (isSessionProblem(r)) setProblem(r.reason);
+      else setError(text.tcFailed);
+    });
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
+      <h1 className="text-2xl font-semibold">{text.tcTitle}</h1>
+      <p className="text-zinc-700">{text.tcIntro}</p>
+      {problem && <SessionBanner problem={problem} />}
+      <ol className="flex flex-col gap-4">
+        {items.map((item) => {
+          const name = `tc-${item.sentenceId}`;
+          const memo = memos[item.sentenceId] ?? "";
+          return (
+            <li key={item.sentenceId} className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-5">
+              {item.isFollowup && <span className="w-fit rounded bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">{text.tcFollowupTag}</span>}
+              <div>
+                <p className="text-sm font-medium text-zinc-500">{text.tcOriginal}</p>
+                <p className="whitespace-pre-wrap">{item.original}</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-zinc-500">{text.tcBack}</p>
+                <p className="whitespace-pre-wrap">{item.backTranslation}</p>
+              </div>
+              <div className="flex flex-wrap gap-4">
+                {[true, false].map((v) => (
+                  <label key={String(v)} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name={name}
+                      checked={agrees[item.sentenceId] === v}
+                      disabled={pending}
+                      onChange={() => setAgrees((a) => ({ ...a, [item.sentenceId]: v }))}
+                    />
+                    {v ? text.tcAgree : text.tcDisagree}
+                  </label>
+                ))}
+              </div>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-zinc-600">{text.tcMemo(TRANSLATION_MEMO_MAX)}</span>
+                <textarea
+                  className="rounded-md border border-zinc-300 p-2"
+                  rows={2}
+                  value={memo}
+                  disabled={pending}
+                  onChange={(e) => setMemos((m) => ({ ...m, [item.sentenceId]: [...e.target.value].slice(0, TRANSLATION_MEMO_MAX).join("") }))}
+                />
+                <span className="self-end text-xs text-zinc-500">
+                  {[...memo].length}/{TRANSLATION_MEMO_MAX}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ol>
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      )}
+      <button type="button" onClick={submit} disabled={pending} className="self-start rounded-md bg-zinc-900 px-5 py-2 text-white disabled:opacity-50">
+        {pending ? text.working : text.tcSubmit}
+      </button>
     </div>
   );
 }
