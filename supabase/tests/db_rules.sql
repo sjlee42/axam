@@ -565,7 +565,7 @@ select pg_temp.check_value('20l 실패한 저장은 아무것도 바꾸지 않�
 select pg_temp.check_error('20m 교수 로그인으로 직접 부르기',
   pg_temp.s1_save('[]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
--- 채점 기준의 AI 제안 표시 (ai_suggested, 20261120040000): 넣을 때 적고, 교수가 고쳐도 남는다. 안 보내면 false
+-- 채점 기준의 AI 제안 표시 (ai_suggested, 20261120040955): 넣을 때 적고, 교수가 고쳐도 남는다. 안 보내면 false
 -- 1-1 고침 아래 기준 가(표시 안 보냄)·다(false)·라(AI). 라는 처음엔 새 줄, 다음엔 번호를 들고 온다.
 create function pg_temp.s1_ai_doc(p_ra_name text, p_ra_ai boolean) returns text language sql as $f$
   select format($j$[
