@@ -4,6 +4,7 @@
 // 약속
 //   * 모든 호출을 ai_calls에 한 줄 남긴다 (용도·지시문 버전·토큰·지연·성공 여부). 실패해도 남긴다.
 //   * 시간 제한 30초 (AI_TIMEOUT_MS). 넘으면 실패('timeout')로 돌려준다. 예외를 밖으로 던지지 않는다.
+//     시험 중이 아닌 준비 작업(개념어 대응표, 누수 점검 요청 만들기)만 timeoutMs로 늘린다.
 //   * 보내는 내용에는 가명 ID만 넣는다. 실명표(attempt_identities)를 읽는 코드는 이 길에 두지 않는다.
 //   * 근거 자료 PDF가 매 호출에 들어가므로 프롬프트 캐시를 처음부터 쓴다 (안 바뀌는 것 → 바뀌는 것 순서).
 //   * 안전 거절(stop_reason 'refusal')은 서버 쪽 대체 모델(fallbacks: "default")로 한 번 더 돌린다 (beta).
@@ -56,6 +57,8 @@ export type ClaudeRequest = AiCallScope & {
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
   /** 답을 JSON 스키마에 맞춰 받는다 (구조화 출력). */
   outputFormat?: BetaJSONOutputFormat;
+  /** 시간 제한. 없으면 AI_TIMEOUT_MS. 학생·교수가 기다리는 호출은 늘리지 않는다. */
+  timeoutMs?: number;
 };
 
 export type ClaudeResult =
@@ -101,7 +104,7 @@ export async function callClaude(req: ClaudeRequest, deps: ClaudeDeps): Promise<
         fallbacks: "default",
         betas: [FALLBACK_BETA],
       },
-      { timeout: AI_TIMEOUT_MS, maxRetries: 0 },
+      { timeout: req.timeoutMs ?? AI_TIMEOUT_MS, maxRetries: 0 },
     );
     if (message.stop_reason === "refusal") failure = "refused";
   } catch (e) {

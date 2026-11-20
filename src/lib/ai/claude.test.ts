@@ -85,6 +85,14 @@ describe("Claude 호출", () => {
     expect(options).toMatchObject({ timeout: AI_TIMEOUT_MS, maxRetries: 0 });
   });
 
+  it("시간 제한을 주면 그 값으로 부르고, API 매개값에는 넣지 않는다", async () => {
+    const { client, create } = fakeClient(async () => MESSAGE);
+    await callClaude(examReq({ timeoutMs: 300_000 }), { client, log: async () => {} });
+    const [params, options] = create.mock.calls[0] as [Record<string, unknown>, unknown];
+    expect(options).toMatchObject({ timeout: 300_000, maxRetries: 0 });
+    expect(params).not.toHaveProperty("timeoutMs");
+  });
+
   it("모델을 정하지 않으면 기본 모델, 생각 깊이를 정하지 않으면 보내지 않는다", async () => {
     const { client, create } = fakeClient(async () => MESSAGE);
     await callClaude(examReq({ model: undefined, effort: undefined }), { client, log: async () => {} });

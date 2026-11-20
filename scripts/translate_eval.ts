@@ -76,33 +76,11 @@ async function main() {
   };
 
   // 개념어 대응표만 쓰는 긴 호출. PDF 전체를 읽고 표 전체를 쓰느라 앱 공통 제한(30초)을 넘는다 (11.20 실제로 시간 초과).
-  // 시험 중에 도는 일이 아니라 [최종 완료] 때 한 번 도는 준비 작업이므로 제한을 길게 둔다.
-  // 앱에서 부를 때도 callClaude에 긴 제한을 줄 길이 필요하다 (지금은 30초로 고정).
+  // 시험 중에 도는 일이 아니라 [최종 완료] 때 한 번 도는 준비 작업이므로 제한만 길게 둔다. 기록(ai_calls, 실패 포함)과 장애 분류는 다른 호출과 같다.
   const longCall = async (req: ClaudeRequest): Promise<ClaudeResult> => {
-    const started = Date.now();
-    try {
-      const message = await client.beta.messages.create(
-        {
-          model: req.model ?? DEFAULT_MODEL,
-          max_tokens: req.maxTokens,
-          system: req.system,
-          messages: req.messages,
-          output_config: { ...(req.effort ? { effort: req.effort } : {}), ...(req.outputFormat ? { format: req.outputFormat } : {}) },
-        },
-        { timeout: GLOSSARY_TIMEOUT_MS, maxRetries: 0 },
-      );
-      const latencyMs = Date.now() - started;
-      const u = message.usage;
-      console.log(`glossary call: stop_reason ${message.stop_reason}, ${latencyMs}ms, output ${u.output_tokens} tokens`);
-      calls.push({ version: req.promptVersion, latencyMs, inputTokens: u.input_tokens, cacheReadTokens: u.cache_read_input_tokens ?? 0, outputTokens: u.output_tokens, ok: true });
-      await log({ purpose: req.purpose, exam_id: req.examId, attempt_id: null, model: message.model, prompt_version: req.promptVersion, input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_read_tokens: u.cache_read_input_tokens ?? 0, cache_write_tokens: u.cache_creation_input_tokens ?? 0, latency_ms: latencyMs, ok: true });
-      return { ok: true, message, latencyMs };
-    } catch (e) {
-      console.error("glossary call error:", e instanceof Error ? e.message : e);
-      const latencyMs = Date.now() - started;
-      calls.push({ version: req.promptVersion, latencyMs, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, ok: false });
-      return { ok: false, failure: "api_error", latencyMs };
-    }
+    const r = await deps.call({ ...req, timeoutMs: GLOSSARY_TIMEOUT_MS });
+    console.log(`glossary call: ${r.ok ? `stop_reason ${r.message.stop_reason}, output ${r.message.usage.output_tokens} tokens` : `failed (${r.failure})`}, ${r.latencyMs}ms`);
+    return r;
   };
 
   const startedAt = new Date();
