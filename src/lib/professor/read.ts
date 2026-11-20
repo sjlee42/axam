@@ -20,6 +20,7 @@ import { isForeignLanguage, type ForeignLanguage } from "../languages";
 import { isPositiveInt } from "../ids";
 import type { GlossaryRow } from "../exam-ai/translate";
 import { parseGlossary, uniqueTerms, type TermPair } from "../glossary";
+import type { FollowupSampleRow } from "./followup-samples-core";
 
 // 교수 읽기 (구현순서 C-1). 교수의 로그인 정보로만 읽는다 (서버 규칙 3). RLS가 자기 시험만 보여 준다.
 // 서버 열쇠를 여기서 쓰지 않는다. 로그인 세션 갱신은 src/proxy.ts가 한다.
@@ -615,4 +616,15 @@ export async function getLeakCheckResults(professor: Professor, examId: number):
       questions.flatMap((q) => q.subquestions.map((s) => leakSubSource(q.position, s))),
     ),
   };
+}
+
+/** S2 확인 질문 샘플 (followup-samples-core). 시험의 소문항마다 샘플(공통 질문 포함), 넣은 순서. */
+export async function getFollowupSamples(professor: Professor, examId: number): Promise<FollowupSampleRow[]> {
+  const { data, error } = await professor.client
+    .from("followup_samples")
+    .select("id, subquestion_id, kind, body, is_common, subquestions!inner (questions!inner (exam_id))")
+    .eq("subquestions.questions.exam_id", examId)
+    .order("id");
+  if (error) throw error;
+  return data.map((f) => ({ id: f.id, subquestionId: f.subquestion_id, kind: f.kind, body: f.body, isCommon: f.is_common }));
 }

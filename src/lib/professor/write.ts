@@ -57,6 +57,19 @@ import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo
 import { existingTranslationKeys, getExamSetup, LEAK_SUB_SELECT, leakSubSource, loadSetupDoc, requireProfessor, type Professor } from "./read";
 import { missingTranslationCounts, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
 import { isPositiveInt } from "../ids";
+import { makeExampleAnswers } from "../exam-ai/example-answer";
+import { CURRENT_EXAMPLE_ANSWER_PROMPT } from "../exam-ai/example-answer-prompt";
+import { generateFollowupQuestion } from "../exam-ai/followup";
+import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
+import {
+  makeFollowupSamplesCore,
+  setFollowupCommonCore,
+  type CommonRepo,
+  type CommonResult,
+  type MakeSamplesResult,
+  type SampleSubContext,
+  type SamplesRepo,
+} from "./followup-samples-core";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
@@ -723,6 +736,91 @@ function setupRepo(professor: Professor): SetupRepo {
       if (!error) return { ok: true };
       const reason = classifySetupError(error.message);
       if (reason) return { ok: false, reason };
+      throw error;
+    },
+  };
+}
+
+// ── S2 확인 질문 샘플 (followup-samples-core) ──
+
+const isLockError = (e: { message: string }) => e.message.includes("exam content is locked");
+
+/** [샘플 만들기]: 예시 답안 1번 + 확인 질문 최대 3번 부른다. 질문만 followup_samples에 넣는다 (예시 답안은 응답으로만). */
+export async function makeFollowupSamples(input: { subquestionId: unknown }): Promise<MakeSamplesResult> {
+  const professor = await requireProfessor();
+  const admin = createAdminClient();
+  const call = createClaudeCall(admin);
+  return makeFollowupSamplesCore(input, samplesRepo(professor), {
+    examplePrompt: CURRENT_EXAMPLE_ANSWER_PROMPT,
+    followupPrompt: CURRENT_FOLLOWUP_PROMPT,
+    makeExamples: (inp, scope) => makeExampleAnswers(inp, scope, { call }),
+    generate: (inp, scope) => generateFollowupQuestion(inp, scope, { call }),
+  });
+}
+
+/** 확인은 교수의 로그인 정보로(RLS: 자기 시험의 소문항만), 넣기는 서버 열쇠로. 잠금은 DB(lock_exam_content)가 다시 본다. */
+function samplesRepo(professor: Professor): SamplesRepo {
+  const db = professor.client;
+  return {
+    async findSub(subquestionId) {
+      const { data: s, error } = await db
+        .from("subquestions")
+        .select(`${LEAK_SUB_SELECT}, char_limit, questions (position, passage, exam_id, exams (status, rulebooks (rules)))` as const)
+        .eq("id", subquestionId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!s?.questions?.exams) return null;
+      return {
+        examId: s.questions.exam_id,
+        examStatus: s.questions.exams.status,
+        sub: leakSubSource(s.questions.position, s),
+        passage: s.questions.passage,
+        charLimit: s.char_limit,
+        rules: (s.questions.exams.rulebooks as unknown as { rules: SampleSubContext["rules"] }).rules,
+      };
+    },
+    async insertSample(subquestionId, row) {
+      const { data, error } = await createAdminClient()
+        .from("followup_samples")
+        .insert({ subquestion_id: subquestionId, kind: row.kind, body: row.body, is_common: false })
+        .select("id")
+        .single();
+      if (!error) return data.id;
+      if (isLockError(error)) return "locked";
+      throw error;
+    },
+  };
+}
+
+/** 샘플을 공통 질문으로 고르거나 뺀다. */
+export async function setFollowupCommon(input: { sampleId: unknown; isCommon: unknown }): Promise<CommonResult> {
+  return setFollowupCommonCore(input, commonRepo(await requireProfessor()));
+}
+
+function commonRepo(professor: Professor): CommonRepo {
+  const db = professor.client;
+  return {
+    async findSample(sampleId) {
+      const { data, error } = await db
+        .from("followup_samples")
+        .select("is_common, subquestion_id, subquestions (questions (exams (status)))")
+        .eq("id", sampleId)
+        .maybeSingle();
+      if (error) throw error;
+      const status = data?.subquestions?.questions?.exams?.status;
+      if (!data || !status) return null;
+      const { count, error: cError } = await db
+        .from("followup_samples")
+        .select("id", { count: "exact", head: true })
+        .eq("subquestion_id", data.subquestion_id)
+        .eq("is_common", true);
+      if (cError) throw cError;
+      return { examStatus: status, isCommon: data.is_common, commonCount: count ?? 0 };
+    },
+    async setCommon(sampleId, isCommon) {
+      const { error } = await createAdminClient().from("followup_samples").update({ is_common: isCommon }).eq("id", sampleId);
+      if (!error) return "ok";
+      if (isLockError(error)) return "locked";
       throw error;
     },
   };

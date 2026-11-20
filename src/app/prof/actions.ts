@@ -39,6 +39,8 @@ import {
   writeDirectAskResult,
 } from "@/lib/professor/write";
 import { createProfessorClient } from "@/lib/supabase/professor";
+import type { CommonResult, MakeSamplesResult } from "@/lib/professor/followup-samples-core";
+import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write";
 
 /** 틀렸을 때 이메일은 돌려준다 (폼이 비워지므로 다시 채운다). 비밀번호는 돌려주지 않는다. */
 export type LoginState = { error: "invalid" | "failed" | null; email: string };
@@ -231,4 +233,13 @@ export async function addTimeExtensionsAction(input: { examId: number; attemptId
 /** 누수 점검 회차에 교수의 선택 (그대로 두기·묶음 바꾸기·문항 고치기). 한 번 적으면 고칠 수 없다. */
 export async function decideLeakRunAction(input: { runId: number; decision: string }): Promise<LeakDecideResult | Failed> {
   return guarded("decideLeakRunAction", () => decideLeakRun(input), refreshIfOk);
+}
+
+/** S2 [샘플 만들기]: 예시 답안과 확인 질문 샘플. 넣은 샘플이 목록에 나오도록 다시 그린다 (예시 답안은 응답으로만 보인다). */
+export async function makeFollowupSamplesAction(input: { subquestionId: number }): Promise<MakeSamplesResult | Failed> {
+  return guarded("makeFollowupSamplesAction", () => makeFollowupSamples(input), refreshIfOk);
+}
+
+export async function setFollowupCommonAction(input: { sampleId: number; isCommon: boolean }): Promise<CommonResult | Failed> {
+  return guarded("setFollowupCommonAction", () => setFollowupCommon(input), refreshIfOk);
 }

@@ -2,6 +2,7 @@ import { EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX } from "@/lib/professor/ext
 import type { LeakChange, LeakCounts, LeakDecision } from "@/lib/professor/leak-check-core";
 import type { Missing } from "@/lib/professor/setup-core";
 import type { Database } from "@/lib/supabase/database.types";
+import type { CommonFailure, MakeSamplesFailure } from "@/lib/professor/followup-samples-core";
 
 // 교수 화면 글 (교수 화면은 한국어만).
 export const profText = {
@@ -535,4 +536,41 @@ export const profText = {
         return M[m.kind](m.q, m.s);
     }
   },
+};
+
+/** S2 확인 질문 샘플 (leak-check/samples.tsx). */
+export const sampleText = {
+  title: "확인 질문 샘플",
+  note: "정보 모음만 가지고 쓴 예시 답안에서 확인 질문을 만들어 봅니다. 몇 개를 공통 질문으로 골라 두면, 시험 때 확인 질문을 만들지 못한 학생에게 이 질문이 나갑니다.",
+  quoteNote: "샘플 질문은 예시 답안의 문장을 \"위 문장\"처럼 가리킬 수 있습니다. 학생은 그 문장을 쓰지 않았을 수 있으니, 고른 공통 질문은 작성 중에 설정 화면에서 다듬어 주세요.",
+  make: "샘플 만들기",
+  making: "만드는 중… (1분쯤 걸립니다)",
+  makeHiddenStale: "마지막 점검 뒤 문항이 바뀌어 샘플을 만들지 않습니다. 다시 점검한 뒤 만듭니다.",
+  makeHiddenNotChecking: "샘플은 점검 중에만 만들 수 있습니다.",
+  exampleTitle: (n: number) => `예시 답안 ${n}`,
+  quoted: "인용한 문장",
+  noQuote: "인용할 문장이 없어 질문을 만들지 않았습니다.",
+  failed: "질문을 만들지 못했습니다.",
+  listTitle: (n: number) => `샘플 질문 (${n})`,
+  none: "아직 샘플이 없습니다.",
+  common: "공통 질문",
+  pick: "공통 질문으로 고르기",
+  unpick: "공통 질문에서 빼기",
+  makeErrors: {
+    invalid: "요청이 맞지 않습니다.",
+    not_found: "이 소문항을 찾을 수 없습니다.",
+    conflict: "시험 상태나 점검 회차가 바뀌었습니다. 새로 고쳐 주세요.",
+    stale: "마지막 점검 뒤 문항이 바뀌었습니다. 다시 점검한 뒤 만듭니다.",
+    failed: "예시 답안을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "만들지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } satisfies Record<MakeSamplesFailure | "not_logged_in" | "error", string>,
+  commonErrors: {
+    invalid: "요청이 맞지 않습니다.",
+    not_found: "이 샘플을 찾을 수 없습니다.",
+    conflict: "공통 질문은 작성 중·점검 중에만 바꿀 수 있습니다.",
+    too_many: "공통 질문은 소문항마다 5개까지입니다.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } satisfies Record<CommonFailure | "not_logged_in" | "error", string>,
 };

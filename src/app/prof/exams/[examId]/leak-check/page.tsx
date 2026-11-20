@@ -2,11 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { decidableRun, type LeakRunView, type LeakSubView } from "@/lib/professor/leak-check-core";
-import { getLeakCheckResults } from "@/lib/professor/read";
+import type { FollowupSampleRow } from "@/lib/professor/followup-samples-core";
+import { getFollowupSamples, getLeakCheckResults } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
 import { LeakDecision } from "./decision";
+import { FollowupSamples } from "./samples";
 
 const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const at = (iso: string) => time.format(new Date(iso));
@@ -14,7 +16,11 @@ const at = (iso: string) => time.format(new Date(iso));
 // S2 누수 점검 결과 (구현순서 C-6, FRD 5절): 소문항마다 샌 응답과 "허용 질문만으로 학생이 받을 수 있는 정보 모음",
 // 회차가 여럿이면 점검 전·후 샌 수 비교. 점검 중에는 마지막 회차에 세 가지 선택(그대로 두기·묶음 바꾸기·문항 고치기, decision.tsx).
 // 화면에서 점검 실행은 아직 없다.
+// 마지막 회차 아래에 확인 질문 샘플(samples.tsx): 정보 모음으로 만든 예시 답안에서 확인 질문을 만들고 공통 질문으로 고른다.
 // 읽기는 교수 로그인 정보로 (RLS: 자기 시험의 소문항 → 점검 회차 → 요청).
+/** [샘플 만들기]의 서버 액션 시간: 예시 답안 한 번 + 확인 질문 동시에 한 번, 각각 최대 30초. */
+export const maxDuration = 120;
+
 export default function LeakCheckPage({ params }: PageProps<"/prof/exams/[examId]/leak-check">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
@@ -32,6 +38,7 @@ async function LeakCheck({ params }: { params: Promise<{ examId: string }> }) {
   const results = await getLeakCheckResults(professor, examId);
   if (!results) return <NotFound />;
   const { exam, subquestions } = results;
+  const samples = await getFollowupSamples(professor, examId);
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10">
@@ -61,7 +68,13 @@ async function LeakCheck({ params }: { params: Promise<{ examId: string }> }) {
         <>
           <Summary subs={subquestions} />
           {subquestions.map((s) => (
-            <SubSection key={s.subquestionId} sub={s} examId={exam.id} examStatus={exam.status} />
+            <SubSection
+              key={s.subquestionId}
+              sub={s}
+              examId={exam.id}
+              examStatus={exam.status}
+              samples={samples.filter((f) => f.subquestionId === s.subquestionId)}
+            />
           ))}
         </>
       )}
@@ -114,7 +127,17 @@ function Summary({ subs }: { subs: LeakSubView[] }) {
   );
 }
 
-function SubSection({ sub, examId, examStatus }: { sub: LeakSubView; examId: number; examStatus: Parameters<typeof decidableRun>[0] }) {
+function SubSection({
+  sub,
+  examId,
+  examStatus,
+  samples,
+}: {
+  sub: LeakSubView;
+  examId: number;
+  examStatus: Parameters<typeof decidableRun>[0];
+  samples: FollowupSampleRow[];
+}) {
   const { latest } = sub;
   const decidable = decidableRun(examStatus, sub);
   const earlier = sub.runs.slice(0, -1).reverse();
@@ -143,6 +166,12 @@ function SubSection({ sub, examId, examStatus }: { sub: LeakSubView; examId: num
             runId={decidable.ok ? decidable.runId : null}
             decided={latest.decision?.decision ?? null}
             checking={examStatus === "checking"}
+          />
+          <FollowupSamples
+            subquestionId={sub.subquestionId}
+            samples={samples}
+            make={examStatus !== "checking" ? "not_checking" : sub.changedSinceLatest.length > 0 ? "stale" : "ok"}
+            canPick={examStatus === "draft" || examStatus === "checking"}
           />
           {earlier.length > 0 && (
             <details className="rounded-md border border-zinc-200 p-3">
