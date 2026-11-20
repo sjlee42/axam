@@ -480,6 +480,12 @@ function AiPanel(props: {
       case "ai_off":
         setNotice(text.aiOff);
         break;
+      case "busy":
+        setNotice(text.aiBusy);
+        break;
+      case "turn_limit":
+        setNotice(text.aiTurnLimit);
+        break;
       case "past_deadline":
       case "wrong_stage":
         setNotice(text.aiPastDeadline);

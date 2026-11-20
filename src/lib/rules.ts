@@ -11,6 +11,22 @@ export const FOLLOWUP_MINUTES = 10;
 export const AI_TIMEOUT_MS = 30_000;
 
 /**
+ * 시험 AI 질문 하나가 답안 칸을 잡고 있는 최대 시간 (초). 같은 칸의 질문은 한 번에 하나만 Claude를 부른다 (보안 점검 1번).
+ * /exam/ask의 maxDuration(60초)과 같게 둔다: 함수가 이보다 오래 살 수 없으니, 놓지 못하고 죽어도 임대가 끝나기 전에 겹치지 않는다.
+ */
+export const AI_ASK_LEASE_SECONDS = 60;
+
+/**
+ * 답안 칸 하나의 시험 AI 대화 수 상한 = 질문 횟수 한도 × 이 값. 거절·장애도 센다.
+ * 질문 횟수는 답을 받은 질문만 세므로(FRD 6·8절), 거절될 질문을 끝없이 보내 비용과 앞선 대화 길이를 늘리는 것을 따로 막는다.
+ */
+export const AI_TURNS_PER_QUESTION = 3;
+
+export function maxAiTurns(aiQuestionLimit: number): number {
+  return aiQuestionLimit * AI_TURNS_PER_QUESTION;
+}
+
+/**
  * 개념어 대응표 뽑기 한 번의 시간 제한. 근거 자료 PDF 전체를 읽고 표 전체를 쓰느라 30초를 넘는다 (견본 41~91초).
  * 시험 중이 아니라 [번역 만들기](준비 완료) 때 한 번 도는 일이라 이것만 길게 둔다. 그 뒤 문항 번역(30초)까지
  * 설정 화면의 서버 액션 한도(setup/page.tsx maxDuration 300초, Vercel Hobby 최대) 안에 끝나야 한다: 240 + 30 < 300.

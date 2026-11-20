@@ -17,6 +17,32 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_ask_leases: {
+        Row: {
+          answer_id: number
+          busy_until: string
+          token: string
+        }
+        Insert: {
+          answer_id: number
+          busy_until: string
+          token: string
+        }
+        Update: {
+          answer_id?: number
+          busy_until?: string
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_ask_leases_answer_id_fkey"
+            columns: ["answer_id"]
+            isOneToOne: true
+            referencedRelation: "answers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_calls: {
         Row: {
           attempt_id: number | null
@@ -1247,6 +1273,10 @@ export type Database = {
       assign_highlights: {
         Args: { p_exam_id: number; p_off: number[]; p_on: number[] }
         Returns: undefined
+      }
+      begin_ai_ask: {
+        Args: { p_answer_id: number; p_lease_seconds: number; p_max_turns: number }
+        Returns: string
       }
       issue_access_codes: {
         Args: { p_exam_id: number; p_rows: Json }

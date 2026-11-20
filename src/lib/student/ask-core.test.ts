@@ -1,10 +1,11 @@
 // B-4 시험 AI 질문·거절 신고 (FRD 6절 "시험 AI", 데이터구조 서버 규칙 9·10, "응답을 기다리던 AI 질문")
 import { describe, expect, it, vi } from "vitest";
 
-import type { JudgeInput, JudgeResult } from "../exam-ai/judge";
+import type { JudgeInput, JudgeResult, PriorTurn } from "../exam-ai/judge";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import { askExamAiCore, MAX_QUESTION_CHARS, reportRefusalCore, type AskContext, type AskRepo, type RefusalRepo } from "./ask-core";
 import type { StudentSession } from "./session-core";
+import { AI_ASK_LEASE_SECONDS, AI_TURNS_PER_QUESTION } from "../rules";
 
 const DEADLINE = new Date("2026-11-19T11:00:00Z");
 const BEFORE = new Date("2026-11-19T10:30:00Z");
@@ -37,20 +38,31 @@ function context(over: Partial<AskContext> = {}): AskContext {
     subquestionPrompt: "발문",
     examForbidden: [{ questionPosition: 1, position: 1, prompt: "발문", bundle: "B", forbidden: ["사례 적용"] }],
     materials: [{ materialId: 7, title: "03-동기부여", pageCount: 62 }],
-    history: [
-      { question: "앞 질문", outcome: "answered", reply: "앞 답" },
-      { question: "거절된 질문", outcome: "refused", reply: "안 돼요" },
-    ],
     ...over,
   };
 }
+
+const HISTORY: PriorTurn[] = [
+  { question: "앞 질문", outcome: "answered", reply: "앞 답" },
+  { question: "거절된 질문", outcome: "refused", reply: "안 돼요" },
+];
 
 const ANSWERED: JudgeResult = { outcome: "answered", reason: "개념", reply: "답변", citedPages: [{ material_id: 7, page: 29 }], droppedPages: [] };
 
 type InsertRefused = "limit" | "past_deadline" | "wrong_stage";
 
 function setup(
-  opts: { ctx?: AskContext | null; judge?: JudgeResult; insert?: InsertRefused; savedTurnNo?: number; deadlineAfter?: Date | null; now?: Date[] } = {},
+  opts: {
+    ctx?: AskContext | null;
+    history?: PriorTurn[];
+    lease?: "busy" | "turn_limit";
+    releaseFails?: boolean;
+    judge?: JudgeResult | Error;
+    insert?: InsertRefused;
+    savedTurnNo?: number;
+    deadlineAfter?: Date | null;
+    now?: Date[];
+  } = {},
 ) {
   const log: string[] = [];
   const inserted: Parameters<AskRepo["insertTurn"]>[] = [];
@@ -59,6 +71,18 @@ function setup(
     async loadAskContext(attemptId, examId, subquestionId) {
       log.push(`load:${attemptId}:${examId}:${subquestionId}`);
       return opts.ctx === undefined ? context() : opts.ctx;
+    },
+    async loadHistory(answerId) {
+      log.push(`history:${answerId}`);
+      return opts.history ?? HISTORY;
+    },
+    async beginAsk(answerId, maxTurns, leaseSeconds) {
+      log.push(`begin:${answerId}:${maxTurns}:${leaseSeconds}`);
+      return opts.lease ? { ok: false, reason: opts.lease } : { ok: true, token: "tok" };
+    },
+    async endAsk(answerId, token) {
+      log.push(`end:${answerId}:${token}`);
+      if (opts.releaseFails) throw new Error("db down");
     },
     async loadMaterialPdf(materialId) {
       log.push(`pdf:${materialId}`);
@@ -80,6 +104,7 @@ function setup(
     void scope;
     log.push("judge");
     judged.push(input);
+    if (opts.judge instanceof Error) throw opts.judge;
     return opts.judge ?? ANSWERED;
   });
   const deps = { repo, judge, prompt: PROMPT, now: () => times[Math.min(i++, times.length - 1)] };
@@ -97,7 +122,7 @@ describe("시험 AI 질문", () => {
       turn: { turnNo: 3, question: "What is equity theory?", outcome: "answered", reply: "답변", citedPages: [{ material_id: 7, page: 29 }], reported: false },
       aiQuestionsLeft: 1,
     });
-    expect(log).toEqual(["load:1:10:5", "pdf:7", "judge", "deadline:1", "insert"]);
+    expect(log).toEqual(["load:1:10:5", "begin:21:9:60", "history:21", "pdf:7", "judge", "deadline:1", "insert", "end:21:tok"]);
     expect(judged[0]).toMatchObject({
       prompt: PROMPT,
       bundle: "B",
@@ -107,7 +132,7 @@ describe("시험 AI 질문", () => {
       language: "en",
       examForbidden: context().examForbidden,
       materials: [{ materialId: 7, title: "03-동기부여", pdfBase64: "UERG", pageCount: 62 }],
-      history: context().history,
+      history: HISTORY,
       question: "What is equity theory?",
     });
     expect(judge.mock.calls[0][1]).toEqual({ purpose: "exam_ai", examId: 10, attemptId: 1 });
@@ -164,9 +189,10 @@ describe("시험 AI 질문", () => {
 
   it("남은 횟수가 없으면 부르기 전에 막는다 (헛호출을 줄이려고)", async () => {
     const history = [1, 2, 3].map((n) => ({ question: `질문 ${n}`, outcome: "answered" as const, reply: "답" }));
-    const { deps, log } = setup({ ctx: context({ history }) });
+    const { deps, log } = setup({ history });
     expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "no_questions_left" });
     expect(log).not.toContain("judge");
+    expect(log).toContain("end:21:tok"); // 잡은 칸은 놓는다
   });
 
   it("거절·장애는 한도 이상 쌓여도 횟수에 들지 않아 질문이 통과한다 (FRD: 답을 받은 질문만 센다)", async () => {
@@ -177,7 +203,7 @@ describe("시험 AI 질문", () => {
       { question: "q4", outcome: "answered" as const, reply: "답" },
       { question: "q5", outcome: "failed" as const, reply: null },
     ];
-    const { deps, log } = setup({ ctx: context({ history }), savedTurnNo: 6 });
+    const { deps, log } = setup({ history, savedTurnNo: 6 });
     expect(await askExamAiCore(session(), ask, deps)).toMatchObject({ ok: true, turn: { turnNo: 6 }, aiQuestionsLeft: 1 });
     expect(log).toContain("judge");
   });
@@ -219,6 +245,37 @@ describe("시험 AI 질문", () => {
   it("AI 장애 줄을 DB가 막아도 학생에게는 장애로만 알린다", async () => {
     const { deps } = setup({ judge: { outcome: "failed", failure: "overloaded" }, insert: "limit" });
     expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "ai_unavailable" });
+  });
+});
+
+// 보안 점검 1번 (03_검증/보안점검/2026-11-20_모의응시전_점검.md): 한 학생이 시험 AI를 무제한·동시에 부르는 것 막기
+describe("시험 AI 질문: 답안 칸 잡기·대화 수 상한", () => {
+  it("같은 칸의 다른 질문이 진행 중이면(busy) 기록도 읽지 않고 Claude를 부르지 않는다. 잡지 못한 칸은 놓지 않는다", async () => {
+    const { deps, log, judge } = setup({ lease: "busy" });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "busy" });
+    expect(log).toEqual(["load:1:10:5", "begin:21:9:60"]);
+    expect(judge).not.toHaveBeenCalled();
+  });
+
+  it("대화 수 상한: 칸을 잡을 때 질문 횟수 한도 × 상수를 넘기고, DB가 상한으로 거절하면 turn_limit (Claude 0번)", async () => {
+    const { deps, log, judge } = setup({ ctx: context({ aiQuestionLimit: 10 }), lease: "turn_limit" });
+    expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "turn_limit" });
+    expect(log).toEqual(["load:1:10:5", `begin:21:${10 * AI_TURNS_PER_QUESTION}:${AI_ASK_LEASE_SECONDS}`]);
+    expect(judge).not.toHaveBeenCalled();
+  });
+
+  it("판정 중 예외가 나도 잡은 칸은 놓는다", async () => {
+    const { deps, log } = setup({ judge: new Error("boom") });
+    await expect(askExamAiCore(session(), ask, deps)).rejects.toThrow("boom");
+    expect(log.at(-1)).toBe("end:21:tok");
+  });
+
+  it("칸 놓기가 실패해도 학생 응답은 그대로다 (임대 시간이 지나면 풀린다)", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps } = setup({ releaseFails: true });
+    expect(await askExamAiCore(session(), ask, deps)).toMatchObject({ ok: true, aiQuestionsLeft: 1 });
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
   });
 });
 

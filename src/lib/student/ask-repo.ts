@@ -3,10 +3,10 @@
 // 이것은 시험 AI에게 보내려고 읽고, 학생 화면(브라우저)으로는 나가지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Bundle, BundleRules } from "../exam-ai/judge";
+import type { Bundle, BundleRules, PriorTurn } from "../exam-ai/judge";
 import { attemptDeadline } from "../rules";
 import type { Database } from "../supabase/database.types";
-import type { AskContext, AskRepo, RefusalRepo } from "./ask-core";
+import type { AskRepo, RefusalRepo } from "./ask-core";
 import { byPosition, materialTitle } from "./common";
 
 type Db = SupabaseClient<Database>;
@@ -31,16 +31,14 @@ export function createAskRepo(db: Db): AskRepo {
       if (!answer || answer.subquestions.questions.exam_id !== examId) return null;
       const sub = answer.subquestions;
 
-      const [exam, questions, materials, turns] = await Promise.all([
+      const [exam, questions, materials] = await Promise.all([
         db.from("exams").select("rulebooks (rules)").eq("id", examId).single(),
         db.from("questions").select("id, position, subquestions (id, position, prompt, bundle)").eq("exam_id", examId),
         db.from("materials").select("id, file_name, material_pages (count)").eq("exam_id", examId).order("id"),
-        db.from("ai_turns").select("question, outcome, reply").eq("answer_id", answer.id).order("id"),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
       if (questions.error) fail("questions lookup", questions.error);
       if (materials.error) fail("materials lookup", materials.error);
-      if (turns.error) fail("ai_turns lookup", turns.error);
 
       const rules = (exam.data.rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules;
       const forbiddenOf = (b: Bundle | null) => (b ? (rules[b]?.forbidden ?? []) : []);
@@ -68,8 +66,13 @@ export function createAskRepo(db: Db): AskRepo {
           if (pageCount === 0) console.error(`material ${m.id} has no material_pages; cited pages cannot be checked`);
           return { materialId: m.id, title: materialTitle(m.file_name), pageCount };
         }),
-        history: turns.data.map((t) => ({ question: t.question, outcome: t.outcome as AskContext["history"][number]["outcome"], reply: t.reply })),
       };
+    },
+
+    async loadHistory(answerId) {
+      const { data, error } = await db.from("ai_turns").select("question, outcome, reply").eq("answer_id", answerId).order("id");
+      if (error) fail("ai_turns lookup", error);
+      return data.map((t) => ({ question: t.question, outcome: t.outcome as PriorTurn["outcome"], reply: t.reply }));
     },
 
     async loadMaterialPdf(materialId) {
@@ -120,6 +123,22 @@ export function createAskRepo(db: Db): AskRepo {
         .lte("id", data.id);
       if (countError) fail("ai_turns count", countError);
       return { ok: true, turnNo: count ?? 1 };
+    },
+
+    async beginAsk(answerId, maxTurns, leaseSeconds) {
+      const { data, error } = await db.rpc("begin_ai_ask", { p_answer_id: answerId, p_max_turns: maxTurns, p_lease_seconds: leaseSeconds });
+      if (error) {
+        // 거절 이유는 문구가 아니라 전용 SQLSTATE로 가린다 (마이그레이션 ai_ask_lease).
+        if (error.code === "AX002") return { ok: false, reason: "busy" };
+        if (error.code === "AX003") return { ok: false, reason: "turn_limit" };
+        fail("begin_ai_ask", error);
+      }
+      return { ok: true, token: data };
+    },
+
+    async endAsk(answerId, token) {
+      const { error } = await db.from("ai_ask_leases").delete().eq("answer_id", answerId).eq("token", token);
+      if (error) fail("ai_ask_leases delete", error);
     },
   };
 }
