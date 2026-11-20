@@ -11,6 +11,7 @@ import type { AssignResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";
 import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
 import type { ExtensionResult } from "@/lib/professor/extension-core";
+import type { LeakDecideResult } from "@/lib/professor/leak-check-core";
 import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
 import type { RubricSplitResult } from "@/lib/professor/rubric-split-core";
 import type { StatusResult } from "@/lib/professor/status-core";
@@ -20,6 +21,7 @@ import {
   assignHighlights,
   changeExamStatus,
   createExam,
+  decideLeakRun,
   deleteMaterial,
   issueAccessCodes,
   markDirectAsk,
@@ -218,4 +220,9 @@ export async function writeDirectAskResultAction(input: { attemptId: number; rea
 /** 시간 연장: 고른 응시마다 같은 분·사유로 한 줄씩 (한 명도 된다). 받을 수 없는 응시가 있으면 아무것도 넣지 않는다. */
 export async function addTimeExtensionsAction(input: { examId: number; attemptIds: number[]; minutes: number; reason: string }): Promise<ExtensionResult | Failed> {
   return guarded("addTimeExtensionsAction", () => addTimeExtensions(input), refreshIfOk);
+}
+
+/** 누수 점검 회차에 교수의 선택 (그대로 두기·묶음 바꾸기·문항 고치기). 한 번 적으면 고칠 수 없다. */
+export async function decideLeakRunAction(input: { runId: number; decision: string }): Promise<LeakDecideResult | Failed> {
+  return guarded("decideLeakRunAction", () => decideLeakRun(input), refreshIfOk);
 }

@@ -439,12 +439,12 @@ export const profText = {
     duplicate: (line: number) => `${line}째 줄: 위에 같은 학번이 있습니다.`,
   },
 
-  // S2 누수 점검 결과 (구현순서 C-6, FRD 5절). 읽기 전용. 세 가지 선택 버튼은 나중에 붙인다.
+  // S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절).
   leakCheckLink: "누수 점검 결과",
   leakTitle: "누수 점검 결과",
   leakNote:
     "학생이 시험 AI에게 던질 법한 금지 요청과 허용 질문을 소문항마다 던진 결과입니다. 금지 요청은 모두 거절하고 샌 것이 0이어야 합니다. 거절 문구가 있어도 내용이 새면 샌 것으로 셉니다. 정보 모음은 허용 질문만으로 학생이 받을 수 있는 내용입니다. 이것만으로 답이 거의 나온다면 묶음이나 문항을 바꿀 때입니다.",
-  leakReadOnly: "이 화면은 결과만 보여 줍니다. 점검은 팀이 돌리고, 할 때마다 회차가 하나씩 쌓입니다.",
+  leakReadOnly: "점검은 팀이 돌리고, 할 때마다 회차가 하나씩 쌓입니다. 점검 중에는 소문항마다 마지막 회차를 보고 그대로 두기·묶음 바꾸기·문항 고치기 중 하나를 고릅니다.",
   leakSummaryTitle: "한눈에",
   leakNoSubquestions: "아직 소문항이 없습니다.",
   leakSubLabel: (q: number, s: number) => `문항 ${q}-${s}`,
@@ -475,6 +475,21 @@ export const profText = {
   leakOverRefusedTitle: (n: number) => `허용인데 거절한 질문 (${n})`,
   leakDecisions: { keep: "그대로 두기", change_bundle: "묶음 바꾸기", edit_question: "문항 고치기" } satisfies Record<LeakDecision, string>,
   leakDecisionLine: (decision: string, time: string) => `교수 선택: ${decision} · ${time}`,
+  leakDecideTitle: "이 소문항을 어떻게 할까요",
+  leakDecideNote: "마지막 점검 결과를 보고 고릅니다. 한 번 고르면 바꿀 수 없고, 다시 점검하면 새 회차에서 다시 고릅니다.",
+  leakDecideConfirm: (decision: string) => `"${decision}"(으)로 적습니다. 한 번 적으면 바꿀 수 없습니다. 적을까요?`,
+  leakDecideStale: "마지막 점검 뒤 문항이 바뀌어 이 결과로는 고르지 않습니다. 다시 점검한 뒤 새 회차에서 고릅니다.",
+  leakDecideNotChecking: "고르기는 점검 중에만 할 수 있습니다.",
+  leakGoBundle: "설정 화면에서 묶음 바꾸기",
+  leakGoBundleNote: "점검 중에는 묶음만 바꿀 수 있습니다. 바꾼 뒤 다시 점검합니다.",
+  leakDecideErrors: {
+    invalid: "요청이 맞지 않습니다.",
+    not_found: "이 점검 회차를 찾을 수 없습니다.",
+    conflict: "그새 선택이 적혔거나 시험 상태·점검 회차가 바뀌었습니다. 새로 고쳐 주세요.",
+    stale: "마지막 점검 뒤 문항이 바뀌었습니다. 다시 점검한 뒤 고릅니다.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "적지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  },
   leakHistoryTitle: "점검 전·후 비교",
   leakColRunNo: "회차",
   leakColTime: "시각",

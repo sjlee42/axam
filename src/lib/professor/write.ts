@@ -20,6 +20,7 @@ import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
 import { confidenceRow, recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "./confidence-core";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "./direct-ask-core";
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "./extension-core";
+import { decideLeakRunCore, type LeakDecideRepo, type LeakDecideResult } from "./leak-check-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
 import { assignHighlightsCore, splitRow, type AssignResult, type HighlightsRepo } from "./highlights-core";
 import { splitRubricCore, type RubricSplitResult } from "./rubric-split-core";
@@ -46,7 +47,7 @@ import {
 import { sumPoints } from "./sheet-core";
 import { translateSheetCore, type SheetTranslationRepo, type SheetTranslationResult } from "./sheet-translation-core";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
-import { existingTranslationKeys, getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
+import { existingTranslationKeys, getExamSetup, LEAK_SUB_SELECT, leakSubSource, loadSetupDoc, requireProfessor, type Professor } from "./read";
 import { missingTranslationCounts, translateExamContentCore, type ContentRepo, type TranslateContentResult } from "./translation-core";
 import { isPositiveInt } from "../ids";
 
@@ -420,6 +421,42 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
       if (!error) return "ok";
       if (/grading has started|already assigned|not grading|do not match/.test(error.message)) return "conflict";
       throw error;
+    },
+  };
+}
+
+/** 누수 점검 회차에 교수의 선택 적기 (leak-check-core). 한 번 적으면 고칠 수 없다. */
+export async function decideLeakRun(input: { runId: unknown; decision: unknown }): Promise<LeakDecideResult> {
+  return decideLeakRunCore(input, leakDecideRepo(await requireProfessor()));
+}
+
+/** 확인은 교수의 로그인 정보로(RLS: 자기 시험의 회차만 보인다), 적기는 서버 열쇠로. 두 번 적기는 "비어 있을 때만"과 DB fill_once가 막는다. */
+function leakDecideRepo(professor: Professor): LeakDecideRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findRun(runId) {
+      const { data: run, error } = await db.from("leak_check_runs").select("subquestion_id").eq("id", runId).maybeSingle();
+      if (error) throw error;
+      if (!run) return null;
+      const { data: s, error: sError } = await db
+        .from("subquestions")
+        .select(`${LEAK_SUB_SELECT}, questions (position, exams (status))` as const)
+        .eq("id", run.subquestion_id)
+        .maybeSingle();
+      if (sError) throw sError;
+      if (!s?.questions?.exams) return null;
+      return { examStatus: s.questions.exams.status, sub: leakSubSource(s.questions.position, s) };
+    },
+    async decide(runId, decision) {
+      const { data, error } = await admin
+        .from("leak_check_runs")
+        .update({ decision, decided_at: new Date().toISOString() })
+        .eq("id", runId)
+        .is("decision", null)
+        .select("id");
+      if (error) throw error;
+      return data.length === 1;
     },
   };
 }

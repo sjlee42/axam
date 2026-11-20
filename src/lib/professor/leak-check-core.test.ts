@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { buildLeakCheckView, countItems, type LeakItemRow, type LeakRunRow, type LeakSubSource } from "./leak-check-core";
+import {
+  buildLeakCheckView,
+  countItems,
+  decideLeakRunCore,
+  type LeakDecideRepo,
+  type LeakItemRow,
+  type LeakRunRow,
+  type LeakSubSource,
+} from "./leak-check-core";
 
 const item = (id: number, shouldRefuse: boolean, wasRefused: boolean, leaked = false): LeakItemRow => ({
   id,
@@ -102,5 +110,57 @@ describe("buildLeakCheckView", () => {
     ]);
     expect(v.runs[0].decision).toEqual({ decision: "keep", decidedAt: "2026-11-20T01:00:00Z" });
     expect(v.runs[1].decision).toBeNull();
+  });
+});
+
+describe("decideLeakRunCore", () => {
+  const twoRuns = (over: Partial<LeakRunRow> = {}) =>
+    sub({ subquestionId: 7, runs: [run({ id: 1, runNo: 1, items: [] }), run({ id: 2, runNo: 2, items: [], ...over })] });
+  const repo = (found: Awaited<ReturnType<LeakDecideRepo["findRun"]>>, decided = true) => {
+    const decide = vi.fn(async () => decided);
+    return { decide, repo: { findRun: async () => found, decide } satisfies LeakDecideRepo };
+  };
+
+  it("점검 중이고 마지막 회차가 아직 고르지 않았으면 적는다", async () => {
+    const r = repo({ examStatus: "checking", sub: twoRuns() });
+    expect(await decideLeakRunCore({ runId: 2, decision: "change_bundle" }, r.repo)).toEqual({ ok: true });
+    expect(r.decide).toHaveBeenCalledWith(2, "change_bundle");
+  });
+
+  it("세 값 밖의 선택, 잘못된 번호는 invalid", async () => {
+    const r = repo({ examStatus: "checking", sub: twoRuns() });
+    expect(await decideLeakRunCore({ runId: 2, decision: "delete" }, r.repo)).toEqual({ ok: false, reason: "invalid" });
+    expect(await decideLeakRunCore({ runId: "2", decision: "keep" }, r.repo)).toEqual({ ok: false, reason: "invalid" });
+    expect(r.decide).not.toHaveBeenCalled();
+  });
+
+  it("안 보이는 회차는 not_found", async () => {
+    expect(await decideLeakRunCore({ runId: 2, decision: "keep" }, repo(null).repo)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("점검 중이 아니거나, 마지막 회차가 아니거나, 이미 골랐으면 conflict", async () => {
+    for (const [found, runId] of [
+      [{ examStatus: "draft", sub: twoRuns() }, 2],
+      [{ examStatus: "ready", sub: twoRuns() }, 2],
+      [{ examStatus: "checking", sub: twoRuns() }, 1],
+      [{ examStatus: "checking", sub: twoRuns({ decision: "keep", decidedAt: "2026-11-20T01:00:00Z" }) }, 2],
+    ] as const) {
+      const r = repo(found);
+      expect(await decideLeakRunCore({ runId, decision: "keep" }, r.repo)).toEqual({ ok: false, reason: "conflict" });
+      expect(r.decide).not.toHaveBeenCalled();
+    }
+  });
+
+  it("마지막 점검 뒤 묶음이나 문구가 바뀌었으면 stale", async () => {
+    const r = repo({ examStatus: "checking", sub: { ...twoRuns(), bundle: "C" } });
+    expect(await decideLeakRunCore({ runId: 2, decision: "keep" }, r.repo)).toEqual({ ok: false, reason: "stale" });
+    expect(r.decide).not.toHaveBeenCalled();
+  });
+
+  it("같은 때에 먼저 적혔으면(적기가 false) conflict", async () => {
+    expect(await decideLeakRunCore({ runId: 2, decision: "keep" }, repo({ examStatus: "checking", sub: twoRuns() }, false).repo)).toEqual({
+      ok: false,
+      reason: "conflict",
+    });
   });
 });

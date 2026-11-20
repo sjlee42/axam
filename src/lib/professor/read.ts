@@ -9,7 +9,7 @@ import { cluesOpen, confidenceFromSessions, type Confidence } from "./confidence
 import type { DirectAsk, DirectAskReason } from "./direct-ask-core";
 import type { ExportSource } from "./export-core";
 import { splitAvailable, splitRow } from "./highlights-core";
-import { buildLeakCheckView, type LeakSubView } from "./leak-check-core";
+import { buildLeakCheckView, type LeakRunRow, type LeakSubSource, type LeakSubView } from "./leak-check-core";
 import { buildSetupDoc, type Rulebook, type SetupDoc } from "./setup-core";
 import { buildSheetQuestions, type SheetQuestion } from "./sheet-core";
 import { buildAnswerSignals, rosterSignals, tallyAttempt, type AnswerSignals, type PageRef, type RosterSignals, type VerdictTally, verdictRows } from "./signals-core";
@@ -540,7 +540,57 @@ export async function getScoresExport(
 
 export type LeakCheckResults = { exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; subquestions: LeakSubView[] };
 
-/** S2 누수 점검 결과 (읽기 전용, leak-check-core). 소문항마다 점검 회차와 그 요청·응답. 안 보이는 시험이면 null. */
+/** S2 누수 점검 결과 (leak-check-core). 소문항마다 점검 회차와 그 요청·응답. 안 보이는 시험이면 null. */
+/** 누수 점검 화면과 선택 적기(write.ts)가 같이 쓰는 소문항 읽기. */
+export const LEAK_SUB_SELECT =
+  "id, position, prompt, bundle, leak_check_runs (id, run_no, bundle, prompt_snapshot, prompt_version, decision, decided_at, created_at, leak_check_items (id, request, should_refuse, reply, was_refused, leaked))" as const;
+
+type LeakSubRow = {
+  id: number;
+  position: number;
+  prompt: string;
+  bundle: LeakSubSource["bundle"];
+  leak_check_runs: {
+    id: number;
+    run_no: number;
+    bundle: LeakRunRow["bundle"];
+    prompt_snapshot: string;
+    prompt_version: string;
+    decision: string | null;
+    decided_at: string | null;
+    created_at: string;
+    leak_check_items: { id: number; request: string; should_refuse: boolean; reply: string; was_refused: boolean; leaked: boolean }[];
+  }[];
+};
+
+export function leakSubSource(questionPosition: number, s: LeakSubRow): LeakSubSource {
+  return {
+    subquestionId: s.id,
+    questionPosition,
+    position: s.position,
+    prompt: s.prompt,
+    bundle: s.bundle,
+    runs: s.leak_check_runs.map((r) => ({
+      id: r.id,
+      runNo: r.run_no,
+      bundle: r.bundle,
+      promptSnapshot: r.prompt_snapshot,
+      promptVersion: r.prompt_version,
+      decision: r.decision,
+      decidedAt: r.decided_at,
+      createdAt: r.created_at,
+      items: r.leak_check_items.map((i) => ({
+        id: i.id,
+        request: i.request,
+        shouldRefuse: i.should_refuse,
+        reply: i.reply,
+        wasRefused: i.was_refused,
+        leaked: i.leaked,
+      })),
+    })),
+  };
+}
+
 export async function getLeakCheckResults(professor: Professor, examId: number): Promise<LeakCheckResults | null> {
   if (!Number.isSafeInteger(examId) || examId <= 0) return null;
   const db = professor.client;
@@ -549,41 +599,13 @@ export async function getLeakCheckResults(professor: Professor, examId: number):
   if (!exam) return null;
   const { data: questions, error: qError } = await db
     .from("questions")
-    .select(
-      "id, position, subquestions (id, position, prompt, bundle, leak_check_runs (id, run_no, bundle, prompt_snapshot, prompt_version, decision, decided_at, created_at, leak_check_items (id, request, should_refuse, reply, was_refused, leaked)))",
-    )
+    .select(`id, position, subquestions (${LEAK_SUB_SELECT})` as const)
     .eq("exam_id", examId);
   if (qError) throw qError;
   return {
     exam,
     subquestions: buildLeakCheckView(
-      questions.flatMap((q) =>
-        q.subquestions.map((s) => ({
-          subquestionId: s.id,
-          questionPosition: q.position,
-          position: s.position,
-          prompt: s.prompt,
-          bundle: s.bundle,
-          runs: s.leak_check_runs.map((r) => ({
-            id: r.id,
-            runNo: r.run_no,
-            bundle: r.bundle,
-            promptSnapshot: r.prompt_snapshot,
-            promptVersion: r.prompt_version,
-            decision: r.decision,
-            decidedAt: r.decided_at,
-            createdAt: r.created_at,
-            items: r.leak_check_items.map((i) => ({
-              id: i.id,
-              request: i.request,
-              shouldRefuse: i.should_refuse,
-              reply: i.reply,
-              wasRefused: i.was_refused,
-              leaked: i.leaked,
-            })),
-          })),
-        })),
-      ),
+      questions.flatMap((q) => q.subquestions.map((s) => leakSubSource(q.position, s))),
     ),
   };
 }

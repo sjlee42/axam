@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
-import type { LeakRunView, LeakSubView } from "@/lib/professor/leak-check-core";
+import { decidableRun, type LeakRunView, type LeakSubView } from "@/lib/professor/leak-check-core";
 import { getLeakCheckResults } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
+import { LeakDecision } from "./decision";
 
 const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const at = (iso: string) => time.format(new Date(iso));
 
-// S2 누수 점검 결과 (구현순서 C-6, FRD 5절): 읽기 전용. 소문항마다 샌 응답과 "허용 질문만으로 학생이 받을 수 있는 정보 모음",
-// 회차가 여럿이면 점검 전·후 샌 수 비교. 세 가지 선택 버튼(그대로 두기·묶음 바꾸기·문항 고치기)과 화면에서 점검 실행은 아직 없다.
+// S2 누수 점검 결과 (구현순서 C-6, FRD 5절): 소문항마다 샌 응답과 "허용 질문만으로 학생이 받을 수 있는 정보 모음",
+// 회차가 여럿이면 점검 전·후 샌 수 비교. 점검 중에는 마지막 회차에 세 가지 선택(그대로 두기·묶음 바꾸기·문항 고치기, decision.tsx).
+// 화면에서 점검 실행은 아직 없다.
 // 읽기는 교수 로그인 정보로 (RLS: 자기 시험의 소문항 → 점검 회차 → 요청).
 export default function LeakCheckPage({ params }: PageProps<"/prof/exams/[examId]/leak-check">) {
   return (
@@ -59,7 +61,7 @@ async function LeakCheck({ params }: { params: Promise<{ examId: string }> }) {
         <>
           <Summary subs={subquestions} />
           {subquestions.map((s) => (
-            <SubSection key={s.subquestionId} sub={s} />
+            <SubSection key={s.subquestionId} sub={s} examId={exam.id} examStatus={exam.status} />
           ))}
         </>
       )}
@@ -112,8 +114,9 @@ function Summary({ subs }: { subs: LeakSubView[] }) {
   );
 }
 
-function SubSection({ sub }: { sub: LeakSubView }) {
+function SubSection({ sub, examId, examStatus }: { sub: LeakSubView; examId: number; examStatus: Parameters<typeof decidableRun>[0] }) {
   const { latest } = sub;
+  const decidable = decidableRun(examStatus, sub);
   const earlier = sub.runs.slice(0, -1).reverse();
   return (
     <section id={`sub-${sub.subquestionId}`} className="flex flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-5">
@@ -135,6 +138,12 @@ function SubSection({ sub }: { sub: LeakSubView }) {
           )}
           {sub.runs.length > 1 && <History runs={sub.runs} />}
           <RunDetail run={latest} currentPrompt={sub.prompt} />
+          <LeakDecision
+            examId={examId}
+            runId={decidable.ok ? decidable.runId : null}
+            decided={latest.decision?.decision ?? null}
+            checking={examStatus === "checking"}
+          />
           {earlier.length > 0 && (
             <details className="rounded-md border border-zinc-200 p-3">
               <summary className="cursor-pointer text-sm text-zinc-600">{profText.leakEarlierRuns(earlier.length)}</summary>

@@ -1,4 +1,4 @@
-// S2 누수 점검 결과 (구현순서 C-6 읽기 전용 화면, FRD 5절). next/*·server-only에 기대지 않는다. DB 읽기는 read.ts.
+// S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절). next/*·server-only에 기대지 않는다. DB 읽기는 read.ts.
 //
 // - 점검 한 번 = leak_check_runs 한 줄 (소문항마다 run_no 1, 2, …). 그때의 묶음·질문 문구·시험 AI 지시문 버전이 남는다.
 // - 샌 응답 = 금지 요청(should_refuse)인데 leaked인 줄. 거절 문구가 있어도 내용이 새면 leaked다 (데이터구조).
@@ -7,6 +7,7 @@
 // - 마지막 점검 뒤 지금 묶음·문구가 바뀌었으면 표시한다 (그 결과는 지금 문항의 결과가 아니다).
 import type { Database } from "../supabase/database.types";
 import { byPosition } from "../student/common";
+import { isPositiveInt } from "../ids";
 
 type Bundle = Database["public"]["Enums"]["bundle"];
 
@@ -153,4 +154,44 @@ export function buildLeakCheckView(subs: readonly LeakSubSource[]): LeakSubView[
         changedSinceLatest,
       };
     });
+}
+
+// ── 교수의 선택 (FRD 5절 4번): 소문항마다 마지막 점검 회차에 그대로 두기 / 묶음 바꾸기 / 문항 고치기 ──
+//
+// - 선택은 그 회차 줄의 decision·decided_at에 적는다. leak_check_runs는 한 번 적으면 고정(DB fill_once)이라 고칠 수 없다.
+//   다시 점검하면 새 회차가 생기고 거기서 다시 고른다.
+// - 누가: 시험의 주인 교수다. 쓰기는 서버가 주인만 받고(write.ts), 시험 주인은 바뀌지 않으므로(exams_guard) 칸을 따로 두지 않는다.
+//   두 번째 교수가 생기면 칸을 더한다 (데이터구조 정하지 않은 것 7).
+// - 점검 중(checking)에만, 그 소문항의 마지막 회차에만, 아직 고르지 않았을 때만 받는다.
+// - 마지막 점검 뒤 묶음이나 질문 문구가 바뀌었으면 받지 않는다: 그 결과는 지금 문항의 결과가 아니다 (화면은 다시 점검하라고 보인다).
+// - 고른 뒤 이어지는 일은 이미 있는 기능이다: 묶음 바꾸기 → 설정 화면의 묶음 칸, 문항 고치기 → [다시 고치기](status-core reopen).
+type ExamStatus = Database["public"]["Enums"]["exam_status"];
+
+export type LeakDecideResult = { ok: true } | { ok: false; reason: "invalid" | "not_found" | "conflict" | "stale" };
+
+/** 지금 이 소문항에서 고를 수 있는지. 고를 수 있으면 대상 회차 번호(id)를 돌려준다. */
+export function decidableRun(examStatus: ExamStatus, sub: LeakSubView): { ok: true; runId: number } | { ok: false; reason: "conflict" | "stale" } {
+  if (examStatus !== "checking" || !sub.latest || sub.latest.decision) return { ok: false, reason: "conflict" };
+  if (sub.changedSinceLatest.length > 0) return { ok: false, reason: "stale" };
+  return { ok: true, runId: sub.latest.runId };
+}
+
+export type LeakDecideRepo = {
+  /** 교수의 로그인 정보로 보이는 회차의 시험 상태와 그 소문항(모든 회차, 요청은 없어도 된다). 안 보이면 null. */
+  findRun(runId: number): Promise<{ examStatus: ExamStatus; sub: LeakSubSource } | null>;
+  /** 아직 고르지 않은 회차에만 적는다. 이미 골랐으면 false. */
+  decide(runId: number, decision: LeakDecision): Promise<boolean>;
+};
+
+export async function decideLeakRunCore(input: { runId: unknown; decision: unknown }, repo: LeakDecideRepo): Promise<LeakDecideResult> {
+  if (!input || typeof input !== "object" || !isPositiveInt(input.runId) || typeof input.decision !== "string" || !isDecision(input.decision)) {
+    return { ok: false, reason: "invalid" };
+  }
+  const found = await repo.findRun(input.runId);
+  if (!found) return { ok: false, reason: "not_found" };
+  const [sub] = buildLeakCheckView([found.sub]);
+  const allowed = decidableRun(found.examStatus, sub);
+  if (!allowed.ok) return allowed;
+  if (allowed.runId !== input.runId) return { ok: false, reason: "conflict" }; // 마지막 회차가 아니다
+  return (await repo.decide(input.runId, input.decision)) ? { ok: true } : { ok: false, reason: "conflict" };
 }

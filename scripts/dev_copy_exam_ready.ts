@@ -1,6 +1,7 @@
 // 개발용: 시험 하나를 문항·소문항·채점 기준·공통 확인 질문·근거 자료(Storage 파일 복사)까지 베껴 "준비 완료"로 만든다.
 // 문항 번역은 넣지 않는다. 준비 완료에서 [번역 만들기] → [응시 열기]를 확인하려는 것이다 (구현순서 B-6).
-// 실행: pnpm exec tsx --env-file=.env.local scripts/dev_copy_exam_ready.ts [--from <시험 번호>] [--title "..."]
+// 실행: pnpm exec tsx --env-file=.env.local scripts/dev_copy_exam_ready.ts [--from <시험 번호>] [--title "..."] [--to checking]
+//   * --to checking: 점검 중에서 멈춘다 (S2 누수 점검 선택 버튼 확인용).
 //   * 기본 원본은 시드 시험. 새 시험은 원본과 같은 교수의 것이다. 상태는 상태 함수로만 바꾼다 (draft → checking → ready).
 //   * 서버 열쇠를 쓴다 (개발자가 손으로 돌리는 스크립트). 값은 찍지 않는다.
 import { parseArgs } from "node:util";
@@ -8,7 +9,7 @@ import { parseArgs } from "node:util";
 import { connect, SEED_TITLE } from "./lib/common";
 
 async function main() {
-  const { values } = parseArgs({ options: { from: { type: "string" }, title: { type: "string" } } });
+  const { values } = parseArgs({ options: { from: { type: "string" }, title: { type: "string" }, to: { type: "string" } } });
   const db = connect();
   const src = values.from
     ? await db.from("exams").select("*").eq("id", Number(values.from)).single()
@@ -64,14 +65,16 @@ async function main() {
     if (pg.error) throw new Error(`material_pages insert failed: ${pg.error.message}`);
   }
 
-  for (const [from, to] of [
+  if (values.to !== undefined && values.to !== "checking") throw new Error("--to는 checking만 받는다");
+  const steps = [
     ["draft", "checking"],
     ["checking", "ready"],
-  ] as const) {
+  ] as const;
+  for (const [from, to] of values.to === "checking" ? steps.slice(0, 1) : steps) {
     const { data, error } = await db.rpc("change_exam_status", { p_exam_id: newId, p_from: from, p_to: to, p_actor: "system" });
     if (error || data !== true) throw new Error(`change_exam_status ${from}→${to} failed: ${error?.message ?? data}`);
   }
-  console.log(`exam ${newId} "${title}" is ready (no translations). /prof/exams/${newId}/setup`);
+  console.log(`exam ${newId} "${title}" is ${values.to ?? "ready"} (no translations). /prof/exams/${newId}/setup`);
 }
 
 main().catch((e: unknown) => {
