@@ -1151,6 +1151,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      issue_access_codes: {
+        Args: { p_exam_id: number; p_rows: Json }
+        Returns: undefined
+      }
       save_exam_setup: {
         Args: {
           p_bundles_only: boolean

@@ -58,7 +58,7 @@ export async function listMyExams(professor: Professor): Promise<ExamSummary[]> 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
-export type RosterRow = { attemptId: number; pseudonym: string; status: AttemptStatus; language: ExamLanguage | null; scored: number; answers: number };
+export type RosterRow = { attemptId: number; pseudonym: string; accessCode: string; status: AttemptStatus; language: ExamLanguage | null; scored: number; answers: number };
 
 /** 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 기본 정렬은 하지 않는다: 코드를 발급한 순서. 안 보이는 시험이면 null. */
 export async function getExamRoster(
@@ -71,7 +71,7 @@ export async function getExamRoster(
   if (!exam) return null;
   const { data: attempts, error: attemptsError } = await professor.client
     .from("attempts")
-    .select("id, pseudonym, status, language, answers (id, scores (id))")
+    .select("id, pseudonym, access_code, status, language, answers (id, scores (id))")
     .eq("exam_id", examId)
     .order("id");
   if (attemptsError) throw attemptsError;
@@ -80,6 +80,7 @@ export async function getExamRoster(
     attempts: attempts.map((a) => ({
       attemptId: a.id,
       pseudonym: a.pseudonym,
+      accessCode: a.access_code,
       status: a.status,
       language: a.language,
       answers: a.answers.length,
@@ -169,6 +170,9 @@ export type ExamSetup = {
   exam: { id: number; status: Database["public"]["Enums"]["exam_status"]; rulebookVersion: string };
   doc: SetupDoc;
   rules: Rulebook;
+  materials: { id: number; fileName: string; kind: string; pages: number }[];
+  /** 끝나지 않은 응시 수 (채점 중에 [응시 닫기]를 다시 보여 줄지). */
+  unfinishedAttempts: number;
 };
 
 /** S1 설정 화면: 시험 제목·시간, 문항·소문항·채점 기준·공통 확인 질문, 그 시험이 쓰는 규칙표. 안 보이는 시험이면 null. */
@@ -182,11 +186,19 @@ export async function getExamSetup(professor: Professor, examId: number): Promis
     .maybeSingle();
   if (error) throw error;
   if (!exam) return null;
-  const doc = await loadSetupDoc(db, examId, { title: exam.title, durationMinutes: exam.duration_minutes });
+  const [doc, materials, unfinished] = await Promise.all([
+    loadSetupDoc(db, examId, { title: exam.title, durationMinutes: exam.duration_minutes }),
+    db.from("materials").select("id, file_name, kind, material_pages (count)").eq("exam_id", examId).order("id"),
+    db.from("attempts").select("id", { count: "exact", head: true }).eq("exam_id", examId).in("status", ["in_progress", "followup", "translation_check"]),
+  ]);
+  if (materials.error) throw materials.error;
+  if (unfinished.error) throw unfinished.error;
   return {
     exam: { id: exam.id, status: exam.status, rulebookVersion: exam.rulebook_version },
     doc,
     rules: (exam.rulebooks as unknown as { rules: Rulebook }).rules,
+    materials: materials.data.map((m) => ({ id: m.id, fileName: m.file_name, kind: m.kind, pages: m.material_pages[0]?.count ?? 0 })),
+    unfinishedAttempts: unfinished.count ?? 0,
   };
 }
 

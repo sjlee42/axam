@@ -5,10 +5,11 @@ import { getExamSetup } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
+import { MaterialsSection } from "./materials-section";
 import { SetupForm } from "./setup-form";
 
 // S1 교수 설정 (구현순서 C-2 "S1 최소"): 시험 제목·시간, 문항·소문항·분량, 소문항마다 묶음, 채점 기준 항목, 공통 확인 질문.
-// 근거 자료 올리기, 응시 코드 발급, 상태 버튼은 같은 화면에 이어서 붙인다.
+// 상태 버튼과 근거 자료 PDF도 이 화면에 있다. 응시 코드 발급은 학생 목록 화면에 있다.
 export default function SetupPage({ params }: PageProps<"/prof/exams/[examId]/setup">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
@@ -40,7 +41,17 @@ async function Setup({ params }: { params: Promise<{ examId: string }> }) {
         <h1 className="text-2xl font-semibold">{profText.setupTitle}</h1>
         <span className="text-sm text-zinc-500">{profText.examStatus[setup.exam.status]}</span>
       </header>
-      <SetupForm examId={setup.exam.id} status={setup.exam.status} initial={setup.doc} rules={setup.rules} />
+      {/* 상태가 바뀌면(버튼 → refresh) 화면 상태를 새로 시작한다: 잠금·버튼·작업 시간 기록이 새 상태를 따른다. */}
+      <SetupForm
+        key={setup.exam.status}
+        examId={setup.exam.id}
+        status={setup.exam.status}
+        initial={setup.doc}
+        rules={setup.rules}
+        unfinishedAttempts={setup.unfinishedAttempts}
+      >
+        <MaterialsSection examId={setup.exam.id} materials={setup.materials} editable={setup.exam.status === "draft"} />
+      </SetupForm>
     </div>
   );
 }

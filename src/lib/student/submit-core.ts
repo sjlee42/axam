@@ -11,7 +11,8 @@ import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
 
 type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
-export type Actor = "student" | "system";
+/** 상태를 바꾼 사람. 교수는 [응시 닫기]로 끝나지 않은 응시를 끝낼 때 (status-core.finishAttemptOnClose). */
+export type Actor = "student" | "system" | "professor";
 
 export type SubmitRepo = {
   changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus, actor: Actor): Promise<boolean>;

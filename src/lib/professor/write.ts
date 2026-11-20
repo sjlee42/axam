@@ -1,7 +1,13 @@
 import "server-only";
 
+import { randomInt, randomUUID } from "node:crypto";
+
+import { PDFDocument } from "pdf-lib";
+
+import { createSubmitRepo } from "../student/exam-repo";
+import { splitIntoSentences } from "../student/submit-core";
 import { createAdminClient } from "../supabase/admin";
-import type { Database } from "../supabase/database.types";
+import { issueCodesCore, type CodesRepo, type IssueResult } from "./codes-core";
 import { saveScoreCore, startGradingCore, type GradingRepo } from "./grading-core";
 import {
   classifySetupError,
@@ -9,11 +15,23 @@ import {
   parseExamBasics,
   saveSetupCore,
   toSetupPayload,
+  type Rulebook,
   type SetupRepo,
   type SetupSaveResult,
 } from "./setup-core";
+import {
+  deleteMaterialCore,
+  MATERIALS_BUCKET,
+  prepareUploadCore,
+  registerMaterialCore,
+  type MaterialKind,
+  type MaterialsRepo,
+  type PrepareResult,
+  type RegisterResult,
+} from "./materials-core";
 import { sumPoints } from "./sheet-core";
-import { loadSetupDoc, requireProfessor, type Professor } from "./read";
+import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "./status-core";
+import { getExamSetup, loadSetupDoc, requireProfessor, type Professor } from "./read";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5).
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
@@ -21,23 +39,227 @@ import { loadSetupDoc, requireProfessor, type Professor } from "./read";
 // 상태는 change_exam_status·change_attempt_status로만 바꾼다 (서버 규칙 8).
 // 화면을 만들 때 그 화면의 쓰기를 여기에 더한다. 아래는 먼저 정해 둔 입출력이다.
 
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-
 export type ProfessorWriteResult = { ok: true } | { ok: false; reason: "not_found" | "conflict" | "invalid" };
 
-/** 시험 상태 바꾸기. 지금 상태가 from일 때만 바뀐다 (두 번 누르면 두 번째는 'conflict'). */
-export async function changeExamStatus(input: { examId: number; from: ExamStatus; to: ExamStatus }): Promise<ProfessorWriteResult> {
-  void input;
-  throw new Error("not implemented: changeExamStatus (구현순서 C-2)");
+/** 시험 상태 버튼 (status-core). 넘어가기 전에 갖출 것을 다시 세고, [응시 닫기]는 끝나지 않은 응시를 끝까지 넘긴다. */
+export async function changeExamStatus(input: { examId: unknown; action: unknown; setupSessionId?: unknown }): Promise<StatusResult> {
+  return changeExamStatusCore(input, statusRepo(await requireProfessor()));
 }
 
-/** 응시 코드 발급: 서버가 난수 코드(10자 이상)와 가명을 만들고 실명 대응표에 학번을 적는다. 같은 학번은 한 번만 (서버 규칙 7). */
-export async function issueAccessCodes(input: {
-  examId: number;
-  students: { studentNo: string; name?: string }[];
-}): Promise<{ ok: true; issued: { pseudonym: string; accessCode: string }[] } | { ok: false; reason: "not_found" | "duplicate_student" }> {
-  void input;
-  throw new Error("not implemented: issueAccessCodes (구현순서 C-2)");
+/** 응시 코드 발급 (codes-core). 같은 학번은 한 번만 (서버 규칙 7, DB 함수가 잠그고 확인). */
+export async function issueAccessCodes(input: { examId: unknown; roster: unknown }): Promise<IssueResult> {
+  return issueCodesCore(input, codesRepo(await requireProfessor()), randomInt);
+}
+
+/** 근거 자료 ① 올릴 자리와 한 번 쓰는 서명. */
+export async function prepareMaterialUpload(input: { examId: unknown; fileName: unknown; size: unknown }): Promise<PrepareResult> {
+  return prepareUploadCore(input, materialsRepo(await requireProfessor()), randomUUID);
+}
+
+/** 근거 자료 ③ 올린 파일 확인하고 줄 넣기. */
+export async function registerMaterial(input: { examId: unknown; path: unknown; fileName: unknown; kind: unknown }): Promise<RegisterResult> {
+  return registerMaterialCore(input, materialsRepo(await requireProfessor()), countPdfPages);
+}
+
+export async function deleteMaterial(input: { examId: unknown; materialId: unknown }) {
+  return deleteMaterialCore(input, materialsRepo(await requireProfessor()));
+}
+
+/**
+ * S1 작업 시간 (FRD 9절 "교수의 준비 시간: S1·S2 화면에서 작업한 시간"). 설정 화면이 보이면 기록을 열고, 숨겨지거나 [선택 완료]를 누르면 닫는다.
+ * 여러 날에 나눠 쓰면 기록이 여러 줄이 된다. 준비 시간은 끝 시각이 있는 줄을 더한다. 작성 중일 때만 연다.
+ */
+export async function startSetupSession(input: { examId: unknown }): Promise<{ ok: true; sessionId: number } | { ok: false }> {
+  const professor = await requireProfessor();
+  const examId = input?.examId;
+  if (typeof examId !== "number" || !Number.isSafeInteger(examId) || examId <= 0) return { ok: false };
+  const { data: exam, error } = await professor.client.from("exams").select("status").eq("id", examId).maybeSingle();
+  if (error) throw error;
+  if (!exam || exam.status !== "draft") return { ok: false };
+  const { data, error: insError } = await createAdminClient().from("work_sessions").insert({ exam_id: examId, stage: "setup" }).select("id").single();
+  if (insError) throw insError;
+  return { ok: true, sessionId: data.id };
+}
+
+export async function endSetupSession(input: { examId: unknown; sessionId: unknown }): Promise<void> {
+  const professor = await requireProfessor();
+  const { examId, sessionId } = input ?? {};
+  if (typeof examId !== "number" || typeof sessionId !== "number" || !Number.isSafeInteger(examId) || !Number.isSafeInteger(sessionId)) return;
+  await endSetupSessionRow(professor, examId, sessionId);
+}
+
+/** 그 시험의 열린 S1 기록이면 끝 시각을 적는다 (교수의 로그인 정보로 보이는지 먼저, 쓰기는 서버 열쇠로). */
+async function endSetupSessionRow(professor: Professor, examId: number, sessionId: number): Promise<void> {
+  const { data, error } = await professor.client
+    .from("work_sessions")
+    .select("started_at")
+    .eq("id", sessionId)
+    .eq("exam_id", examId)
+    .eq("stage", "setup")
+    .is("ended_at", null)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return;
+  const ended = new Date(Math.max(Date.now(), new Date(data.started_at).getTime())).toISOString();
+  const { error: upError } = await createAdminClient().from("work_sessions").update({ ended_at: ended }).eq("id", sessionId).is("ended_at", null);
+  if (upError) throw upError;
+}
+
+function statusRepo(professor: Professor): StatusRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findExam(examId) {
+      const { data, error } = await db.from("exams").select("status").eq("id", examId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async readiness(examId) {
+      const setup = await getExamSetup(professor, examId);
+      if (!setup) throw new Error(`readiness: exam ${examId} not visible`);
+      const [materials, translations, attempts] = await Promise.all([
+        db.from("materials").select("file_name, material_pages (count)").eq("exam_id", examId),
+        db.from("content_translations").select("question_id, subquestion_id, followup_sample_id, part, language"),
+        db.from("attempts").select("status, answers (id, scores (id))").eq("exam_id", examId),
+      ]);
+      if (materials.error) throw materials.error;
+      if (translations.error) throw translations.error;
+      if (attempts.error) throw attempts.error;
+      const have = new Set(translations.data.map((t) => `${t.part}:${t.question_id ?? t.subquestion_id ?? t.followup_sample_id}:${t.language}`));
+      const needed: string[] = [];
+      for (const q of setup.doc.questions) {
+        needed.push(`passage:${q.id}`);
+        for (const sq of q.subquestions) {
+          needed.push(`prompt:${sq.id}`, `scope_guide:${sq.id}`);
+          for (const f of sq.commonFollowups) needed.push(`followup_sample:${f.id}`);
+        }
+      }
+      const missing = (language: "en" | "zh") => needed.filter((k) => !have.has(`${k}:${language}`)).length;
+      return {
+        doc: setup.doc,
+        rules: setup.rules,
+        materials: materials.data.map((m) => ({ fileName: m.file_name, pages: m.material_pages[0]?.count ?? 0 })),
+        missingTranslations: { en: missing("en"), zh: missing("zh") },
+        attempts: attempts.data.map((a) => ({ status: a.status, answers: a.answers.length, scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length })),
+      };
+    },
+    async changeStatus(examId, from, to) {
+      const { data, error } = await admin.rpc("change_exam_status", { p_exam_id: examId, p_from: from, p_to: to, p_actor: "professor" });
+      if (error) throw error;
+      return data === true;
+    },
+    async unfinishedAttempts(examId) {
+      const { data, error } = await db.from("attempts").select("id").eq("exam_id", examId).in("status", [...UNFINISHED]).order("id");
+      if (error) throw error;
+      return data.map((a) => a.id);
+    },
+    async finishAttempt(attemptId) {
+      const submit = createSubmitRepo(admin);
+      await finishAttemptOnClose(attemptId, {
+        async attemptStatus(id) {
+          const { data, error } = await db.from("attempts").select("status").eq("id", id).single();
+          if (error) throw error;
+          return data.status;
+        },
+        changeStatus: (id, from, to) => submit.changeStatus(id, from, to, "professor"),
+        split: (id, isFollowup) => splitIntoSentences(id, isFollowup, submit),
+      });
+    },
+    endSetupSession: (examId, sessionId) => endSetupSessionRow(professor, examId, sessionId),
+  };
+}
+
+function codesRepo(professor: Professor): CodesRepo {
+  return {
+    async findExam(examId) {
+      const { data, error } = await professor.client.from("exams").select("status").eq("id", examId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async issue(examId, rows) {
+      const { error } = await createAdminClient().rpc("issue_access_codes", {
+        p_exam_id: examId,
+        p_rows: rows.map((r) => ({ access_code: r.accessCode, pseudonym: r.pseudonym, student_no: r.studentNo, name: r.name })),
+      });
+      if (!error) return { ok: true };
+      const dup = /duplicate student (\S+)/.exec(error.message);
+      if (dup) return { ok: false, duplicate: dup[1] };
+      if (/codes are closed/.test(error.message)) return { ok: false, closed: true };
+      if (error.code === "23505") return { ok: false, collision: true }; // 코드·가명이 우연히 겹침
+      throw error;
+    },
+  };
+}
+
+function materialsRepo(professor: Professor): MaterialsRepo {
+  const db = professor.client;
+  const admin = createAdminClient();
+  return {
+    async findExam(examId) {
+      const { data, error } = await db.from("exams").select("status").eq("id", examId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async listMaterials(examId) {
+      const { data, error } = await db.from("materials").select("id, kind, file_name, storage_path, material_pages (count)").eq("exam_id", examId).order("id");
+      if (error) throw error;
+      // 크기는 Storage에 적혀 있다. 버킷은 서버 열쇠로만 읽힌다 (시험이 이 교수의 것인지는 위에서 교수 로그인 정보로 봤다).
+      const { data: files, error: listError } = await admin.storage.from(MATERIALS_BUCKET).list(`exams/${examId}`, { limit: 1000 });
+      if (listError) throw listError;
+      const size = new Map(files.map((f) => [`exams/${examId}/${f.name}`, Number((f.metadata as { size?: number } | null)?.size ?? 0)]));
+      return data.map((m) => ({
+        id: m.id,
+        fileName: m.file_name,
+        kind: m.kind as MaterialKind,
+        pages: m.material_pages[0]?.count ?? 0,
+        bytes: size.get(m.storage_path) ?? null,
+      }));
+    },
+    async createUploadUrl(path) {
+      const { data, error } = await admin.storage.from(MATERIALS_BUCKET).createSignedUploadUrl(path);
+      if (error) throw error;
+      return { token: data.token };
+    },
+    async download(path) {
+      const { data, error } = await admin.storage.from(MATERIALS_BUCKET).download(path);
+      if (error) return null;
+      return new Uint8Array(await data.arrayBuffer());
+    },
+    async isRegistered(path) {
+      const { data, error } = await admin.from("materials").select("id").eq("storage_path", path).maybeSingle();
+      if (error) throw error;
+      return data !== null;
+    },
+    async insertMaterial(row) {
+      const { data, error } = await admin
+        .from("materials")
+        .insert({ exam_id: row.examId, kind: row.kind, file_name: row.fileName, storage_path: row.path })
+        .select("id")
+        .single();
+      if (error) throw error;
+      const pages = Array.from({ length: row.pages }, (_, i) => ({ material_id: data.id, page_no: i + 1 }));
+      const { error: pagesError } = await admin.from("material_pages").insert(pages);
+      if (pagesError) {
+        // 쪽 없는 근거 자료가 남지 않게 되돌린다 (작성 중이라 지울 수 있다).
+        await admin.from("materials").delete().eq("id", data.id);
+        throw pagesError;
+      }
+      return data.id;
+    },
+    async deleteMaterial(materialId) {
+      const { error } = await admin.from("materials").delete().eq("id", materialId);
+      if (error) throw error;
+    },
+  };
+}
+
+async function countPdfPages(pdf: Uint8Array): Promise<number | null> {
+  try {
+    const doc = await PDFDocument.load(pdf, { ignoreEncryption: true, updateMetadata: false });
+    return doc.getPageCount();
+  } catch {
+    return null;
+  }
 }
 
 /** 학생별 시간 연장 (잘못 넣었으면 음수로 바로잡는다, 사유 필수). */
@@ -81,7 +303,9 @@ function gradingRepo(professor: Professor): GradingRepo {
     },
     async insertScore(row) {
       const { error } = await admin.from("scores").insert({ answer_id: row.answerId, points: row.points, memo: row.memo });
-      if (error) throw error;
+      if (!error) return "ok";
+      if (error.message.includes("score is not allowed")) return "conflict"; // DB 규칙 scores_stage (마이그레이션 20261120000001)
+      throw error;
     },
     async allScored(attemptId) {
       const { data, error } = await db.from("answers").select("id, scores (id)").eq("attempt_id", attemptId);
@@ -156,9 +380,9 @@ function setupRepo(professor: Professor): SetupRepo {
   const db = professor.client;
   return {
     async findExam(examId) {
-      const { data, error } = await db.from("exams").select("status").eq("id", examId).maybeSingle();
+      const { data, error } = await db.from("exams").select("status, rulebooks (rules)").eq("id", examId).maybeSingle();
       if (error) throw error;
-      return data;
+      return data ? { status: data.status, rules: (data.rulebooks as unknown as { rules: Rulebook }).rules } : null;
     },
     async loadDoc(examId) {
       const { data, error } = await db.from("exams").select("title, duration_minutes").eq("id", examId).single();

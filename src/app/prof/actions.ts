@@ -6,7 +6,21 @@ import { redirect } from "next/navigation";
 import { parseLoginForm } from "@/lib/professor/auth-core";
 import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
-import { createExam, saveExamSetup, saveScore, startGrading } from "@/lib/professor/write";
+import type { IssueResult } from "@/lib/professor/codes-core";
+import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-core";
+import type { StatusResult } from "@/lib/professor/status-core";
+import {
+  changeExamStatus,
+  createExam,
+  deleteMaterial,
+  issueAccessCodes,
+  prepareMaterialUpload,
+  registerMaterial,
+  saveExamSetup,
+  saveScore,
+  startGrading,
+  startSetupSession,
+} from "@/lib/professor/write";
 import { createProfessorClient } from "@/lib/supabase/professor";
 
 /** 틀렸을 때 이메일은 돌려준다 (폼이 비워지므로 다시 채운다). 비밀번호는 돌려주지 않는다. */
@@ -92,5 +106,57 @@ export async function saveExamSetupAction(input: { examId: number; doc: SetupDoc
     // 화면 전체가 오류 화면으로 바뀌면 고친 내용이 사라진다. 저장 칸에만 알린다.
     console.error("saveExamSetupAction", e);
     return { ok: false, reason: "error" };
+  }
+}
+
+type Failed = { ok: false; reason: "not_logged_in" | "error" };
+
+/** 교수 쓰기를 감싼다: 로그인이 끊겼으면 not_logged_in, 모르는 오류는 기록하고 error (화면 전체가 오류 화면으로 바뀌지 않게). */
+async function guarded<T>(label: string, run: () => Promise<T>, after?: (r: T) => void): Promise<T | Failed> {
+  try {
+    const r = await run();
+    after?.(r);
+    return r;
+  } catch (e) {
+    if (e instanceof ProfessorAuthError) return { ok: false, reason: "not_logged_in" };
+    console.error(label, e);
+    return { ok: false, reason: "error" };
+  }
+}
+
+const refreshIfOk = (r: { ok: boolean }) => {
+  if (r.ok) refresh();
+};
+
+export async function changeExamStatusAction(input: { examId: number; action: string; setupSessionId?: number }): Promise<StatusResult | Failed> {
+  // [응시 닫기]는 실패한 응시가 있어도 상태는 바뀌었으므로 늘 다시 그린다.
+  return guarded("changeExamStatusAction", () => changeExamStatus(input), (r) => {
+    if (r.ok || input.action === "close") refresh();
+  });
+}
+
+export async function issueAccessCodesAction(input: { examId: number; roster: string }): Promise<IssueResult | Failed> {
+  return guarded("issueAccessCodesAction", () => issueAccessCodes(input), refreshIfOk);
+}
+
+export async function prepareMaterialUploadAction(input: { examId: number; fileName: string; size: number }): Promise<PrepareResult | Failed> {
+  return guarded("prepareMaterialUploadAction", () => prepareMaterialUpload(input));
+}
+
+export async function registerMaterialAction(input: { examId: number; path: string; fileName: string; kind: string }): Promise<RegisterResult | Failed> {
+  return guarded("registerMaterialAction", () => registerMaterial(input), refreshIfOk);
+}
+
+export async function deleteMaterialAction(input: { examId: number; materialId: number }) {
+  return guarded("deleteMaterialAction", () => deleteMaterial(input), refreshIfOk);
+}
+
+export async function startSetupSessionAction(input: { examId: number }): Promise<{ sessionId: number | null }> {
+  try {
+    const r = await startSetupSession(input);
+    return { sessionId: r.ok ? r.sessionId : null };
+  } catch (e) {
+    if (!(e instanceof ProfessorAuthError)) console.error("startSetupSessionAction", e);
+    return { sessionId: null };
   }
 }

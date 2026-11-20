@@ -329,7 +329,10 @@ select pg_temp.check_value('11f2 교수 2는 자기 시험의 문장만, 전부'
 -- (확인을 통과하면 서버 열쇠로 scores를 넣으므로, answers 가림이 틀리면 다른 교수의 답안에 점수가 써진다).
 -- 검사 줄: 양쪽 교수 시험에 채점 기준·점수·채점 기록을 하나씩 둔다 (서버 열쇠로).
 insert into public.rubric_items (subquestion_id, position, name, description, points) values (pg_temp.sub('T-E1'), 1, '검사 기준', '', 5); -- E3 것은 열기 전에 넣었다
+-- 점수는 채점 중·완료일 때만 받는다(scores_stage, ㉑에서 검사). 여기 줄은 읽기 가림만 보려는 것이라 그 검사를 잠깐 끄고 넣는다.
+alter table public.scores disable trigger scores_stage;
 insert into public.scores (answer_id, points) values (pg_temp.ans('T-FU-OK-001'), 3), (pg_temp.ans('T-P2-SUB-01'), 4);
+alter table public.scores enable trigger scores_stage;
 insert into public.work_sessions (attempt_id, stage) values (pg_temp.att('T-FU-OK-001'), 'grading'), (pg_temp.att('T-P2-SUB-01'), 'grading');
 
 -- 표 하나: 교수 1·2가 각자 자기 시험의 줄만, 빠짐없이 본다. 개수가 아니라 줄 번호 모음으로 비교한다
@@ -451,18 +454,28 @@ select pg_temp.check_error('17c 없는 단계',
 -- ============================================================
 -- ⑱ 확인 질문의 인용: 같은 답안 칸의 문장만 (다른 학생의 문장이 학생 화면에 나가지 않게)
 -- ============================================================
+-- 질문을 받는 응시는 T-FU-NONE-1 (확인 질문 중, 10분 시작 전). 10분이 시작된 응시에는 질문이 더 들어오지 않는다(18e).
 select pg_temp.check_ok('18a 준비: 다른 학생(T-FU-GRACE1)의 답안 문장',
   format('insert into public.sentences (answer_id, position, body) values (%s, 1, %L)', pg_temp.ans('T-FU-GRACE1'), '다른 학생 문장'));
+select pg_temp.check_ok('18a2 준비: 질문받을 학생(T-FU-NONE-1)의 답안 문장',
+  format('insert into public.sentences (answer_id, position, body) values (%s, 1, %L)', pg_temp.ans('T-FU-NONE-1'), '내 문장'));
 select pg_temp.check_error('18b 다른 답안 칸의 문장을 인용',
   format($q$insert into public.followup_questions (answer_id, kind, body, sentence_id)
             select %s, 'reason', '검사 질문', s.id from public.sentences s where s.answer_id = %s and not s.is_followup$q$,
-         pg_temp.ans('T-FU-OK-001'), pg_temp.ans('T-FU-GRACE1')), 'foreign key');
+         pg_temp.ans('T-FU-NONE-1'), pg_temp.ans('T-FU-GRACE1')), 'foreign key');
 select pg_temp.check_ok('18c 같은 답안 칸의 문장을 인용',
   format($q$insert into public.followup_questions (answer_id, kind, body, sentence_id)
             select %s, 'reason', '검사 질문', s.id from public.sentences s where s.answer_id = %s and not s.is_followup$q$,
-         pg_temp.ans('T-FU-OK-001'), pg_temp.ans('T-FU-OK-001')));
+         pg_temp.ans('T-FU-NONE-1'), pg_temp.ans('T-FU-NONE-1')));
 select pg_temp.check_value('18d 인용한 질문이 실제로 한 줄 들어감',
-  format('select count(*) from public.followup_questions where answer_id = %s', pg_temp.ans('T-FU-OK-001')), '1');
+  format('select count(*) from public.followup_questions where answer_id = %s', pg_temp.ans('T-FU-NONE-1')), '1');
+select pg_temp.check_error('18e 10분이 시작된 응시에 확인 질문 넣기',
+  format($q$insert into public.followup_questions (answer_id, kind, body, sentence_id)
+            select %s, 'reason', '검사 질문', s.id from public.sentences s where s.answer_id = %s and not s.is_followup$q$,
+         pg_temp.ans('T-FU-OK-001'), pg_temp.ans('T-FU-OK-001')), 'followup question is not allowed');
+select pg_temp.check_error('18f 응시 중인 응시에 확인 질문 넣기 (단계 검사가 먼저 막음)',
+  format($q$insert into public.followup_questions (answer_id, kind, body) values (%s, 'reason', '검사 질문')$q$, pg_temp.ans('T-GRACE-001')),
+  'followup question is not allowed');
 
 -- ============================================================
 -- ⑲ 실명 대응표: 적힌 학번·이름은 못 바꾸고, 지울 수 없다
@@ -573,6 +586,60 @@ select pg_temp.check_error('20s 응시 중인 시험의 묶음',
   format($q$select public.save_exam_setup(%s, 'T-E2', 60, %L::jsonb, true)$q$, pg_temp.exam('T-E2'),
          format('[{"subquestions": [{"id": %s, "bundle": "C"}]}]', pg_temp.sub('T-E2'))), 'bundles are locked');
 select pg_temp.check_error('20t 없는 시험', $q$select public.save_exam_setup(999999, 'x', 60, '[]', false)$q$, 'not found');
+
+-- ============================================================
+-- ㉑ 점수는 시험이 채점 중이고 응시가 완료일 때만 / 응시 코드 발급 함수 (issue_access_codes)
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-G', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-G'), 1, '검사 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle)
+select id, 1, '검사 소문항', 'B' from public.questions where exam_id = pg_temp.exam('T-G');
+select pg_temp.check_value('준비: T-G draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_value('준비: T-G checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'checking', 'ready', 'professor'), 'true');
+select pg_temp.check_value('준비: T-G ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'ready', 'open', 'professor'), 'true');
+insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
+values (pg_temp.exam('T-G'), 'T-G-DONE-01', 'G-DONE', 'ko', 'completed', now() - interval '70 min'),
+       (pg_temp.exam('T-G'), 'T-G-FU-0001', 'G-FU', 'ko', 'followup', now() - interval '65 min');
+insert into public.answers (attempt_id, subquestion_id)
+select a.id, pg_temp.sub('T-G') from public.attempts a where a.exam_id = pg_temp.exam('T-G');
+
+select pg_temp.check_error('21a 응시 중인 시험에 점수',
+  format('insert into public.scores (answer_id, points) values (%s, 3)', pg_temp.ans('T-G-DONE-01')), 'score is not allowed');
+select pg_temp.check_value('준비: T-G open→grading', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'open', 'grading', 'professor'), 'true');
+select pg_temp.check_ok('21b 채점 중 + 완료된 응시에 점수',
+  format('insert into public.scores (answer_id, points) values (%s, 3)', pg_temp.ans('T-G-DONE-01')));
+select pg_temp.check_error('21c 채점 중이지만 응시가 확인 질문 중',
+  format('insert into public.scores (answer_id, points) values (%s, 3)', pg_temp.ans('T-G-FU-0001')), 'score is not allowed');
+select pg_temp.check_error('21d 채점 중인 시험에 응시 코드 발급',
+  format($q$select public.issue_access_codes(%s, '[{"access_code": "T-G-NEW-0001", "pseudonym": "G-NEW", "student_no": "1"}]')$q$, pg_temp.exam('T-G')), 'codes are closed');
+select pg_temp.check_value('준비: T-G grading→graded', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'grading', 'graded', 'professor'), 'true');
+select pg_temp.check_error('21e 채점 완료 뒤 점수',
+  format('insert into public.scores (answer_id, points) values (%s, 4)', pg_temp.ans('T-G-DONE-01')), 'score is not allowed');
+
+-- 응시 코드 발급 (T-S1, 점검 중)
+create function pg_temp.issue(p_rows text) returns text language sql as
+$$ select format('select public.issue_access_codes(%s, %L::jsonb)', pg_temp.exam('T-S1'), p_rows) $$;
+select pg_temp.check_ok('21f 코드 두 개 발급 (학번·이름)',
+  pg_temp.issue('[{"access_code": "T-S1-CODE-A1", "pseudonym": "S-A1", "student_no": "20260101", "name": "가"},
+                  {"access_code": "T-S1-CODE-B2", "pseudonym": "S-B2", "student_no": "20260102", "name": ""}]'));
+select pg_temp.check_value('21g 응시 줄과 대응표 줄이 짝으로 들어감 (빈 이름은 null)',
+  format($q$select string_agg(a.pseudonym || ':' || i.student_no || ':' || coalesce(i.name, '-'), ',' order by a.pseudonym)
+            from public.attempts a join public.attempt_identities i on i.attempt_id = a.id where a.exam_id = %s$q$, pg_temp.exam('T-S1')),
+  'S-A1:20260101:가,S-B2:20260102:-');
+select pg_temp.check_error('21h 이미 있는 학번',
+  pg_temp.issue('[{"access_code": "T-S1-CODE-C3", "pseudonym": "S-C3", "student_no": "20260101"}]'), 'duplicate student 20260101');
+select pg_temp.check_error('21i 한 목록 안에서 같은 학번',
+  pg_temp.issue('[{"access_code": "T-S1-CODE-D4", "pseudonym": "S-D4", "student_no": "20260109"},
+                  {"access_code": "T-S1-CODE-E5", "pseudonym": "S-E5", "student_no": "20260109"}]'), 'duplicate student 20260109');
+select pg_temp.check_error('21j 둘째 줄의 코드가 짧으면 첫째 줄도 안 들어감',
+  pg_temp.issue('[{"access_code": "T-S1-CODE-F6", "pseudonym": "S-F6", "student_no": "20260110"},
+                  {"access_code": "SHORT", "pseudonym": "S-G7", "student_no": "20260111"}]'), 'access_code_check');
+select pg_temp.check_value('21k 실패한 발급은 아무것도 남기지 않음',
+  format('select count(*) from public.attempts where exam_id = %s', pg_temp.exam('T-S1')), '2');
+select pg_temp.check_error('21l 빈 목록', pg_temp.issue('[]'), 'non-empty array');
+select pg_temp.check_error('21m 교수 로그인으로 직접 부르기',
+  pg_temp.issue('[{"access_code": "T-S1-CODE-H8", "pseudonym": "S-H8", "student_no": "20260112"}]'), 'permission denied', 'authenticated', '11111111-1111-1111-1111-111111111111');
 
 -- ============================================================
 -- 끝

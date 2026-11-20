@@ -1,3 +1,4 @@
+import type { Missing } from "@/lib/professor/setup-core";
 import type { Database } from "@/lib/supabase/database.types";
 
 // 교수 화면 글 (교수 화면은 한국어만).
@@ -118,6 +119,7 @@ export const profText = {
     locked: "지금 상태에서는 바꿀 수 없습니다. 점검 중에는 묶음만 바꿀 수 있고, 준비 완료 뒤에는 잠깁니다.",
     stale: "다른 곳에서 이 시험이 바뀌었습니다. 새로 고친 뒤 다시 저장해 주세요 (지금 고친 내용은 사라집니다).",
     leak_checked: "누수 점검을 한 소문항은 지울 수 없습니다. 고치기만 할 수 있습니다.",
+    followup_kind: "바꾼 묶음에서 쓸 수 없는 공통 확인 질문 유형이 있습니다. [다시 고치기]로 작성 중에 돌아가 질문을 고친 뒤 묶음을 바꿔 주세요.",
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요 (지금 고친 내용은 저장되지 않았습니다).",
     error: "저장하지 못했습니다. 잠시 뒤 다시 저장해 주세요.",
   },
@@ -135,5 +137,116 @@ export const profText = {
     no_common_followup: (q: number, s: number) => `문항 ${q}-${s}: 공통 확인 질문이 없습니다.`,
     followup_kind_not_allowed: (q: number, s: number, f: number, bundle: string, kind: string) =>
       `문항 ${q}-${s}: 공통 확인 질문 ${f}의 유형(${kind})은 ${bundle} 묶음에서 쓸 수 없습니다.`,
+  },
+
+  // 상태 버튼
+  statusTitle: "시험 상태",
+  actions: {
+    select_done: { label: "선택 완료", note: "점검 중으로 넘어갑니다. 점검 중에는 묶음만 바꿀 수 있습니다.", confirm: null },
+    reopen: { label: "다시 고치기", note: "작성 중으로 돌아가 문항을 고칩니다.", confirm: null },
+    finalize: {
+      label: "최종 완료",
+      note: "준비 완료로 넘어갑니다.",
+      confirm: "최종 완료하면 문항·묶음·채점 기준·근거 자료가 잠기고 되돌릴 수 없습니다. 넘어갈까요?",
+    },
+    open: { label: "응시 열기", note: "학생이 응시 코드로 들어올 수 있습니다.", confirm: "응시를 열면 학생이 들어올 수 있고 되돌릴 수 없습니다. 열까요?" },
+    close: {
+      label: "응시 닫기",
+      note: "채점 중으로 넘어갑니다. 아직 쓰고 있는 학생의 답안은 지금 내용으로 제출됩니다.",
+      confirm: "응시를 닫으면 아직 쓰고 있는 학생의 답안이 지금 내용으로 제출되고, 확인 질문도 하지 않습니다. 닫을까요?",
+    },
+    finish_grading: { label: "채점 완료", note: "점수를 더 바꿀 수 없습니다.", confirm: "채점 완료로 넘어가면 점수를 더 바꿀 수 없습니다. 넘어갈까요?" },
+  },
+  closeAgain: (n: number) => `끝나지 않은 응시 ${n}개를 마저 끝냅니다.`,
+  saveFirst: "저장하지 않은 고침이 있습니다. 먼저 저장해 주세요.",
+  statusErrors: {
+    invalid: "요청이 맞지 않습니다.",
+    not_found: "이 시험을 찾을 수 없습니다.",
+    conflict: "시험 상태가 그새 바뀌었습니다. 새로 고쳐 주세요.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  },
+  blockersTitle: "넘어가기 전에 갖출 것",
+  blockers: {
+    no_materials: "근거 자료 PDF를 하나 이상 올려 주세요 (A 묶음만 있는 시험은 없어도 됩니다).",
+    material_without_pages: (f: string) => `근거 자료 ${f}에 쪽 정보가 없습니다. 지우고 다시 올려 주세요.`,
+    translations_missing: (lang: string, n: number) => `${lang} 번역이 ${n}개 빠졌습니다 (제시문·질문·범위 안내·공통 확인 질문).`,
+    unfinished_attempts: (n: number) => `끝나지 않은 응시가 ${n}개 있습니다. [응시 닫기]를 다시 눌러 마저 끝내 주세요.`,
+    unscored_attempts: (n: number) => `점수를 다 넣지 않은 응시가 ${n}개 있습니다.`,
+  },
+  closeResult: (done: number, failed: number) =>
+    failed > 0 ? `응시 ${done}개를 끝냈고 ${failed}개는 끝내지 못했습니다. [응시 닫기]를 다시 눌러 주세요.` : `끝나지 않은 응시 ${done}개를 끝냈습니다.`,
+
+  // 근거 자료
+  materialsTitle: "근거 자료",
+  materialsNote: "시험 AI는 이 시험의 근거 자료와 제시문 안에서만 답합니다. 시험마다 PDF를 합쳐 100쪽까지 넣을 수 있습니다.",
+  noMaterials: "아직 올린 근거 자료가 없습니다.",
+  materialKinds: { lecture: "강의자료", textbook: "교재", other: "기타" } as Record<string, string>,
+  pagesCount: (n: number) => `${n}쪽`,
+  chooseFile: "PDF 파일",
+  kindLabel: "종류",
+  upload: "올리기",
+  uploading: "올리는 중…",
+  uploaded: (n: number) => `올렸습니다 (${n}쪽).`,
+  deleteMaterial: "지우기",
+  deleteMaterialConfirm: (f: string) => `${f}을(를) 근거 자료에서 뺄까요?`,
+  materialErrors: {
+    invalid: "PDF 파일을 골라 주세요.",
+    not_found: "이 시험을 찾을 수 없습니다.",
+    locked: "작성 중일 때만 근거 자료를 올리거나 뺄 수 있습니다.",
+    too_large: "이 시험의 근거 자료가 너무 큽니다 (합계 90MB까지).",
+    not_uploaded: "파일이 올라가지 않았습니다. 다시 해 주세요.",
+    not_pdf: "PDF로 읽을 수 없는 파일입니다.",
+    too_many_pages: "이 시험의 근거 자료가 100쪽을 넘습니다.",
+    duplicate: "이미 올린 파일입니다.",
+    upload_failed: "파일을 올리지 못했습니다. 다시 해 주세요.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "처리하지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } as Record<string, string>,
+
+  // 응시 코드
+  codesTitle: "응시 코드 발급",
+  codesNote: "한 줄에 한 명씩 학번과 이름을 넣으세요 (엑셀에서 두 칸을 복사해 붙여 넣어도 됩니다). 이름은 비워도 됩니다.",
+  codesPlaceholder: "20260001\t김가천\n20260002\t이에이엑스",
+  issueCodes: "발급",
+  issuing: "발급 중…",
+  issuedTitle: (n: number) => `${n}명에게 응시 코드를 발급했습니다`,
+  issuedWarn: "학번과 코드를 함께 볼 수 있는 것은 지금 이 화면뿐입니다. 파일로 받아 두세요 (학생 목록에는 가명과 코드만 나옵니다).",
+  downloadCsv: "명단 파일 받기 (CSV)",
+  studentNo: "학번",
+  studentName: "이름",
+  accessCode: "응시 코드",
+  codeErrors: {
+    invalid: "요청이 맞지 않습니다.",
+    not_found: "이 시험을 찾을 수 없습니다.",
+    closed: "채점 중·채점 완료인 시험에는 발급할 수 없습니다.",
+    not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요.",
+    error: "발급하지 못했습니다. 잠시 뒤 다시 해 주세요.",
+  } as Record<string, string>,
+  duplicateStudent: (no: string) => `학번 ${no}은(는) 이 시험에 이미 응시 코드가 있습니다 (한 학번에 응시 하나). 아무것도 발급하지 않았습니다.`,
+  rosterProblems: {
+    empty: () => "학번을 한 명 이상 넣어 주세요.",
+    too_many: () => "한 번에 500명까지 발급할 수 있습니다.",
+    no_student_no: (line: number) => `${line}째 줄: 학번이 없습니다.`,
+    bad_student_no: (line: number) => `${line}째 줄: 학번에는 글자·숫자·-만 쓸 수 있습니다.`,
+    too_long: (line: number) => `${line}째 줄: 학번(30자)이나 이름(50자)이 너무 깁니다.`,
+    duplicate: (line: number) => `${line}째 줄: 위에 같은 학번이 있습니다.`,
+  },
+
+  /** [선택 완료] 전에 채울 것 한 줄. */
+  missingLine(m: Missing): string {
+    const M = profText.missing;
+    switch (m.kind) {
+      case "no_questions":
+        return M.no_questions();
+      case "no_subquestions":
+        return M.no_subquestions(m.q);
+      case "rubric_incomplete":
+        return M.rubric_incomplete(m.q, m.s, m.r);
+      case "followup_kind_not_allowed":
+        return M.followup_kind_not_allowed(m.q, m.s, m.f, profText.bundleNames[m.bundle], profText.followupKinds[m.followupKind]);
+      default:
+        return M[m.kind](m.q, m.s);
+    }
   },
 };

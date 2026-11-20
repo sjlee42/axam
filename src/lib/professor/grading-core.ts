@@ -37,7 +37,8 @@ export type GradableAnswer = { answerId: number; attemptId: number; examStatus: 
 export type GradingRepo = {
   /** 교수의 로그인 정보로 보이는 답안 칸과 그 응시·시험 상태, 소문항 배점 합. 안 보이면 null. */
   findAnswer(answerId: number): Promise<GradableAnswer | null>;
-  insertScore(row: { answerId: number; points: number; memo: string | null }): Promise<void>;
+  /** 점수 한 줄 넣기. 확인과 넣기 사이에 [채점 완료]로 넘어가 DB가 막았으면 "conflict" (scores_stage). */
+  insertScore(row: { answerId: number; points: number; memo: string | null }): Promise<"ok" | "conflict">;
   /** 그 응시의 답안 칸마다 점수가 한 줄 이상 있는지. */
   allScored(attemptId: number): Promise<boolean>;
   /** 교수의 로그인 정보로 보이는 채점 기록. 안 보이면 null. */
@@ -63,7 +64,7 @@ export async function saveScoreCore(
   const score = parseScoreInput(input, answer.maxPoints);
   if (!score) return { ok: false, reason: "invalid" };
 
-  await repo.insertScore({ answerId: answer.answerId, ...score });
+  if ((await repo.insertScore({ answerId: answer.answerId, ...score })) === "conflict") return { ok: false, reason: "conflict" };
 
   if (input.workSessionId !== undefined) {
     // 점수는 이미 쌓였다. 채점 시간 끝내기가 실패해도 저장은 성공으로 돌려준다 (다시 넣으면 이력 줄이 하나 더 쌓인다).

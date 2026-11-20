@@ -52,7 +52,7 @@ const answer = (over: Partial<GradableAnswer> = {}): GradableAnswer => ({
   ...over,
 });
 
-function fakeRepo(init: { answer?: GradableAnswer | null; allScored?: boolean; session?: { attemptId: number; ended: boolean } | null } = {}) {
+function fakeRepo(init: { insertConflict?: boolean; answer?: GradableAnswer | null; allScored?: boolean; session?: { attemptId: number; ended: boolean } | null } = {}) {
   const calls: string[] = [];
   const repo: GradingRepo = {
     async findAnswer(answerId) {
@@ -61,6 +61,8 @@ function fakeRepo(init: { answer?: GradableAnswer | null; allScored?: boolean; s
     },
     async insertScore(row) {
       calls.push(`insertScore ${row.answerId} ${row.points} ${row.memo}`);
+      if (init.insertConflict) return "conflict";
+      return "ok";
     },
     async allScored(attemptId) {
       calls.push(`allScored ${attemptId}`);
@@ -87,6 +89,12 @@ function fakeRepo(init: { answer?: GradableAnswer | null; allScored?: boolean; s
 }
 
 describe("saveScoreCore", () => {
+  it("확인과 넣기 사이에 [채점 완료]로 넘어가 DB가 막으면 conflict (채점 기록은 건드리지 않음)", async () => {
+    const { repo, calls } = fakeRepo({ insertConflict: true, allScored: true, session: { attemptId: 5, ended: false } });
+    expect(await saveScoreCore({ answerId: 11, points: 7, memo: "", workSessionId: 99 }, repo)).toEqual({ ok: false, reason: "conflict" });
+    expect(calls).toEqual(["findAnswer 11", "insertScore 11 7 null"]);
+  });
+
   it("보이는 답안이면 점수 한 줄을 쌓는다", async () => {
     const { repo, calls } = fakeRepo();
     expect(await saveScoreCore({ answerId: 11, points: 7, memo: "" }, repo)).toEqual({ ok: true });

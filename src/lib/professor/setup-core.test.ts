@@ -144,7 +144,7 @@ function fakeRepo(init: { status?: "draft" | "checking" | "ready" | null; curren
   const calls: { examId: number; doc: SetupDoc; bundlesOnly: boolean }[] = [];
   const repo: SetupRepo = {
     async findExam() {
-      return init.status === null ? null : { status: init.status ?? "draft" };
+      return init.status === null ? null : { status: init.status ?? "draft", rules };
     },
     async loadDoc() {
       return init.current ?? doc();
@@ -191,6 +191,15 @@ describe("saveSetupCore", () => {
     const emptied = doc({ questions: [{ id: 1, passage: "p", subquestions: [sub({ id: 2, bundle: null, rubric: [], commonFollowups: [] })] }] });
     expect(await saveSetupCore({ examId: 7, doc: emptied }, changed.repo)).toEqual({ ok: false, reason: "invalid" });
     expect(changed.calls).toHaveLength(0);
+  });
+
+  it("점검 중: 새 묶음이 이미 저장된 공통 질문의 유형을 허용하지 않으면 followup_kind (B → A에 조건 변화 질문)", async () => {
+    const fu = [{ id: 9, kind: "condition_change" as const, body: "조건이 바뀌면?" }];
+    const current = doc({ questions: [{ id: 1, passage: "p", subquestions: [sub({ id: 2, bundle: "B", rubric: [], commonFollowups: fu })] }] });
+    const next = doc({ questions: [{ id: 1, passage: "p", subquestions: [sub({ id: 2, bundle: "A", rubric: [], commonFollowups: fu })] }] });
+    const { repo, calls } = fakeRepo({ status: "checking", current });
+    expect(await saveSetupCore({ examId: 7, doc: next }, repo)).toEqual({ ok: false, reason: "followup_kind" });
+    expect(calls).toHaveLength(0);
   });
 
   it("준비 완료 이후는 locked", async () => {

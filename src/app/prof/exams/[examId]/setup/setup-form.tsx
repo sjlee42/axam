@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import {
   BUNDLES,
@@ -17,8 +17,9 @@ import {
 } from "@/lib/professor/setup-core";
 import type { Database } from "@/lib/supabase/database.types";
 
-import { saveExamSetupAction, type SetupActionResult } from "../../../actions";
+import { saveExamSetupAction, startSetupSessionAction, type SetupActionResult } from "../../../actions";
 import { profText } from "../../../text";
+import { StatusPanel } from "./status-panel";
 
 type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
@@ -123,7 +124,63 @@ const inputCls = (ok = true) =>
 const smallBtn = "rounded-md border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-40";
 const addBtn = "self-start rounded-md border border-dashed border-zinc-400 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100";
 
-export function SetupForm({ examId, status, initial, rules }: { examId: number; status: ExamStatus; initial: SetupDoc; rules: Rulebook }) {
+/**
+ * S1 작업 시간 (FRD 9절 "교수의 준비 시간"): 작성 중인 설정 화면이 보이는 동안 기록을 하나 연다. 숨겨지거나 닫히면 브라우저가 끝을 보낸다
+ * (sendBeacon, 화면이 닫히는 중에도 간다). 다시 보이면 새 기록을 연다. [선택 완료]는 열린 기록 번호를 넘겨 서버가 끝을 적는다.
+ * 잠깐 기다렸다 여는 것은 개발 모드의 효과 두 번 실행에 기록이 둘 생기지 않게 (채점 시간과 같은 방식).
+ */
+function useSetupSession(examId: number, enabled: boolean): () => number | null {
+  const session = useRef<number | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = () => {
+      const id = session.current;
+      session.current = null;
+      if (id !== null) navigator.sendBeacon("/prof/setup-session/end", JSON.stringify({ examId, sessionId: id }));
+    };
+    const start = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        startSetupSessionAction({ examId })
+          .then((r) => {
+            if (alive && document.visibilityState === "visible") session.current = r.sessionId;
+            else if (r.sessionId !== null) navigator.sendBeacon("/prof/setup-session/end", JSON.stringify({ examId, sessionId: r.sessionId }));
+          })
+          .catch(() => {}); // 기록을 못 열어도 설정은 된다
+      }, 300);
+    };
+    const onVisibility = () => (document.visibilityState === "visible" ? start() : (clearTimeout(timer), end()));
+    if (document.visibilityState === "visible") start();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", end);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", end);
+      end();
+    };
+  }, [examId, enabled]);
+  return useCallback(() => session.current, []);
+}
+
+export function SetupForm({
+  examId,
+  status,
+  initial,
+  rules,
+  unfinishedAttempts,
+  children,
+}: {
+  examId: number;
+  status: ExamStatus;
+  initial: SetupDoc;
+  rules: Rulebook;
+  unfinishedAttempts: number;
+  children?: React.ReactNode;
+}) {
   const [form, setForm] = useState<DocF>(() => toForm(initial));
   const [saved, setSaved] = useState<SetupDoc>(initial);
   const [result, setResult] = useState<SetupActionResult | null>(null);
@@ -137,6 +194,7 @@ export function SetupForm({ examId, status, initial, rules }: { examId: number; 
   const valid = useMemo(() => parseSetupDoc(doc) !== null, [doc]);
   const missing = useMemo(() => missingForSelection(doc, rules), [doc, rules]);
   const dirty = JSON.stringify(doc) !== JSON.stringify(saved);
+  const setupSessionId = useSetupSession(examId, status === "draft");
 
   // 저장하지 않고 화면을 떠나려 하면 브라우저가 한 번 묻는다.
   useEffect(() => {
@@ -175,8 +233,11 @@ export function SetupForm({ examId, status, initial, rules }: { examId: number; 
         save();
       }}
     >
+      <StatusPanel examId={examId} status={status} unfinishedAttempts={unfinishedAttempts} dirty={dirty} setupSessionId={setupSessionId} />
       {status === "checking" && <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">{profText.lockedChecking}</p>}
       {!editable && <p className="rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{profText.lockedReady(profText.examStatus[status])}</p>}
+
+      {children}
 
       <section className="flex flex-wrap items-end gap-4 rounded-lg border border-zinc-200 bg-white p-5">
         <label className="flex min-w-64 flex-1 flex-col gap-1 text-sm">
@@ -565,21 +626,6 @@ function TypeGuide() {
 }
 
 function MissingBox({ missing }: { missing: Missing[] }) {
-  const M = profText.missing;
-  const line = (m: Missing) => {
-    switch (m.kind) {
-      case "no_questions":
-        return M.no_questions();
-      case "no_subquestions":
-        return M.no_subquestions(m.q);
-      case "rubric_incomplete":
-        return M.rubric_incomplete(m.q, m.s, m.r);
-      case "followup_kind_not_allowed":
-        return M.followup_kind_not_allowed(m.q, m.s, m.f, profText.bundleNames[m.bundle], profText.followupKinds[m.followupKind]);
-      default:
-        return M[m.kind](m.q, m.s);
-    }
-  };
   return (
     <section className="rounded-lg border border-zinc-200 bg-white p-5 text-sm">
       <h2 className="mb-2 font-semibold">{profText.missingTitle}</h2>
@@ -588,7 +634,7 @@ function MissingBox({ missing }: { missing: Missing[] }) {
       ) : (
         <ul className="list-disc pl-5 text-zinc-700">
           {missing.map((m, i) => (
-            <li key={i}>{line(m)}</li>
+            <li key={i}>{profText.missingLine(m)}</li>
           ))}
         </ul>
       )}

@@ -195,12 +195,12 @@ export function missingForSelection(doc: SetupDoc, rules: Rulebook): Missing[] {
   return out;
 }
 
-export type SetupSaveFailure = "not_found" | "invalid" | "locked" | "stale" | "leak_checked";
+export type SetupSaveFailure = "not_found" | "invalid" | "locked" | "stale" | "leak_checked" | "followup_kind";
 export type SetupSaveResult = { ok: true } | { ok: false; reason: SetupSaveFailure };
 
 export type SetupRepo = {
-  /** 교수의 로그인 정보로 보이는 시험의 상태. 안 보이면 null. */
-  findExam(examId: number): Promise<{ status: ExamStatus } | null>;
+  /** 교수의 로그인 정보로 보이는 시험의 상태와 그 시험이 쓰는 규칙표. 안 보이면 null. */
+  findExam(examId: number): Promise<{ status: ExamStatus; rules: Rulebook } | null>;
   /** 지금 저장된 설정 (교수의 로그인 정보로 읽는다). 점검 중 비교용. */
   loadDoc(examId: number): Promise<SetupDoc>;
   /** save_exam_setup 한 번. DB가 막으면 이유를 돌려준다 (상태가 그새 바뀜 → locked, 번호가 그새 사라짐 → stale). */
@@ -223,6 +223,9 @@ export async function saveSetupCore(input: { examId: unknown; doc: unknown }, re
     if (doc.questions.some((q) => q.subquestions.some((s) => s.bundle === null))) return { ok: false, reason: "invalid" };
     const current = await repo.loadDoc(examId);
     if (!sameExceptBundles(current, doc)) return { ok: false, reason: "locked" };
+    // 점검 중에는 공통 확인 질문을 고칠 수 없다. 새 묶음이 이미 저장된 질문의 유형을 허용하지 않으면(B → A인데 조건 변화 질문)
+    // 교수가 바로잡을 길이 없으므로 받지 않는다. [다시 고치기]로 돌아가 질문을 고친 뒤 바꾼다.
+    if (missingForSelection(doc, exam.rules).some((m) => m.kind === "followup_kind_not_allowed")) return { ok: false, reason: "followup_kind" };
     return repo.save(examId, doc, true);
   }
   return { ok: false, reason: "locked" };

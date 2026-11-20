@@ -5,8 +5,10 @@ import { getExamRoster } from "@/lib/professor/read";
 
 import { NotFound, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
+import { IssueCodes } from "./issue-codes";
 
-// S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서). 신호 개수(확인 답 일치·거절·신고)는 C-5 4에서 더한다.
+// S5 학생 목록: 가명으로. 기본 정렬은 하지 않는다 (코드 발급 순서. 발급할 때 섞어서 넣으므로 학번 순서가 드러나지 않는다).
+// 응시 코드 발급도 여기서 한다 (채점 중 전까지). 신호 개수(확인 답 일치·거절·신고)는 C-5 4에서 더한다.
 export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
   return (
     <main className="flex flex-1 flex-col bg-zinc-50">
@@ -39,6 +41,7 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
         <h1 className="text-2xl font-semibold">{exam.title}</h1>
         <span className="text-sm text-zinc-500">{profText.examStatus[exam.status]}</span>
       </header>
+      {exam.status !== "grading" && exam.status !== "graded" && <IssueCodes examId={exam.id} examTitle={exam.title} />}
       <h2 className="text-lg font-semibold">{profText.rosterTitle}</h2>
       {attempts.length === 0 ? (
         <p className="text-zinc-500">{profText.noAttempts}</p>
@@ -47,6 +50,7 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
           <thead className="bg-zinc-100 text-zinc-600">
             <tr>
               <th className="px-4 py-2 font-medium">{profText.pseudonym}</th>
+              <th className="px-4 py-2 font-medium">{profText.accessCode}</th>
               <th className="px-4 py-2 font-medium">{profText.attemptStatusLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.languageLabel}</th>
               <th className="px-4 py-2 font-medium">{profText.scoredLabel}</th>
@@ -60,6 +64,7 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
                     {a.pseudonym}
                   </Link>
                 </td>
+                <td className="px-4 py-2 font-mono text-zinc-600">{a.accessCode}</td>
                 <td className="px-4 py-2">{profText.attemptStatus[a.status]}</td>
                 <td className="px-4 py-2">{a.language ? profText.language[a.language] : "—"}</td>
                 <td className="px-4 py-2">{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
