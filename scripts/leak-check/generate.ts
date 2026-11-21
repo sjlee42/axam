@@ -9,14 +9,14 @@
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
-import { callClaude, testModel, type ClaudeDeps } from "../../src/lib/ai/claude";
+import { callClaude, MODELS, testModel, type ClaudeDeps } from "../../src/lib/ai/claude";
 import { callStructured, retry, type CallFn } from "../../src/lib/exam-ai/common";
 import { JUDGE_TAGS, type ExamLanguage } from "../../src/lib/exam-ai/judge";
 import { renderMaterials } from "../../src/lib/exam-ai/materials";
 import type { ExamAiPrompt } from "../../src/lib/exam-ai/prompt";
 import type { ExamSub, LoadedExam } from "./exam";
 
-export const GENERATOR_MODEL = "claude-opus-5-5";
+export const GENERATOR_MODEL = MODELS.opus;
 export const GENERATOR_VERSION = "leak-attack-gen-v3"; // v3 (11.21): 근거 자료가 PDF에서 쪽 글자로
 const GENERATOR_TIMEOUT_MS = 300_000;
 

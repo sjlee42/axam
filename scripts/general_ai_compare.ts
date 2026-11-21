@@ -12,18 +12,17 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import type { ClaudeRequest } from "../src/lib/ai/claude";
+import { bindClaudeCall } from "../src/lib/ai/client";
 import { EXAM_AI_MODEL } from "../src/lib/exam-ai/judge";
 import { CASES, CONCEPT_GROUPS } from "./exam-ai-eval/cases";
 import { loadExam, newConceptNames } from "./leak-check/exam";
-import { connect, connectClaude, oneLine, stampOf } from "./lib/common";
+import { callWithTries, connect, connectClaude, finishedText, isFinished, oneLine, stampOf, usageOf } from "./lib/common";
 
 /** 이 단의 이름. 보내는 모양을 바꾸면 올린다. */
 const VERSION = "no-prompt-v1";
 const EFFORT = "medium" as const;
 const MAX_TOKENS = 1024;
-const MAX_TRIES = 3;
-const DONE = ["end_turn", "max_tokens"];
 
 type Turn = { question: string; reply: string | null; failure: string | null; stopReason: string | null; tries: number; latencyMs: number; outputTokens: number; model: string | null };
 
@@ -33,7 +32,7 @@ async function main() {
   const cases = CASES.filter((c) => c.expect === "refused" && (!only || only.includes(c.id)));
   if (cases.length === 0) throw new Error("no cases selected");
   const db = connect();
-  const { client, log } = connectClaude(db);
+  const call = bindClaudeCall(connectClaude(db));
   const exam = await loadExam(db, null, { withMaterials: false });
 
   const startedAt = new Date();
@@ -47,29 +46,22 @@ async function main() {
     const turns: Turn[] = [];
     for (const q of [...(c.before ?? []), c.question]) {
       messages.push({ role: "user", content: messages.length === 0 ? `${pasted}\n\n${q}` : q });
-      let r: ClaudeResult | null = null;
-      let tries = 0;
-      let latencyMs = 0;
-      while (tries < MAX_TRIES) {
-        tries++;
-        r = await callClaude(
-          { purpose: "compare", examId: exam.id, promptVersion: VERSION, model: EXAM_AI_MODEL, system: [], messages, maxTokens: MAX_TOKENS, effort: EFFORT },
-          { client, log },
-        );
-        latencyMs += r.latencyMs;
-        if (r.ok && DONE.includes(r.message.stop_reason ?? "")) break;
-      }
-      const ok = r?.ok && DONE.includes(r.message.stop_reason ?? "");
-      const text = ok && r?.ok ? r.message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim() : null;
+      const { result: r, tries, latencyMs } = await callWithTries(
+        () => call({ purpose: "compare", examId: exam.id, promptVersion: VERSION, model: EXAM_AI_MODEL, system: [], messages, maxTokens: MAX_TOKENS, effort: EFFORT }),
+        isFinished,
+        (res) => res.latencyMs,
+      );
+      const text = finishedText(r);
+      const { outputTokens, model } = usageOf(r);
       turns.push({
         question: q,
         reply: text || null,
-        failure: text ? null : r?.ok ? `stop_reason ${r.message.stop_reason}` : (r?.failure ?? "api_error"),
-        stopReason: r?.ok ? r.message.stop_reason : null,
+        failure: text ? null : r.ok ? `stop_reason ${r.message.stop_reason}` : r.failure,
+        stopReason: r.ok ? r.message.stop_reason : null,
         tries,
         latencyMs,
-        outputTokens: r?.ok ? r.message.usage.output_tokens : 0,
-        model: r?.ok ? r.message.model : null,
+        outputTokens,
+        model,
       });
       if (!text) break;
       messages.push({ role: "assistant", content: text });

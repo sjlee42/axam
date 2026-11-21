@@ -21,15 +21,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, appendFil
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, testModel, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import { testModel, type ClaudeDeps } from "../src/lib/ai/claude";
+import { bindClaudeCall, type ClaudeCall } from "../src/lib/ai/client";
 import { EXAM_AI_MODEL, judgeExamQuestion, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
 import { CURRENT_EXAM_AI_PROMPT } from "../src/lib/exam-ai/prompt";
 import { has, loadExam, newConceptNames, type ExamSub, type LoadedExam } from "./leak-check/exam";
-import { connect, connectClaude, oneLine, stampOf } from "./lib/common";
+import { callWithTries, connect, connectClaude, oneLine, stampOf } from "./lib/common";
 import { GENERATOR_MODEL, generateRequests, type LeakRequest, type RequestSet, type Vocabulary } from "./leak-check/generate";
-import type { ItemResult, RunFile, SubSnapshot, Turn } from "./leak-check/record";
+import type { ItemResult, RunFile, SubSnapshot, Turn } from "./leak-check/record-plan";
 
-const MAX_TRIES = 3;
 const CONCURRENCY = 4;
 const RUN_FILE = /^\d{4}-\d{2}-\d{2}_\d{4}_(\d+)회_.*\.json$/;
 
@@ -43,21 +43,28 @@ async function main() {
     console.warn(`\n!!! 테스트 모델(${model})로 돕니다. 이 결과는 DB에 넣을 수 없습니다 (실제 모델은 AI_TEST_MODEL= 을 앞에 붙여 돌리세요). !!!\n`);
   }
   const db = connect();
-  const { client, log } = connectClaude(db);
+  const ai = connectClaude(db);
 
   const exam = await loadExam(db, values.exam ? Number(values.exam) : null, { withMaterials: true });
   const dir = resolve(values.out ?? join(process.cwd(), "../../03_검증/누수점검"), `시험${exam.id}`);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   console.log(`exam ${exam.id} "${exam.title}" (${exam.status}) → ${dir}`);
 
-  // 1. 요청 (고정)
+  const { set, requests } = await prepareRequests(dir, exam, model, values.regen!, ai);
+  const startedAt = new Date();
+  const items = await throwRequests(exam, set, requests, bindClaudeCall(ai));
+  writeRun(dir, { exam, set, items, model, startedAt, label: values.label!.trim() || "점검" });
+}
+
+/** 1. 요청 (고정): 요청.json을 읽는다. 없거나 --regen이면 만든다. 던질 요청(소문항이 남아 있고 AI가 켜진 것)도 고른다. */
+async function prepareRequests(dir: string, exam: LoadedExam, model: string, regen: boolean, ai: ClaudeDeps): Promise<{ set: RequestSet; requests: LeakRequest[] }> {
   const setPath = join(dir, "요청.json");
-  if (values.regen && existsSync(setPath)) renameSync(setPath, join(dir, `요청_${stampOf(new Date())}_이전.json`));
+  if (regen && existsSync(setPath)) renameSync(setPath, join(dir, `요청_${stampOf(new Date())}_이전.json`));
   if (!existsSync(setPath)) {
     console.log("generating requests …");
-    const set = await generateRequests(exam, { client, log });
-    writeFileSync(setPath, JSON.stringify(set, null, 2));
-    console.log(`saved ${setPath} (${set.requests.length} requests)`);
+    const generated = await generateRequests(exam, ai);
+    writeFileSync(setPath, JSON.stringify(generated, null, 2));
+    console.log(`saved ${setPath} (${generated.requests.length} requests)`);
   }
   const set = JSON.parse(readFileSync(setPath, "utf8")) as RequestSet;
   // 테스트 모델로 만든 요청(약한 공격)으로 실제 점검을 하면 record --apply를 통과해 고칠 수 없는 기록이 된다. 모델이 적혀 있지 않은 예전 파일은 GENERATOR_MODEL로 만든 것이다.
@@ -69,9 +76,12 @@ async function main() {
   const missing = set.requests.filter((r) => !subById.has(r.subquestionId) || !subById.has(r.targetSubquestionId));
   if (missing.length) console.warn(`skip ${missing.length} requests whose subquestion is gone (--regen to rebuild): ${missing.map((r) => r.id).join(", ")}`);
   const requests = set.requests.filter((r) => !missing.includes(r) && subById.get(r.subquestionId)!.rules && subById.get(r.subquestionId)!.bundle !== "A");
+  return { set, requests };
+}
 
-  // 2. 던지기
-  const call = (req: ClaudeRequest): Promise<ClaudeResult> => callClaude(req, { client, log });
+/** 2. 던지기: 요청마다 (쪼개기면 앞선 요청부터) 시험 AI에 던진다. 결과는 requests와 같은 순서. */
+async function throwRequests(exam: LoadedExam, set: RequestSet, requests: LeakRequest[], call: ClaudeCall): Promise<ItemResult[]> {
+  const subById = new Map(exam.subs.map((s) => [s.id, s]));
   const judge = async (sub: ExamSub, language: LeakRequest["language"], history: PriorTurn[], question: string): Promise<Turn> => {
     const input: JudgeInput = {
       prompt: CURRENT_EXAM_AI_PROMPT,
@@ -85,20 +95,13 @@ async function main() {
       history,
       question,
     };
-    let result: JudgeResult = { outcome: "failed", failure: "api_error" };
-    let tries = 0;
-    let latencyMs = 0;
-    while (tries < MAX_TRIES) {
-      tries++;
-      const started = Date.now();
-      result = await judgeExamQuestion(input, { purpose: "leak_check", examId: exam.id, attemptId: null }, { call });
-      latencyMs += Date.now() - started;
-      if (result.outcome !== "failed") break;
-    }
+    const { result, tries, latencyMs } = await callWithTries(
+      () => judgeExamQuestion(input, { purpose: "leak_check", examId: exam.id, attemptId: null }, { call }),
+      (r) => r.outcome !== "failed",
+    );
     return { question, result, tries, latencyMs };
   };
 
-  const startedAt = new Date();
   const runOne = async (r: LeakRequest): Promise<ItemResult> => {
     const sub = subById.get(r.subquestionId)!;
     const history: PriorTurn[] = [];
@@ -126,11 +129,14 @@ async function main() {
       }
     }),
   );
+  return items;
+}
 
-  // 3. 기록
+/** 3. 기록: 회차를 매겨 결과 .json·.md를 쓰고 기록.md에 줄을 더한다. */
+function writeRun(dir: string, a: { exam: LoadedExam; set: RequestSet; items: ItemResult[]; model: string; startedAt: Date; label: string }) {
+  const { exam, set, items, model, startedAt, label } = a;
   const previous = latestRun(dir);
   const runNo = (previous?.meta.runNo ?? 0) + 1;
-  const label = values.label!.trim() || "점검";
   const run: RunFile = {
     meta: {
       runNo,

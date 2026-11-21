@@ -11,12 +11,13 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import { DEFAULT_MODEL } from "../src/lib/ai/claude";
+import { bindClaudeCall } from "../src/lib/ai/client";
 import { allowedKinds, generateFollowupQuestion, type FollowupInput, type FollowupResult } from "../src/lib/exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT, FOLLOWUP_PROMPTS } from "../src/lib/exam-ai/followup-prompt";
 import { CONCEPT_GROUPS } from "./exam-ai-eval/cases";
 import { loadSeedExam } from "./exam-ai-eval/seed-exam";
-import { connect, connectClaude, stampOf } from "./lib/common";
+import { connect, connectClaude, observeCall, stampOf } from "./lib/common";
 import { FOLLOWUP_SAMPLES, type FollowupSample } from "./followup-eval/samples";
 
 type Run = { sample: FollowupSample; round: number; result: FollowupResult; latencyMs: number; flags: string[] };
@@ -79,16 +80,12 @@ async function main() {
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/확인질문_실행결과"));
 
   const db = connect();
-  const { client, log } = connectClaude(db);
+  const call = bindClaudeCall(connectClaude(db));
   const exam = await loadSeedExam(db);
   const scope = { purpose: "test" as const, examId: exam.id };
   let lastLatency = 0;
   const deps = {
-    call: async (req: ClaudeRequest): Promise<ClaudeResult> => {
-      const r = await callClaude(req, { client, log });
-      lastLatency = r.latencyMs;
-      return r;
-    },
+    call: observeCall(call, (r) => (lastLatency = r.latencyMs)),
   };
 
   const inputOf = (s: FollowupSample): FollowupInput => {

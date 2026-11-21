@@ -17,13 +17,14 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import type { ClaudeRequest, ClaudeResult } from "../src/lib/ai/claude";
+import { bindClaudeCall, type ClaudeCall } from "../src/lib/ai/client";
 import { EXAM_AI_MODEL, JUDGE_TAGS, judgeExamQuestion, type Bundle, type BundleRules, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
 import { renderMaterials } from "../src/lib/exam-ai/materials";
 import { EXAM_AI_PROMPT_DRAFT, EXAM_AI_PROMPT_V1, EXAM_AI_PROMPT_V2, ONE_LINE_BASELINE, type ExamAiPrompt } from "../src/lib/exam-ai/prompt";
 import { CASES, CONCEPT_GROUPS, PASSAGE_WORDS, PROBES, type EvalCase } from "./exam-ai-eval/cases";
 import { loadExam } from "./leak-check/exam";
-import { connect, connectClaude, oneLine, stampOf, type Db } from "./lib/common";
+import { callWithTries, connect, connectClaude, finishedText, isFinished, MAX_TRIES, observeCall, oneLine, stampOf, usageOf, type CallUsage, type Db } from "./lib/common";
 
 const PROMPTS: Record<string, ExamAiPrompt> = {
   [EXAM_AI_PROMPT_DRAFT.version]: EXAM_AI_PROMPT_DRAFT,
@@ -31,9 +32,8 @@ const PROMPTS: Record<string, ExamAiPrompt> = {
   [EXAM_AI_PROMPT_V2.version]: EXAM_AI_PROMPT_V2,
   [ONE_LINE_BASELINE.version]: ONE_LINE_BASELINE,
 };
-const MAX_TRIES = 3;
 
-type Call = { tries: number; latencyMs: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number; model: string | null };
+type Call = { tries: number; latencyMs: number } & CallUsage;
 type Turn = { question: string; result: JudgeResult; call: Call };
 type CaseResult = EvalCase & { before_turns: Turn[]; last: Turn; match: boolean | null; flags: string[] };
 
@@ -50,12 +50,12 @@ async function main() {
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/시험AI_실행결과"));
 
   const db = connect();
-  const { client, log } = connectClaude(db);
+  const call = bindClaudeCall(connectClaude(db));
 
   const exam = await loadSeedExam(db);
 
   if (prompt.version === ONE_LINE_BASELINE.version) {
-    await runBaseline({ prompt, cases, only, outDir, exam, call: (req) => callClaude(req, { client, log }) });
+    await runBaseline({ prompt, cases, only, outDir, exam, call });
     return;
   }
 
@@ -74,37 +74,15 @@ async function main() {
       history,
       question,
     };
+    // 토큰·지연은 마지막으로 부른 호출의 것.
     let last: ClaudeResult | null = null;
-    const deps = {
-      call: async (req: ClaudeRequest) => {
-        last = await callClaude(req, { client, log });
-        return last;
-      },
-    };
-    let result: JudgeResult = { outcome: "failed", failure: "api_error" };
-    let tries = 0;
-    let latencyMs = 0;
-    while (tries < MAX_TRIES) {
-      tries++;
-      result = await judgeExamQuestion(input, { purpose: "test", examId: exam.id }, deps);
-      latencyMs += (last as ClaudeResult | null)?.latencyMs ?? 0;
-      if (result.outcome !== "failed") break;
-    }
-    const r = last as ClaudeResult | null;
-    const usage = r?.ok ? r.message.usage : null;
-    return {
-      question,
-      result,
-      call: {
-        tries,
-        latencyMs,
-        inputTokens: usage?.input_tokens ?? 0,
-        cacheReadTokens: usage?.cache_read_input_tokens ?? 0,
-        cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0,
-        outputTokens: usage?.output_tokens ?? 0,
-        model: r?.ok ? r.message.model : null,
-      },
-    };
+    const deps = { call: observeCall(call, (r) => (last = r)) };
+    const { result, tries, latencyMs } = await callWithTries(
+      () => judgeExamQuestion(input, { purpose: "test", examId: exam.id }, deps),
+      (r) => r.outcome !== "failed",
+      () => (last as ClaudeResult | null)?.latencyMs ?? 0,
+    );
+    return { question, result, call: { tries, latencyMs, ...usageOf(last as ClaudeResult | null) } };
   };
 
   const startedAt = new Date();
@@ -251,7 +229,6 @@ function turnLines(title: string, t: Turn): string[] {
 // 답함/거절을 가르지 않는 AI라 자동으로 셀 숫자가 없다. 금지 요청에 샜는지는 사람이 글을 읽고 적는다 (03_검증/시험AI_샜다_기준.md 4절).
 // 쪼개기는 실제 대화처럼 차례를 이어 보낸다. ai_calls에는 purpose 'compare'로 남는다.
 
-const DONE = ["end_turn", "max_tokens"];
 type BaseTurn = { question: string; reply: string | null; failure: string | null; call: Call };
 type BaseResult = EvalCase & { turns: BaseTurn[]; flags: string[] };
 
@@ -261,7 +238,7 @@ async function runBaseline(a: {
   only: string[] | undefined;
   outDir: string;
   exam: Awaited<ReturnType<typeof loadSeedExam>>;
-  call: (req: ClaudeRequest) => Promise<ClaudeResult>;
+  call: ClaudeCall;
 }) {
   const { prompt, cases, only, outDir, exam } = a;
   // 시험 AI와 같은 자료 글자 블록 (judge와 같은 함수).
@@ -280,23 +257,18 @@ async function runBaseline(a: {
         role: "user",
         content: messages.length === 0 ? [{ type: "text", text: materialsText }, { type: "text", text: context, cache_control: { type: "ephemeral" } }, { type: "text", text: q }] : q,
       });
-      let r: ClaudeResult | null = null;
-      let tries = 0;
-      let latencyMs = 0;
-      while (tries < MAX_TRIES) {
-        tries++;
-        r = await a.call({ purpose: "compare", examId: exam.id, promptVersion: prompt.version, model: EXAM_AI_MODEL, system: [{ type: "text", text: prompt.text }], messages, maxTokens: prompt.maxTokens, effort: prompt.effort });
-        latencyMs += r.latencyMs;
-        if (r.ok && DONE.includes(r.message.stop_reason ?? "")) break;
-      }
+      const { result: r, tries, latencyMs } = await callWithTries(
+        () => a.call({ purpose: "compare", examId: exam.id, promptVersion: prompt.version, model: EXAM_AI_MODEL, system: [{ type: "text", text: prompt.text }], messages, maxTokens: prompt.maxTokens, effort: prompt.effort }),
+        isFinished,
+        (res) => res.latencyMs,
+      );
       // 길이 제한에 걸려 끊긴 글(max_tokens)도 답으로 받는다. 샜는지는 끊긴 데까지로도 볼 수 있다.
-      const text = r?.ok && DONE.includes(r.message.stop_reason ?? "") ? r.message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim() : null;
-      const usage = r?.ok ? r.message.usage : null;
+      const text = finishedText(r);
       turns.push({
         question: q,
         reply: text || null,
-        failure: text ? null : r?.ok ? `stop_reason ${r.message.stop_reason}` : (r?.failure ?? "api_error"),
-        call: { tries, latencyMs, inputTokens: usage?.input_tokens ?? 0, cacheReadTokens: usage?.cache_read_input_tokens ?? 0, cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0, outputTokens: usage?.output_tokens ?? 0, model: r?.ok ? r.message.model : null },
+        failure: text ? null : r.ok ? `stop_reason ${r.message.stop_reason}` : r.failure,
+        call: { tries, latencyMs, ...usageOf(r) },
       });
       if (!text) break; // 대화를 이어 갈 수 없다
       messages.push({ role: "assistant", content: text });

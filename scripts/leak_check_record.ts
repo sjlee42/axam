@@ -5,7 +5,7 @@
 //     true(샜다)·false(안 샜다)로 채운 뒤에 넣는다. 자동 표시(hints)는 넣지 않는다.
 //   * 기본은 dry-run: 원격 DB를 읽기만 하고 넣을 줄을 요약해 찍는다. --apply일 때만 DB 함수 record_leak_check로 한 번에 넣는다.
 //     넣은 줄은 고치거나 지울 수 없다.
-//   * 샜는지 미정인 요청, 장애로 끝난 요청, 이미 넣은 결과가 하나라도 있으면 아무것도 넣지 않고 그 줄을 알려 준다 (scripts/leak-check/record.ts).
+//   * 샜는지 미정인 요청, 장애로 끝난 요청, 이미 넣은 결과가 하나라도 있으면 아무것도 넣지 않고 그 줄을 알려 준다 (scripts/leak-check/record-plan.ts).
 //   * 결과 파일의 모델이 시험 AI 모델(EXAM_AI_MODEL)과 다르면(로컬 AI_TEST_MODEL로 돈 점검) --apply는 넣지 않고, dry-run은 경고만 한다.
 //   * 서버 열쇠 값은 찍지 않는다.
 
@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 
 import { EXAM_AI_MODEL } from "../src/lib/exam-ai/judge";
 import { loadExam } from "./leak-check/exam";
-import { planLeakRecord, summarize, type ExistingRun, type RunFile } from "./leak-check/record";
+import { planLeakRecord, summarize, type ExistingRun, type RunFile } from "./leak-check/record-plan";
 import { connect } from "./lib/common";
 
 const RUN_FILE = /^\d{4}-\d{2}-\d{2}_\d{4}_\d+회_.*\.json$/;

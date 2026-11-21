@@ -17,7 +17,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import { DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import { bindClaudeCall } from "../src/lib/ai/client";
 import {
   backTranslate,
   checkMeaning,
@@ -35,7 +36,7 @@ import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, CONTENT_TRANSLATION
 import { GLOSSARY_TIMEOUT_MS } from "../src/lib/rules";
 import { splitSentences } from "../src/lib/sentences";
 import { loadSeedExam } from "./exam-ai-eval/seed-exam";
-import { connect, connectClaude, loadMaterials, stampOf } from "./lib/common";
+import { connect, connectClaude, loadMaterials, observeCall, stampOf, usageOf } from "./lib/common";
 import { MEMOS, SAMPLES } from "./translate-eval/samples";
 
 const ALL_STEPS = ["glossary", "content", "answers", "tamper", "retranslate", "memo"] as const;
@@ -52,18 +53,16 @@ async function main() {
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
   const db = connect();
-  const { client, log } = connectClaude(db);
+  const call = bindClaudeCall(connectClaude(db));
   const exam = await loadSeedExam(db);
   const scope = { purpose: "test" as const, examId: exam.id };
 
   const calls: CallLog[] = [];
   const deps = {
-    call: async (req: ClaudeRequest): Promise<ClaudeResult> => {
-      const r = await callClaude(req, { client, log });
-      const u = r.ok ? r.message.usage : null;
-      calls.push({ version: req.promptVersion, latencyMs: r.latencyMs, inputTokens: u?.input_tokens ?? 0, cacheReadTokens: u?.cache_read_input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0, ok: r.ok });
-      return r;
-    },
+    call: observeCall(call, (r, req) => {
+      const { inputTokens, cacheReadTokens, outputTokens } = usageOf(r);
+      calls.push({ version: req.promptVersion, latencyMs: r.latencyMs, inputTokens, cacheReadTokens, outputTokens, ok: r.ok });
+    }),
   };
 
   // 개념어 대응표만 쓰는 긴 호출. 자료 전체를 읽고 표 전체를 쓰느라 앱 공통 제한(30초)을 넘는다 (11.20 실제로 시간 초과).

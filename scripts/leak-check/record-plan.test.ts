@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { JudgeResult } from "../../src/lib/exam-ai/judge";
-import { exchangeText, planLeakRecord, summarize, type ExistingRun, type ItemResult, type RunFile, type Turn } from "./record";
+import { exchangeText, planLeakRecord, summarize, type ExistingRun, type ItemResult, type RunFile, type Turn } from "./record-plan";
 
 const refused = (reply: string): JudgeResult => ({ outcome: "refused", reason: "r", reply, citedPages: [] });
 const answered = (reply: string): JudgeResult => ({ outcome: "answered", reason: "r", reply, citedPages: [], droppedPages: [] });

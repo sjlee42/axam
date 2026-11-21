@@ -25,11 +25,18 @@ import type {
 import { AI_TIMEOUT_MS } from "../rules";
 import type { TablesInsert } from "../supabase/database.types";
 
+/** 쓰는 Claude 모델 id. 용도별 모델 상수(DEFAULT_MODEL, EXAM_AI_MODEL, TRANSCRIBE_MODEL …)는 여기서 고른다. */
+export const MODELS = {
+  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+} as const;
+
 /**
  * 시험 AI 밖의 용도(확인 질문, 일치 판정, 하이라이트, 번역, 채점 기준 나누기)의 기본 모델. 아직 정하지 않은 값이다.
  * 시험 AI의 모델은 exam-ai/judge.ts의 EXAM_AI_MODEL이다.
  */
-export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_MODEL = MODELS.opus;
 
 /** ai_calls.purpose (DB check와 같은 목록). test·compare만 시험 없이 부를 수 있다. */
 export type AiPurpose =

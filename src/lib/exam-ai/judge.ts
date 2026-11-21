@@ -10,7 +10,7 @@
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
-import type { AiCallScope, AiFailure } from "../ai/claude";
+import { MODELS, type AiCallScope, type AiFailure } from "../ai/claude";
 import type { Database } from "../supabase/database.types";
 import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
 import { MATERIAL_TAGS, renderMaterials, type MaterialDoc } from "./materials";
@@ -21,7 +21,7 @@ import type { ExamAiPrompt } from "./prompt";
  * 모두 이 함수를 거치므로 같은 모델을 잰다. 바꾸면 지시문 버전도 올린다 (같은 지시문이라도 모델이 다르면 다른 시험 AI다).
  * Sonnet 5.5: 생각 끄기({type:"disabled"})는 400이다. 깊이는 effort로 조절한다. 안전 거절 대체는 fallbacks: "default".
  */
-export const EXAM_AI_MODEL = "claude-sonnet-5-5";
+export const EXAM_AI_MODEL = MODELS.sonnet;
 
 export type Bundle = Database["public"]["Enums"]["bundle"];
 export type ExamLanguage = Database["public"]["Enums"]["exam_language"];

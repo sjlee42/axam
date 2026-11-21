@@ -12,7 +12,8 @@ import { parseArgs } from "node:util";
 
 import { processAttemptCore, type AfterExamResult } from "../src/lib/after-exam-core";
 import { createAfterExamRepo } from "../src/lib/after-exam-repo";
-import { callClaude, testModel, type ClaudeRequest } from "../src/lib/ai/claude";
+import { testModel } from "../src/lib/ai/claude";
+import { bindClaudeCall } from "../src/lib/ai/client";
 import { classifySentences } from "../src/lib/exam-ai/highlight";
 import { CURRENT_HIGHLIGHT_PROMPT } from "../src/lib/exam-ai/highlight-prompt";
 import { judgeFollowupAnswer } from "../src/lib/exam-ai/verdict";
@@ -33,8 +34,7 @@ async function main() {
   const concurrency = Math.max(1, Number(values.concurrency) || 1);
 
   const db = connect();
-  const ai = connectClaude(db);
-  const call = (req: ClaudeRequest) => callClaude(req, ai);
+  const call = bindClaudeCall(connectClaude(db));
 
   let q = db.from("attempts").select("id, pseudonym").eq("exam_id", examId).eq("status", "completed").order("id");
   if (values.attempt) q = q.eq("id", Number(values.attempt));

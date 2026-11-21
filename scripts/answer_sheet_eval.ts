@@ -15,7 +15,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { callClaude, DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
+import { DEFAULT_MODEL } from "../src/lib/ai/claude";
+import { bindClaudeCall } from "../src/lib/ai/client";
 import { charSimilarity, classifySentences, COPY_THRESHOLD, findCopiedSentences } from "../src/lib/exam-ai/highlight";
 import { CURRENT_HIGHLIGHT_PROMPT } from "../src/lib/exam-ai/highlight-prompt";
 import { judgeFollowupAnswer, tallyVerdicts, type Verdict } from "../src/lib/exam-ai/verdict";
@@ -23,7 +24,7 @@ import { CURRENT_VERDICT_PROMPT } from "../src/lib/exam-ai/verdict-prompt";
 import { splitSentences } from "../src/lib/sentences";
 import { COPY_SAMPLES, HIGHLIGHT_SAMPLES, VERDICT_SAMPLES } from "./answer-sheet-eval/samples";
 import { loadSeedExam } from "./exam-ai-eval/seed-exam";
-import { connect, connectClaude, stampOf } from "./lib/common";
+import { connect, connectClaude, observeCall, stampOf } from "./lib/common";
 import { FOLLOWUP_SAMPLES, type FollowupSample } from "./followup-eval/samples";
 
 const ALL_STEPS = ["verdict", "highlight", "copy"] as const;
@@ -45,16 +46,12 @@ async function main() {
   const outDir = resolve(values.out ?? join(process.cwd(), "../../03_검증/답안지_실행결과"));
 
   const db = connect();
-  const { client, log } = connectClaude(db);
+  const call = bindClaudeCall(connectClaude(db));
   const exam = await loadSeedExam(db);
   const scope = { purpose: "test" as const, examId: exam.id };
   const latencies = new Map<string, number[]>();
   const deps = {
-    call: async (req: ClaudeRequest): Promise<ClaudeResult> => {
-      const r = await callClaude(req, { client, log });
-      latencies.set(req.promptVersion, [...(latencies.get(req.promptVersion) ?? []), r.latencyMs]);
-      return r;
-    },
+    call: observeCall(call, (r, req) => latencies.set(req.promptVersion, [...(latencies.get(req.promptVersion) ?? []), r.latencyMs])),
   };
   const sub = (s: FollowupSample) => exam.subquestions.find((q) => q.window === s.window)!;
   const numbered = (s: FollowupSample) => s.sentences.map((body, i) => ({ position: i + 1, body }));

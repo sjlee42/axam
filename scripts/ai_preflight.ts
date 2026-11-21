@@ -10,12 +10,12 @@
 
 import { parseArgs } from "node:util";
 
-import { callClaude } from "../src/lib/ai/claude";
+import { callClaude, MODELS } from "../src/lib/ai/claude";
 import { connect, connectClaude } from "./lib/common";
 
 async function main() {
   const { values } = parseArgs({ options: { model: { type: "string" } } });
-  const model = values.model || process.env.AI_TEST_MODEL || "claude-haiku-5-5";
+  const model = values.model || process.env.AI_TEST_MODEL || MODELS.haiku;
   const r = await callClaude(
     {
       purpose: "test",

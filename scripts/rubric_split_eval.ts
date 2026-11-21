@@ -6,10 +6,10 @@
 
 import { parseArgs } from "node:util";
 
-import { callClaude } from "../src/lib/ai/claude";
+import { bindClaudeCall } from "../src/lib/ai/client";
 import { splitRubric } from "../src/lib/exam-ai/rubric-split";
 import { RUBRIC_SPLIT_PROMPTS } from "../src/lib/exam-ai/rubric-split-prompt";
-import { connect, connectClaude } from "./lib/common";
+import { connect, connectClaude, observeCall } from "./lib/common";
 
 type Sample = { name: string; passage: string; prompt: string; sentence: string };
 
@@ -43,19 +43,13 @@ async function main() {
   const samples = only ? SAMPLES.filter((s) => only.includes(s.name)) : SAMPLES;
   if (samples.length === 0) throw new Error(`no samples (known: ${SAMPLES.map((s) => s.name).join(", ")})`);
 
-  const deps = connectClaude(connect());
+  const call = bindClaudeCall(connectClaude(connect()));
   for (const s of samples) {
     let latencyMs = 0;
     const result = await splitRubric(
       { prompt, sentence: s.sentence, passage: s.passage, subquestionPrompt: s.prompt },
       { purpose: "test", examId: null },
-      {
-        call: async (req) => {
-          const r = await callClaude(req, deps);
-          latencyMs = r.latencyMs;
-          return r;
-        },
-      },
+      { call: observeCall(call, (r) => (latencyMs = r.latencyMs)) },
     );
     console.log(JSON.stringify({ sample: s.name, prompt: prompt.version, latencyMs, sentence: s.sentence, result }, null, 2));
   }

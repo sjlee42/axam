@@ -9,11 +9,12 @@
 
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
+import { MODELS } from "../ai/claude";
 import { callStructured, type CallFn } from "./common";
 import { TRANSCRIBE_PROMPT } from "./transcribe-prompt";
 
 /** 옮기기 모델 (사용자 결정, 11.21: 정확도 우선 Opus 5.5, effort low). 바꾸면 converted_by가 달라진다. */
-export const TRANSCRIBE_MODEL = "claude-opus-5-5";
+export const TRANSCRIBE_MODEL = MODELS.opus;
 
 /** 한 묶음의 쪽 수 상한. */
 export const TRANSCRIBE_BATCH_PAGES = 4;
