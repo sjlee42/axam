@@ -32,7 +32,6 @@ export const statusText = {
   },
   blockersTitle: "넘어가기 전에 갖출 것",
   blockers: {
-    no_materials: "강의자료를 하나 이상 올려 주세요 (A 묶음만 있는 시험은 없어도 됩니다).",
     material_without_pages: (f: string) => `강의자료 ${f}에 쪽 정보가 없습니다. 지우고 다시 올려 주세요.`,
     materials_not_converted: "글자로 다 옮기지 않은 강의자료가 있습니다. 강의자료 칸에서 옮기기를 끝내 주세요.",
     translations_missing: (lang: string, n: number) => `${lang} 번역이 ${n}개 빠졌습니다 (제시문·질문·범위 안내·공통 확인 질문).`,

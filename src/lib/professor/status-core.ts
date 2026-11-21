@@ -47,7 +47,6 @@ export const UNFINISHED: readonly AttemptStatus[] = ["in_progress", "followup", 
 
 export type Blocker =
   | { kind: "setup"; missing: Missing }
-  | { kind: "no_materials" }
   | { kind: "material_without_pages"; fileName: string }
   /** 글자로 다 옮기지 않은(body null인 쪽이 있는) 강의자료가 있다. DB(change_exam_status)도 같은 것을 막는다. */
   | { kind: "materials_not_converted" }
@@ -72,9 +71,7 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
     case "finalize": {
       // [최종 완료]도 다시 본다: 점검 중에 묶음을 바꿨을 수 있다 (A로 바꾸면 조건 변화 공통 질문이 안 맞는다).
       const out: Blocker[] = missingForSelection(r.doc, r.rules).map((missing) => ({ kind: "setup", missing }));
-      // 시험 AI가 답하는 범위는 근거 자료 + 제시문이다(FRD 4절). 모든 소문항이 A(AI 꺼짐)면 근거 자료 없이도 된다.
-      const aiOn = r.doc.questions.some((q) => q.subquestions.some((s) => s.bundle !== "A"));
-      if (aiOn && r.materials.length === 0) out.push({ kind: "no_materials" });
+      // 강의자료는 없어도 된다 (11.21): 팀 프로젝트 회고처럼 근거 자료가 없는 시험은 시험 AI가 제시문만으로 답한다.
       for (const m of r.materials) if (m.pages === 0) out.push({ kind: "material_without_pages", fileName: m.fileName });
       if (r.materials.some((m) => m.pages > 0 && m.converted < m.pages)) out.push({ kind: "materials_not_converted" });
       return out;

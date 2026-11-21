@@ -123,8 +123,6 @@ function Result({ outcome }: { outcome: Outcome }) {
     switch (b.kind) {
       case "setup":
         return profText.missingLine(b.missing);
-      case "no_materials":
-        return B.no_materials;
       case "material_without_pages":
         return B.material_without_pages(b.fileName);
       case "materials_not_converted":

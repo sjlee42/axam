@@ -107,8 +107,9 @@ const OUTPUT_SCHEMA = {
 } as const;
 
 export async function judgeExamQuestion(input: JudgeInput, scope: JudgeScope, deps: JudgeDeps): Promise<JudgeResult> {
-  // 자료 없이 답하지 않는다 (약속_강의자료글자 0절). 자료가 없거나 쪽이 0개인 자료가 오면 부르지 않고 실패로.
-  if (input.materials.length === 0 || input.materials.some((m) => m.pages.length === 0)) return { outcome: "failed", failure: "api_error" };
+  // 글자로 옮기지 못한 자료로 답하지 않는다: 쪽이 0개인 자료가 오면 부르지 않고 실패로.
+  // 강의자료가 아예 없는 시험(11.21부터 [선택 완료] 가능)은 빈 <근거_자료>로 부른다. 지시문대로 제시문 밖은 "자료에 없음"으로 답한다.
+  if (input.materials.some((m) => m.pages.length === 0)) return { outcome: "failed", failure: "api_error" };
   const result = await callStructured(deps.call, scope, {
     prompt: input.prompt,
     model: EXAM_AI_MODEL,

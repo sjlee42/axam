@@ -58,13 +58,15 @@ describe("blockersFor", () => {
     expect(blockersFor("select_done", ready())).toEqual([]);
   });
 
-  it("[선택 완료]: 설정의 빈 곳과 근거 자료 없음", () => {
+  it("[선택 완료]: 설정의 빈 곳", () => {
     const doc = fullDoc();
     doc.questions[0].subquestions[0].bundle = null;
-    expect(blockersFor("select_done", ready({ doc, materials: [] }))).toEqual([
-      { kind: "setup", missing: { kind: "no_bundle", q: 1, s: 1 } },
-      { kind: "no_materials" },
-    ]);
+    expect(blockersFor("select_done", ready({ doc }))).toEqual([{ kind: "setup", missing: { kind: "no_bundle", q: 1, s: 1 } }]);
+  });
+
+  it("강의자료가 없어도 넘어갈 수 있다 (시험 AI는 제시문만으로 답한다, 11.21)", () => {
+    expect(blockersFor("select_done", ready({ materials: [] }))).toEqual([]);
+    expect(blockersFor("finalize", ready({ materials: [] }))).toEqual([]);
   });
 
   it("모든 소문항이 A(AI 꺼짐)면 근거 자료 없이도 된다", () => {
@@ -146,8 +148,8 @@ describe("changeExamStatusCore", () => {
   });
 
   it("갖출 것이 없으면 바꾸지 않고 목록을 돌려준다", async () => {
-    const { repo, calls } = fakeRepo({ readiness: ready({ materials: [] }) });
-    expect(await changeExamStatusCore({ examId: 1, action: "select_done" }, repo)).toEqual({ ok: false, reason: "not_ready", blockers: [{ kind: "no_materials" }] });
+    const { repo, calls } = fakeRepo({ readiness: ready({ materials: [{ fileName: "x.pdf", pages: 0, converted: 0 }] }) });
+    expect(await changeExamStatusCore({ examId: 1, action: "select_done" }, repo)).toEqual({ ok: false, reason: "not_ready", blockers: [{ kind: "material_without_pages", fileName: "x.pdf" }] });
     expect(calls).toEqual([]);
   });
 

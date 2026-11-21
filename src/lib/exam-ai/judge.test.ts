@@ -140,12 +140,19 @@ describe("시험 AI 판정 함수: 요청", () => {
     });
   });
 
-  it("자료가 없거나 쪽이 0개인 자료가 있으면 부르지 않고 실패한다 (자료 없이 답하지 않는다)", async () => {
-    for (const materials of [[], [{ materialId: 7, title: "03-동기부여", unit: "page" as const, pages: [] }]]) {
-      const { call } = fake(reply(ANSWERED));
-      expect(await judgeExamQuestion(input({ materials }), SCOPE, { call })).toEqual({ outcome: "failed", failure: "api_error" });
-      expect(call).not.toHaveBeenCalled();
-    }
+  it("쪽이 0개인 자료가 있으면 부르지 않고 실패한다 (글자로 옮기지 못한 자료로 답하지 않는다)", async () => {
+    const { call } = fake(reply(ANSWERED));
+    const materials = [{ materialId: 7, title: "03-동기부여", unit: "page" as const, pages: [] }];
+    expect(await judgeExamQuestion(input({ materials }), SCOPE, { call })).toEqual({ outcome: "failed", failure: "api_error" });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("강의자료가 없는 시험은 빈 근거 자료로 부른다 (제시문만으로 답한다)", async () => {
+    const { call, req } = fake(reply({ ...ANSWERED, cited_pages: [] }));
+    const result = await judgeExamQuestion(input({ materials: [] }), SCOPE, { call });
+    expect(result).toMatchObject({ outcome: "answered", citedPages: [] });
+    const blocks = req().messages[0].content as { type: string; text?: string }[];
+    expect(blocks[0].text).toBe("<근거_자료>\n</근거_자료>");
   });
 
   it("생각(thinking) 블록이 글보다 먼저 와도 글 블록의 JSON을 읽는다", async () => {
