@@ -61,7 +61,7 @@ describe("parseNewExam (새 시험의 시험ID)", () => {
   it("제목·시간·시험ID가 맞으면 받는다. 시험ID는 앞뒤 공백만 지우고 대소문자는 그대로", () => {
     expect(parseNewExam({ title: "중간", durationMinutes: 60, examCode: " Mgmt-2026 " })).toEqual({ ok: true, title: "중간", durationMinutes: 60, examCode: "Mgmt-2026" });
   });
-  it.each([[""], ["abc"], ["x".repeat(21)], ["MGMT_2026"], ["MGMT 2026"], ["시험ID"], [undefined]])("시험ID %j는 bad_exam_code", (examCode) => {
+  it.each([["MGMT_2026"], [undefined]])("시험ID %j는 bad_exam_code (형식 규칙은 exam-code.test.ts)", (examCode) => {
     expect(parseNewExam({ title: "중간", durationMinutes: 60, examCode })).toEqual({ ok: false, reason: "bad_exam_code" });
   });
   it("제목·시간이 틀리면 invalid", () => {

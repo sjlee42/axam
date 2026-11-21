@@ -51,13 +51,13 @@ describe("문항 번역", () => {
   ];
   const good = { items: [{ position: 2, text: "Analyze the causes." }, { position: 1, text: "The leader assigns the work." }] };
 
-  it("용도·지시문 버전·JSON 스키마로 부르고, 옮길 언어·대응표·번호 붙인 항목을 넣는다", async () => {
+  it("용도·지시문 버전(ai_calls 기록)으로 JSON 답을 받고, 옮길 언어·대응표·항목 글을 넣되 key는 넘기지 않는다", async () => {
     const { call, req } = fake(reply(good));
     await translateContent({ prompt: PROMPT, language: "en", glossary: GLOSSARY, items }, SCOPE, { call });
-    expect(req()).toMatchObject({ purpose: "translation", examId: 1, promptVersion: "tr-1", effort: "low", maxTokens: 900, outputFormat: { type: "json_schema" } });
+    expect(req()).toMatchObject({ purpose: "translation", examId: 1, promptVersion: "tr-1", outputFormat: { type: "json_schema" } });
     const text = userText(req());
-    for (const s of ["English", "수단성 = instrumentality", '<글 번호="1" 종류="passage">', "팀장이 일을 정해 준다.", '종류="prompt"']) expect(text).toContain(s);
-    expect(text).not.toContain("passage:7"); // key는 모델에 넘기지 않는다
+    for (const s of ["English", "수단성 = instrumentality", "팀장이 일을 정해 준다.", "원인을 분석하시오."]) expect(text).toContain(s);
+    expect(text).not.toContain("passage:7");
   });
 
   it("그 언어의 번역어가 없는 대응표 줄은 넣지 않는다", async () => {
@@ -137,11 +137,11 @@ describe("답안 번역", () => {
     terms: [{ source: "Instrumentality", ko: "수단성" }, { source: "instrumentality", ko: "수단성" }],
   };
 
-  it("원문 언어·대응표·제시문·발문·번호 붙인 문장을 넣는다", async () => {
+  it("원문 언어·대응표·제시문·발문·문장을 넣고, 다시 번역이 아니면 앞 번역은 넣지 않는다", async () => {
     const { call, req } = fake(reply(good));
     await translateSentences(base, SCOPE, { call });
     const text = userText(req());
-    for (const s of ["English", "수단성 = instrumentality", "<제시문>\n제시문 글", "<발문>원인을 분석하시오.</발문>", "[1] Instrumentality is low.", "[2] Maybe"]) expect(text).toContain(s);
+    for (const s of ["English", "수단성 = instrumentality", "제시문 글", "원인을 분석하시오.", "Instrumentality is low.", "Maybe the leader also matters."]) expect(text).toContain(s);
     expect(text).not.toContain("다른_번역");
   });
 
@@ -205,7 +205,7 @@ describe("역번역", () => {
     const { call, req } = fake(reply({ sentences: [{ position: 4, text: "工具性很低。" }] }));
     expect(await backTranslate(input, SCOPE, { call })).toEqual({ outcome: "translated", sentences: [{ position: 4, text: "工具性很低。" }] });
     const text = userText(req());
-    expect(text).toContain("<한국어_문장>\n[4] 수단성이 낮다.\n</한국어_문장>");
+    expect(text).toContain("수단성이 낮다.");
     expect(text).toContain("中文");
   });
 

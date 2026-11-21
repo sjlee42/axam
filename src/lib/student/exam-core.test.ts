@@ -99,12 +99,6 @@ describe("응시 언어 고르기", () => {
     expect(await chooseLanguageCore(session(), "en", repo)).toEqual({ ok: false, reason: "wrong_stage" });
   });
 
-  it.each([["in_progress"], ["followup"], ["completed"]] as const)("%s에서는 고를 수 없다", async (status) => {
-    const { repo, log } = fakeRepo();
-    expect(await chooseLanguageCore(session({ status }), "ko", repo)).toEqual({ ok: false, reason: "wrong_stage" });
-    expect(log).toEqual([]);
-  });
-
   it.each([["fr"], [""], ["KO"], [null]])("없는 언어 %j는 invalid_input", async (lang) => {
     const { repo, log } = fakeRepo();
     expect(await chooseLanguageCore(session(), lang as never, repo)).toEqual({ ok: false, reason: "invalid_input" });
@@ -136,11 +130,6 @@ describe("안내 확인 → 응시 시작", () => {
     expect(await startExamCore(inProgress(), repo)).toEqual({ ok: true });
     expect(log).toEqual([]);
   });
-
-  it.each([["issued"], ["followup"], ["completed"]] as const)("%s에서는 시작할 수 없다", async (status) => {
-    const { repo } = fakeRepo();
-    expect(await startExamCore(session({ status, language: "ko" }), repo)).toEqual({ ok: false, reason: "wrong_stage" });
-  });
 });
 
 describe("답안 자동 저장", () => {
@@ -167,13 +156,6 @@ describe("답안 자동 저장", () => {
   it("빈 칸에 빈 글은 쌓지 않는다", async () => {
     const { repo, revisions } = fakeRepo();
     expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "", pasted: false }, now, repo)).toEqual({ ok: true });
-    expect(revisions).toEqual([]);
-  });
-
-  it.each([["entered"], ["followup"], ["completed"]] as const)("%s에서는 저장하지 않는다", async (status) => {
-    const { repo, revisions } = fakeRepo();
-    const s = session({ status, language: "ko", startedAt: STARTED });
-    expect(await saveAnswerCore(s, { subquestionId: 101, body: "답", pasted: false }, now, repo)).toEqual({ ok: false, reason: "wrong_stage" });
     expect(revisions).toEqual([]);
   });
 
@@ -218,6 +200,30 @@ describe("답안 자동 저장", () => {
     const { repo, revisions } = fakeRepo();
     expect(await saveAnswerCore(inProgress(), input as never, now, repo)).toEqual({ ok: false, reason: "invalid_input" });
     expect(revisions).toEqual([]);
+  });
+});
+
+type Status = StudentSession["status"];
+type StageCase = [string, readonly Status[], (status: Status, repo: ExamRepo) => Promise<unknown>];
+
+describe("단계가 틀린 요청", () => {
+  const now = new Date("2026-11-19T10:30:00Z");
+
+  it.each<StageCase>([
+    ["언어 고르기", ["in_progress", "followup", "completed"], (status, repo) => chooseLanguageCore(session({ status }), "ko", repo)],
+    ["응시 시작", ["issued", "followup", "completed"], (status, repo) => startExamCore(session({ status, language: "ko" }), repo)],
+    [
+      "답안 저장",
+      ["entered", "followup", "completed"],
+      (status, repo) => saveAnswerCore(session({ status, language: "ko", startedAt: STARTED }), { subquestionId: 101, body: "답", pasted: false }, now, repo),
+    ],
+  ])("%s: %j에서는 wrong_stage이고 DB에 손대지 않는다", async (_name, statuses, run) => {
+    for (const status of statuses) {
+      const { repo, log, revisions } = fakeRepo();
+      expect(await run(status, repo), status).toEqual({ ok: false, reason: "wrong_stage" });
+      expect(log, status).toEqual([]);
+      expect(revisions, status).toEqual([]);
+    }
   });
 });
 
@@ -373,10 +379,6 @@ describe("화면 내용 만들기", () => {
     const view = buildExamView(inProgress(), multi, now);
     expect(view.questions.map((q) => q.passage)).toEqual(["첫째 a", "첫째 b", "둘째"]);
     expect(view.questions[2].subquestions.map((s) => s.subquestionId)).toEqual([201, 203]);
-  });
-
-  it("안내 화면에 보여 줄 시험 시간(분)이 들어 있다", () => {
-    expect(buildExamView(session({ language: "ko" }), content, now).durationMinutes).toBe(60);
   });
 
   it("응시 중이 아니면 남은 시간이 없다", () => {

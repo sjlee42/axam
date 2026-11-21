@@ -189,15 +189,14 @@ describe("학번·이름·시험ID로 들어오기", () => {
     expect(rows[0].sessionNo).toBe(2);
   });
 
-  it.each([["draft"], ["checking"], ["ready"], ["grading"], ["graded"]] as const)(
-    "시험이 %s이면 exam_closed이고 응시를 만들지 않는다",
-    async (examStatus) => {
+  it("시험이 응시 중(open)이 아니면 exam_closed이고 응시를 만들지 않는다", async () => {
+    for (const examStatus of ["draft", "checking", "ready", "grading", "graded"] as const) {
       const { repo, rows, calls } = fakeRepo([], [], { examStatus });
-      expect(await sessions(repo).enter(ME)).toEqual({ ok: false, reason: "exam_closed" });
-      expect(rows).toHaveLength(0);
-      expect(calls.create).toBe(0);
-    },
-  );
+      expect(await sessions(repo).enter(ME), examStatus).toEqual({ ok: false, reason: "exam_closed" });
+      expect(rows, examStatus).toHaveLength(0);
+      expect(calls.create, examStatus).toBe(0);
+    }
+  });
 
   it("확인과 만들기 사이에 시험이 닫히면(DB 함수가 null) exam_closed", async () => {
     const f = fakeRepo([]);
@@ -211,7 +210,7 @@ describe("학번·이름·시험ID로 들어오기", () => {
     expect(f.rows).toHaveLength(0);
   });
 
-  it.each([[""], ["abc"], ["a".repeat(21)], ["MGMT_2026"], ["시험2026"], ["MGMT 2026"]])("시험ID 형식이 틀리면(%j) DB를 보지 않고 invalid_exam", async (examCode) => {
+  it.each([[""], ["MGMT_2026"]])("시험ID 형식이 틀리면(%j) DB를 보지 않고 invalid_exam (형식 규칙은 exam-code.test.ts)", async (examCode) => {
     const { repo, calls } = fakeRepo([]);
     expect(await sessions(repo).enter({ ...ME, examCode })).toEqual({ ok: false, reason: "invalid_exam" });
     expect(calls.findExam).toBe(0);
