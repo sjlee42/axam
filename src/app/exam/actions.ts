@@ -1,9 +1,8 @@
 "use server";
 
 // 학생 화면의 서버 액션. 누구나 보낼 수 있는 POST라서, 액션마다 학생 모듈이 쿠키 세션을 다시 확인한다.
-// 예상된 실패는 값으로 돌려준다 (화면이 문구를 고른다). redirect()는 try 밖에서 부른다.
+// 예상된 실패는 값으로 돌려준다 (화면이 문구를 고른다).
 import { refresh } from "next/cache";
-import { redirect } from "next/navigation";
 
 import {
   chooseLanguage,
@@ -18,13 +17,10 @@ import {
   submitOnTimeUp,
   type WriteResult,
 } from "@/lib/student/exam";
-import type { EnterFailure } from "@/lib/student/session-core";
-import { enterExam, StudentSessionError, type SessionProblem } from "@/lib/student/session";
+import { StudentSessionError, type SessionProblem } from "@/lib/student/session";
 import type { ExamLanguage } from "@/lib/db-enums";
 
 export type ActionResult = WriteResult | { ok: false; reason: SessionProblem };
-/** 틀렸을 때 넣은 값을 돌려준다 (폼이 비워지므로 다시 채운다). */
-export type EnterState = { error: EnterFailure | null; studentNo: string; name: string; examCode: string };
 
 async function withSession(run: () => Promise<WriteResult>): Promise<ActionResult> {
   try {
@@ -33,17 +29,6 @@ async function withSession(run: () => Promise<WriteResult>): Promise<ActionResul
     if (e instanceof StudentSessionError) return { ok: false, reason: e.problem };
     throw e;
   }
-}
-
-export async function enterAction(_prev: EnterState, formData: FormData): Promise<EnterState> {
-  const field = (key: string, max: number) => {
-    const v = formData.get(key);
-    return typeof v === "string" ? v.slice(0, max) : "";
-  };
-  const input = { studentNo: field("studentNo", 100), name: field("name", 100), examCode: field("examCode", 100) };
-  const result = await enterExam(input);
-  if (!result.ok) return { error: result.reason, ...input };
-  redirect("/exam");
 }
 
 export async function chooseLanguageAction(language: ExamLanguage): Promise<ActionResult> {
