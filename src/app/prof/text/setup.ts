@@ -15,7 +15,7 @@ export const setupText = {
   examTitleLabel: "시험 제목",
   durationLabel: "시험 시간 (분)",
   createExam: "만들기",
-  createExamNote: "시험은 만든 뒤 지울 수 없습니다. 제목은 나중에 고칠 수 있습니다.",
+  createExamNote: "제목은 나중에 고칠 수 있습니다. 시험은 학생이 응시를 시작하기 전까지만 지울 수 있습니다.",
   createErrors: {
     invalid: "제목(200자 이내)과 시험 시간(1~600분)을 넣어 주세요.",
     ...sharedExamCodeErrors,
