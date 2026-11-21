@@ -1,5 +1,5 @@
 // S2 확인 질문 샘플 검토 (FRD 5절 "확인 질문 샘플 검토", 8절 "확인 질문 생성 실패"). next/*·server-only에 기대지 않는다.
-// DB는 SamplesRepo, AI는 deps로 받는다. 읽기는 read.ts, 쓰기는 write.ts.
+// DB는 SamplesRepo, AI는 deps로 받는다. 읽기는 read.ts, 쓰기는 write/followup-samples.ts.
 //
 // [샘플 만들기] (소문항마다 버튼 한 번에 한 묶음)
 //   ① 마지막 점검 회차의 정보 모음(허용 질문만으로 받을 수 있는 답)으로 예시 답안을 최대 3개 만든다 (Claude 한 번, purpose leak_check).

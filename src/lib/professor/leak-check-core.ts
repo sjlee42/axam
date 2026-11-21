@@ -160,7 +160,7 @@ export function buildLeakCheckView(subs: readonly LeakSubSource[]): LeakSubView[
 //
 // - 선택은 그 회차 줄의 decision·decided_at에 적는다. leak_check_runs는 한 번 적으면 고정(DB fill_once)이라 고칠 수 없다.
 //   다시 점검하면 새 회차가 생기고 거기서 다시 고른다.
-// - 누가: 시험의 주인 교수다. 쓰기는 서버가 주인만 받고(write.ts), 시험 주인은 바뀌지 않으므로(exams_guard) 칸을 따로 두지 않는다.
+// - 누가: 시험의 주인 교수다. 쓰기는 서버가 주인만 받고(write/leak-check.ts), 시험 주인은 바뀌지 않으므로(exams_guard) 칸을 따로 두지 않는다.
 //   두 번째 교수가 생기면 칸을 더한다 (데이터구조 정하지 않은 것 7).
 // - 점검 중(checking)에만, 그 소문항의 마지막 회차에만, 아직 고르지 않았을 때만 받는다.
 // - 마지막 점검 뒤 묶음이나 질문 문구가 바뀌었으면 받지 않는다: 그 결과는 지금 문항의 결과가 아니다 (화면은 다시 점검하라고 보인다).

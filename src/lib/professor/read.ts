@@ -528,7 +528,7 @@ export async function getExamGlossary(professor: Professor, examId: number): Pro
   return data ? parseGlossary(data.terms) : null;
 }
 
-/** 저장된 설정 (교수의 로그인 정보로). write.ts의 점검 중 비교도 이것을 쓴다. */
+/** 저장된 설정 (교수의 로그인 정보로). write/setup.ts의 점검 중 비교도 이것을 쓴다. */
 export async function loadSetupDoc(db: ProfessorClient, examId: number, exam: { title: string; durationMinutes: number }): Promise<SetupDoc> {
   const { data, error } = await db
     .from("questions")
@@ -615,7 +615,7 @@ export async function getScoresExport(
 export type LeakCheckResults = { exam: { id: number; title: string; status: Database["public"]["Enums"]["exam_status"] }; subquestions: LeakSubView[] };
 
 /** S2 누수 점검 결과 (leak-check-core). 소문항마다 점검 회차와 그 요청·응답. 안 보이는 시험이면 null. */
-/** 누수 점검 화면과 선택 적기(write.ts)가 같이 쓰는 소문항 읽기. */
+/** 누수 점검 화면과 선택 적기(write/leak-check.ts)가 같이 쓰는 소문항 읽기. */
 export const LEAK_SUB_SELECT =
   "id, position, prompt, bundle, leak_check_runs (id, run_no, bundle, prompt_snapshot, prompt_version, decision, decided_at, created_at, leak_check_items (id, request, should_refuse, reply, was_refused, leaked))" as const;
 

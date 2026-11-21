@@ -369,7 +369,7 @@ select pg_temp.check_own('11o scores', 'scores',
   'select c.id, e.professor_id::text from public.scores c join public.answers w on w.id = c.answer_id join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id');
 select pg_temp.check_own('11p work_sessions', 'work_sessions',
   'select ws.id, e.professor_id::text from public.work_sessions ws left join public.attempts a on a.id = ws.attempt_id join public.exams e on e.id = coalesce(ws.exam_id, a.exam_id)');
--- 점수 넣기 전 확인(write.ts findAnswer)과 같은 읽기: 교수 2는 교수 1의 답안 칸을 번호로 찾아도 못 본다 → not_found
+-- 점수 넣기 전 확인(write/grading.ts findAnswer)과 같은 읽기: 교수 2는 교수 1의 답안 칸을 번호로 찾아도 못 본다 → not_found
 select pg_temp.check_value('11q 교수 2가 교수 1의 답안 칸을 번호로 찾기',
   format('select count(*) from public.answers where id = %s', pg_temp.ans('T-FU-OK-001')), '0', 'authenticated', '22222222-2222-2222-2222-222222222222');
 select pg_temp.check_value('11r 교수 2가 교수 1의 채점 기록을 번호로 찾기',

@@ -7,7 +7,7 @@ import { EXAM_CODE_LIMITS } from "@/lib/exam-code";
 import { changeExamCodeAction } from "../../actions";
 import { profText } from "../../text";
 
-/** 시험ID 보기. 작성 중·점검 중이면 바꿀 수 있다 (write.ts changeExamCode, 준비 완료부터는 DB도 막는다). */
+/** 시험ID 보기. 작성 중·점검 중이면 바꿀 수 있다 (write/setup.ts changeExamCode, 준비 완료부터는 DB도 막는다). */
 export function ExamCode({ examId, examCode, editable }: { examId: number; examCode: string; editable: boolean }) {
   const [value, setValue] = useState(examCode);
   const [error, setError] = useState<string | null>(null);

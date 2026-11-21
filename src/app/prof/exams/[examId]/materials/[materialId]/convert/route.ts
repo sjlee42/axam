@@ -1,6 +1,6 @@
 // 강의자료 PDF를 쪽 글자로 옮기기 (약속_강의자료글자 3절). 화면이 끝날 때까지 이어 부른다. 본문은 없고, 어느 쪽을 옮길지는 서버가 DB에서 고른다.
 // 서버 액션이 아니라 따로 둔 경로다: 서버 액션은 한 화면에서 차례로 돌아, 변환(최대 240초) 동안 설정 저장이 뒤로 밀린다.
-import { convertMaterial } from "@/lib/professor/write";
+import { convertMaterial } from "@/lib/professor/write/materials";
 import { ProfessorAuthError } from "@/lib/professor/read";
 import type { ConvertResult } from "@/lib/professor/materials-core";
 import { sameOrigin } from "@/app/exam/same-origin";

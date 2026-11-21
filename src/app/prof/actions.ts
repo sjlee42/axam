@@ -15,32 +15,17 @@ import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-co
 import type { RubricSplitResult } from "@/lib/professor/rubric-split-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import type { TranslateContentResult } from "@/lib/professor/translation-core";
-import {
-  addTimeExtensions,
-  assignHighlights,
-  changeExamCode,
-  changeExamStatus,
-  createExam,
-  decideLeakRun,
-  deleteMaterial,
-  excludeHighlights,
-  markDirectAsk,
-  prepareMaterialUpload,
-  recordConfidence,
-  registerMaterial,
-  retranslateSentence,
-  saveExamSetup,
-  saveScore,
-  splitRubric,
-  startGrading,
-  startSetupSession,
-  translateAttempt,
-  translateExamContent,
-  writeDirectAskResult,
-} from "@/lib/professor/write";
+import { addTimeExtensions } from "@/lib/professor/write/extension";
+import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write/followup-samples";
+import { markDirectAsk, recordConfidence, saveScore, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
+import { assignHighlights, excludeHighlights } from "@/lib/professor/write/highlights";
+import { decideLeakRun } from "@/lib/professor/write/leak-check";
+import { deleteMaterial, prepareMaterialUpload, registerMaterial } from "@/lib/professor/write/materials";
+import { changeExamCode, createExam, saveExamSetup, splitRubric } from "@/lib/professor/write/setup";
+import { changeExamStatus, startSetupSession } from "@/lib/professor/write/status";
+import { retranslateSentence, translateAttempt, translateExamContent } from "@/lib/professor/write/translation";
 import { createProfessorClient } from "@/lib/supabase/professor";
 import type { CommonResult, MakeSamplesResult } from "@/lib/professor/followup-samples-core";
-import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write";
 
 /** 틀렸을 때 이메일은 돌려준다 (폼이 비워지므로 다시 채운다). 비밀번호는 돌려주지 않는다. */
 export type LoginState = { error: "invalid" | "failed" | null; email: string };
@@ -67,7 +52,7 @@ export async function logoutAction(): Promise<void> {
 
 export type ScoreActionResult = { ok: true } | { ok: false; reason: "not_found" | "conflict" | "invalid" | "highlights_pending" | "not_logged_in" | "error" };
 
-/** 점수 저장. 교수 확인·대상 확인은 write.ts가 매번 한다 (서버 액션은 proxy를 믿지 않는다). */
+/** 점수 저장. 교수 확인·대상 확인은 professor/write/*가 매번 한다 (서버 액션은 proxy를 믿지 않는다). */
 export async function saveScoreAction(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<ScoreActionResult> {
   try {
     const result = await saveScore(input);

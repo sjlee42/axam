@@ -8,7 +8,7 @@
 // - 개념어 대응표: 시험에 아직 없으면 먼저 근거 자료에서 한 번 뽑아 저장하고(exam_glossaries), 문항 번역에 넘긴다.
 //   한 번 뽑은 표를 계속 쓴다 (답안 번역·역번역·메모 번역도 같은 표, attempt-translation-repo). 뽑기에 실패하면 문항 번역도 하지 않는다:
 //   표 없이 옮긴 문항과 표로 옮긴 답안이 어긋나지 않게. 근거 자료가 없는 시험은 부르지 않고 빈 표를 저장한다.
-//   뽑기는 30초를 넘으므로 긴 시간 제한으로 부른다 (rules.ts GLOSSARY_TIMEOUT_MS, 부르는 쪽 write.ts). 다시 부르지 않는다 (서버 액션 300초 안).
+//   뽑기는 30초를 넘으므로 긴 시간 제한으로 부른다 (rules.ts GLOSSARY_TIMEOUT_MS, 부르는 쪽 write/translation.ts). 다시 부르지 않는다 (서버 액션 300초 안).
 import type { AiCallScope } from "../ai/claude";
 import type { ContentInput, ContentItem, ContentResult, GlossaryInput, GlossaryResult, GlossaryRow } from "../exam-ai/translate";
 import type { MaterialDoc } from "../exam-ai/judge";
