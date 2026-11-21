@@ -35,13 +35,16 @@ function session(over: Partial<StudentSession> = {}): StudentSession {
 const inProgress = (over: Partial<StudentSession> = {}) =>
   session({ status: "in_progress", language: "ko", startedAt: STARTED, deadline: DEADLINE, ...over });
 
-function fakeRepo(opts: { answers?: Record<number, string | null>; insertResult?: "ok" | "past_deadline" | "wrong_stage" } = {}) {
+function fakeRepo(opts: { answers?: Record<number, string | null>; insertResult?: "ok" | "past_deadline" | "wrong_stage"; offered?: ("en" | "zh")[] } = {}) {
   const log: string[] = [];
   const revisions: { answerId: number; body: string; pasted: boolean }[] = [];
   let language: string | null = null;
   let status = "entered";
   const answers = opts.answers ?? { 101: null, 102: "이전 답" }; // 소문항 번호 → 최근 글
   const repo: ExamRepo = {
+    async offeredLanguages() {
+      return opts.offered ?? ["en", "zh"];
+    },
     async setLanguage(attemptId, lang) {
       log.push(`setLanguage:${attemptId}:${lang}`);
       if (language !== null) return false;
@@ -97,6 +100,18 @@ describe("응시 언어 고르기", () => {
     const { repo } = fakeRepo();
     await chooseLanguageCore(session(), "ko", repo);
     expect(await chooseLanguageCore(session(), "en", repo)).toEqual({ ok: false, reason: "wrong_stage" });
+  });
+
+  it("시험이 내놓지 않는 외국어는 고르지 못한다 (서버가 다시 확인)", async () => {
+    const { repo, log } = fakeRepo({ offered: ["en"] });
+    expect(await chooseLanguageCore(session(), "zh", repo)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(log).toEqual([]);
+  });
+
+  it("외국어를 다 꺼도 한국어는 고를 수 있다", async () => {
+    const { repo, log } = fakeRepo({ offered: [] });
+    expect(await chooseLanguageCore(session(), "ko", repo)).toEqual({ ok: true });
+    expect(log).toEqual(["setLanguage:1:ko"]);
   });
 
   it.each([["fr"], [""], ["KO"], [null]])("없는 언어 %j는 invalid_input", async (lang) => {
@@ -239,6 +254,7 @@ const turn = (turnNo: number, outcome: "answered" | "refused" | "failed") => ({
 describe("화면 내용 만들기", () => {
   const content: ExamContent = {
     durationMinutes: 60,
+    foreignLanguages: ["en", "zh"],
     rules: {
       A: { allowed: [], forbidden: ["전부 (AI 꺼짐)"], followup_kinds: ["reason"] },
       B: { allowed: ["개념의 정의와 설명"], forbidden: ["답안 작성·수정"], followup_kinds: ["reason"] },
@@ -306,6 +322,12 @@ describe("화면 내용 만들기", () => {
     it("준비 중(10분 시작 전)이면 질문을 보내지 않는다 (먼저 만들어진 질문을 미리 읽고 시간 밖에서 생각하지 않게)", () => {
       expect(buildExamView(followup({ followupStartedAt: null }), content, now).followup).toEqual({ ready: false, remainingSeconds: null, items: [] });
     });
+  });
+
+  it("고를 수 있는 응시 언어는 한국어 + 시험이 내놓는 외국어", () => {
+    expect(buildExamView(inProgress(), content, now).languages).toEqual(["ko", "en", "zh"]);
+    expect(buildExamView(inProgress(), { ...content, foreignLanguages: ["en"] }, now).languages).toEqual(["ko", "en"]);
+    expect(buildExamView(inProgress(), { ...content, foreignLanguages: [] }, now).languages).toEqual(["ko"]);
   });
 
   it("강의자료 이름과 단위를 자료 번호 순으로 넘긴다 (인용을 '이름 · n쪽(절)'으로 보이려고)", () => {

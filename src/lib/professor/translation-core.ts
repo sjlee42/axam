@@ -4,6 +4,8 @@
 //   [응시 열기]는 영어·중국어 번역이 다 있어야 된다(status-core blockersFor "open").
 // - 옮길 것: 제시문(문항마다), 소문항 질문, 범위 안내(묶음마다 한 번 옮겨 그 묶음의 소문항 줄마다 같은 글), 공통 확인 질문.
 // - 언어마다 한 시험의 항목 전부를 한 번에 옮긴다 (같은 낱말이 항목마다 다르게 옮겨지지 않게). 영어·중국어는 동시에.
+// - 옮길 언어(languages)는 시험이 내놓는 외국어(exams.foreign_languages, exam-languages-core) 안에서만. 그 언어만 옮긴다.
+//   대응표는 고른 언어와 상관없이 없을 때 한 번 만든다.
 // - 이미 있는 번역은 덮어쓰지 않는다. 빠진 것이 있는 언어만 다시 옮기고, 빠진 줄만 넣는다 (멈췄다 다시 눌러도 된다).
 // - 개념어 대응표: 시험에 아직 없으면 먼저 근거 자료에서 한 번 뽑아 저장하고(exam_glossaries), 문항 번역에 넘긴다.
 //   한 번 뽑은 표를 계속 쓴다 (답안 번역·역번역·메모 번역도 같은 표, translation/attempt-repo). 뽑기에 실패하면 문항 번역도 하지 않는다:
@@ -16,6 +18,7 @@ import { composeScopeGuide, scopeGuideItems, type ContentInput, type ContentItem
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import type { ExamStatus } from "../db-enums";
 import type { Rulebook, SetupDoc } from "./setup-core";
+import { parseOfferedLanguages } from "./exam-languages-core";
 import { isPositiveInt } from "../ids";
 import { FOREIGN_LANGUAGES, type ForeignLanguage } from "../languages";
 
@@ -99,7 +102,7 @@ export function rowsFromTranslation(doc: SetupDoc, rules: Rulebook, language: Fo
 
 export type ContentRepo = {
   /** 교수의 로그인 정보로 보이는 시험. 안 보이면 null. */
-  findExam(examId: number): Promise<{ status: ExamStatus; doc: SetupDoc; rules: Rulebook } | null>;
+  findExam(examId: number): Promise<{ status: ExamStatus; doc: SetupDoc; rules: Rulebook; foreignLanguages: ForeignLanguage[] } | null>;
   /** 이미 있는 번역 줄의 자리 (rowKey). */
   existing(examId: number): Promise<Set<string>>;
   /** 빠진 줄만 넣는다. 그사이 다른 요청이 넣은 줄은 건너뛴다. */
@@ -131,11 +134,27 @@ export function glossaryExamText(doc: SetupDoc): string {
     .join("\n\n");
 }
 
-export async function translateExamContentCore(input: { examId: unknown }, repo: ContentRepo, deps: TranslateContentDeps): Promise<TranslateContentResult> {
+/**
+ * 이번에 옮길 언어. 배열, 비어 있지 않음, 외국어(en·zh)만, 겹침 없음. 아니면 null.
+ * 시험이 내놓는(켠) 언어여야 한다: 그 확인은 시험을 읽은 뒤 translateExamContentCore가 한다.
+ */
+export function parseLanguages(value: unknown): ForeignLanguage[] | null {
+  const languages = parseOfferedLanguages(value);
+  return languages && languages.length > 0 ? languages : null;
+}
+
+export async function translateExamContentCore(
+  input: { examId: unknown; languages: unknown },
+  repo: ContentRepo,
+  deps: TranslateContentDeps,
+): Promise<TranslateContentResult> {
   if (!input || typeof input !== "object" || !isPositiveInt(input.examId)) return { ok: false, reason: "invalid" };
+  const languages = parseLanguages(input.languages);
+  if (!languages) return { ok: false, reason: "invalid" };
   const examId = input.examId;
   const exam = await repo.findExam(examId);
   if (!exam) return { ok: false, reason: "not_found" };
+  if (languages.some((l) => !exam.foreignLanguages.includes(l))) return { ok: false, reason: "invalid" }; // 꺼 둔 언어는 옮기지 않는다
   if (exam.status !== "ready") return { ok: false, reason: "not_ready" };
   const slots = neededSlots(exam.doc);
   if (slots.length === 0) return { ok: false, reason: "no_content" };
@@ -159,7 +178,7 @@ export async function translateExamContentCore(input: { examId: unknown }, repo:
   const added: Record<ForeignLanguage, number> = { en: 0, zh: 0 };
   const failed: ForeignLanguage[] = [];
   await Promise.all(
-    FOREIGN_LANGUAGES.map(async (language) => {
+    languages.map(async (language) => {
       const missing = slots.filter((s) => !have.has(rowKey({ ...s, language })));
       if (missing.length === 0) return;
       const result = await deps.translate({ prompt: deps.prompt, language, glossary, items }, scope);

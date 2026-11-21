@@ -29,7 +29,7 @@ import { must } from "../../supabase/must";
  * 다 있으면 [응시 열기]가 된다. 이미 있는 번역·대응표는 덮어쓰지 않고 빠진 것만 넣는다.
  * 대응표 뽑기만 긴 시간 제한(GLOSSARY_TIMEOUT_MS)으로 부른다. 화면의 서버 액션 한도는 setup/page.tsx maxDuration.
  */
-export async function translateExamContent(input: { examId: unknown }): Promise<TranslateContentResult> {
+export async function translateExamContent(input: { examId: unknown; languages: unknown }): Promise<TranslateContentResult> {
   const professor = await requireProfessor();
   const call = createClaudeCall(createAdminClient());
   return translateExamContentCore(input, contentRepo(professor), {
@@ -83,7 +83,7 @@ function contentRepo(professor: Professor): ContentRepo {
     async findExam(examId) {
       const setup = await getExamSetup(professor, examId);
       docs.set(examId, setup);
-      return setup ? { status: setup.exam.status, doc: setup.doc, rules: setup.rules } : null;
+      return setup ? { status: setup.exam.status, doc: setup.doc, rules: setup.rules, foreignLanguages: setup.exam.foreignLanguages } : null;
     },
     async existing(examId) {
       const setup = docs.get(examId) ?? (await getExamSetup(professor, examId));

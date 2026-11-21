@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
+import type { ForeignLanguage } from "@/lib/languages";
 import { parseLoginForm } from "@/lib/professor/auth-core";
 import { ProfessorAuthError, requireProfessor } from "@/lib/professor/read/auth";
 import { getExamSetup } from "@/lib/professor/read/setup";
@@ -16,6 +17,8 @@ import type { PrepareResult, RegisterResult } from "@/lib/professor/materials-co
 import type { RubricSplitResult } from "@/lib/professor/rubric-split-core";
 import type { StatusResult } from "@/lib/professor/status-core";
 import type { TranslateContentResult } from "@/lib/professor/translation-core";
+import type { SetExamLanguagesResult } from "@/lib/professor/exam-languages-core";
+import { setExamLanguages } from "@/lib/professor/write/exam-languages";
 import { addTimeExtensions } from "@/lib/professor/write/extension";
 import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write/followup-samples";
 import { markDirectAsk, recordConfidence, saveScore, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
@@ -215,11 +218,17 @@ export async function excludeHighlightsAction(input: { attemptId: number }): Pro
 }
 
 /** 문항 번역 만들기 (준비 완료). 개념어 대응표가 없으면 먼저 뽑고(최대 240초), 영어·중국어를 동시에 옮긴다(최대 30초). 한도는 setup/page.tsx maxDuration. */
-export async function translateExamContentAction(input: { examId: number }): Promise<TranslateContentResult | Failed> {
+/** 문항 번역 만들기: 교수가 토글로 고른 언어(languages)만 옮긴다. 값 검사는 translation-core가 한다. */
+export async function translateExamContentAction(input: { examId: number; languages: ForeignLanguage[] }): Promise<TranslateContentResult | Failed> {
   return guarded("translateExamContentAction", () => translateExamContent(input), (r) => {
     // 한 언어만 실패해도 다른 언어는 들어갔으므로 늘 다시 그린다
     if (r.ok || r.reason === "failed") refresh();
   });
+}
+
+/** 응시 언어 저장 (영어·중국어 켜기·끄기, 한국어는 늘). 응시를 연 뒤면 locked. 저장했으면 다시 그린다 ([응시 열기] 조건과 번역 칸이 바뀐다). */
+export async function setExamLanguagesAction(input: { examId: number; languages: ForeignLanguage[] }): Promise<SetExamLanguagesResult | Failed> {
+  return guarded("setExamLanguagesAction", () => setExamLanguages(input), refreshIfOk);
 }
 
 /** 답안지의 [번역 만들기]: 끝난 외국어 응시에서 번역이 빠진 문장만 옮긴다. 넣은 게 있으면 다시 그린다. */

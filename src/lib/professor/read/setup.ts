@@ -5,7 +5,7 @@ import type { MaterialUnit } from "../../exam-ai/materials";
 import type { GlossaryRow } from "../../exam-ai/translate-glossary";
 import { parseGlossary } from "../../glossary";
 import { isPositiveInt } from "../../ids";
-import type { ForeignLanguage } from "../../languages";
+import { foreignLanguagesFromDb, type ForeignLanguage } from "../../languages";
 import { readMaterialPageRows } from "../../materials/repo";
 import { materialUnit } from "../../student/common";
 import type { ProfessorClient } from "../../supabase/professor";
@@ -18,7 +18,8 @@ import type { Professor } from "./auth";
 // S1 설정 화면 읽기: 설정 문서, 강의자료, 문항 번역 자리, 개념어 대응표 (교수의 로그인 정보로, auth.ts 머리말).
 
 export type ExamSetup = {
-  exam: { id: number; status: ExamStatus; rulebookVersion: string };
+  /** foreignLanguages: 시험이 내놓는 응시 외국어 (exams.foreign_languages, exam-languages-core). */
+  exam: { id: number; status: ExamStatus; rulebookVersion: string; foreignLanguages: ForeignLanguage[] };
   doc: SetupDoc;
   rules: Rulebook;
   /** 강의자료 한 줄: 쪽(절) 수와 옮긴 수, 마지막 변환 실패 이유. 쪽 글자는 싣지 않는다 ([글자 보기]가 따로 읽는다). */
@@ -32,7 +33,7 @@ export async function getExamSetup(professor: Professor, examId: number): Promis
   if (!isPositiveInt(examId)) return null;
   const db = professor.client;
   const exam = must(
-    await db.from("exams").select("id, title, status, duration_minutes, rulebook_version, rulebooks (rules)").eq("id", examId).maybeSingle(),
+    await db.from("exams").select("id, title, status, duration_minutes, rulebook_version, foreign_languages, rulebooks (rules)").eq("id", examId).maybeSingle(),
   );
   if (!exam) return null;
   const [doc, materials, unfinished] = await Promise.all([
@@ -48,7 +49,7 @@ export async function getExamSetup(professor: Professor, examId: number): Promis
   const materialRows = must(materials);
   if (unfinished.error) throw unfinished.error; // 개수만 받는 요청이라 data가 없다
   return {
-    exam: { id: exam.id, status: exam.status, rulebookVersion: exam.rulebook_version },
+    exam: { id: exam.id, status: exam.status, rulebookVersion: exam.rulebook_version, foreignLanguages: foreignLanguagesFromDb(exam.foreign_languages) },
     doc,
     rules: (exam.rulebooks as unknown as { rules: Rulebook }).rules,
     materials: materialRows.map((m) => ({

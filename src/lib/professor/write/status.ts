@@ -75,6 +75,7 @@ function statusRepo(professor: Professor): StatusRepo {
         rules: setup.rules,
         materials: setup.materials.map((m) => ({ fileName: m.fileName, pages: m.pages, converted: m.converted })),
         missingTranslations: missingTranslationCounts(setup.doc, have),
+        foreignLanguages: setup.exam.foreignLanguages,
         attempts: attempts.map((a) => ({ status: a.status, answers: a.answers.length, scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length })),
       };
     },

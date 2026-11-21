@@ -12,7 +12,7 @@
 import type { AttemptStatus, ExamLanguage, ExamStatus } from "../db-enums";
 import { missingForSelection, type Missing, type Rulebook, type SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
-import { FOREIGN_LANGUAGES, isForeignLanguage, type ForeignLanguage } from "../languages";
+import { isForeignLanguage, type ForeignLanguage } from "../languages";
 
 export const EXAM_ACTIONS = {
   select_done: { from: "draft", to: "checking" },
@@ -61,6 +61,8 @@ export type Readiness = {
   materials: { fileName: string; pages: number; converted: number }[];
   /** 언어별로 아직 없는 번역 수 (제시문·소문항 질문·범위 안내·공통 확인 질문). */
   missingTranslations: Record<ForeignLanguage, number>;
+  /** 시험이 내놓는 응시 외국어 (exams.foreign_languages). [응시 열기]는 이 언어의 번역만 요구한다. */
+  foreignLanguages: ForeignLanguage[];
   attempts: { status: AttemptStatus; answers: number; scoredAnswers: number }[];
 };
 
@@ -78,8 +80,9 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
     }
     case "open": {
       // 외국어 응시자가 문항·범위 안내·공통 확인 질문을 볼 수 있어야 연다. 번역은 준비 완료 상태에서 만든다(문항 번역은 응시가 열리면 잠김).
+      // 교수가 꺼 둔 외국어는 학생이 고를 수 없으므로 번역을 요구하지 않는다 (둘 다 끄면 한국어만 응시, 번역 없이 연다).
       const out: Blocker[] = [];
-      for (const language of FOREIGN_LANGUAGES) {
+      for (const language of r.foreignLanguages) {
         const count = r.missingTranslations[language];
         if (count > 0) out.push({ kind: "translations_missing", language, count });
       }

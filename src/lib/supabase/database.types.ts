@@ -458,6 +458,7 @@ export type Database = {
           created_at: string
           duration_minutes: number
           exam_code: string
+          foreign_languages: Database["public"]["Enums"]["exam_language"][]
           id: number
           professor_id: string
           rulebook_version: string
@@ -468,6 +469,7 @@ export type Database = {
           created_at?: string
           duration_minutes: number
           exam_code?: string
+          foreign_languages?: Database["public"]["Enums"]["exam_language"][]
           id?: never
           professor_id: string
           rulebook_version: string
@@ -478,6 +480,7 @@ export type Database = {
           created_at?: string
           duration_minutes?: number
           exam_code?: string
+          foreign_languages?: Database["public"]["Enums"]["exam_language"][]
           id?: never
           professor_id?: string
           rulebook_version?: string

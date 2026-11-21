@@ -37,6 +37,7 @@ const ready = (over: Partial<Readiness> = {}): Readiness => ({
   rules,
   materials: [{ fileName: "a.pdf", pages: 62, converted: 62 }],
   missingTranslations: { en: 0, zh: 0 },
+  foreignLanguages: ["en", "zh"],
   attempts: [],
   ...over,
 });
@@ -91,6 +92,15 @@ describe("blockersFor", () => {
 
   it("[응시 열기]: 언어별로 빠진 번역", () => {
     expect(blockersFor("open", ready({ missingTranslations: { en: 0, zh: 3 } }))).toEqual([{ kind: "translations_missing", language: "zh", count: 3 }]);
+  });
+
+  it("[응시 열기]: 시험이 내놓는 외국어의 번역만 요구한다 (꺼 둔 언어는 빠져 있어도 된다)", () => {
+    expect(blockersFor("open", ready({ foreignLanguages: ["en"], missingTranslations: { en: 0, zh: 3 } }))).toEqual([]);
+    expect(blockersFor("open", ready({ foreignLanguages: ["en"], missingTranslations: { en: 2, zh: 3 } }))).toEqual([{ kind: "translations_missing", language: "en", count: 2 }]);
+  });
+
+  it("[응시 열기]: 외국어를 다 끄면(한국어만 응시) 번역 없이 연다", () => {
+    expect(blockersFor("open", ready({ foreignLanguages: [], missingTranslations: { en: 7, zh: 7 } }))).toEqual([]);
   });
 
   it("[채점 완료]: 끝나지 않은 응시와 점수가 덜 찬 응시. 입장 전·입장은 세지 않는다", () => {

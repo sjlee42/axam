@@ -6,6 +6,7 @@ import { getExamGlossary, getExamSetup, getMissingTranslations } from "@/lib/pro
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
 import { ContentTranslations } from "./content-translations";
+import { ExamLanguages } from "./exam-languages";
 import { MaterialsSection } from "./materials-section";
 import { SetupForm } from "./setup-form";
 
@@ -34,8 +35,9 @@ async function Setup({ params }: { params: Promise<{ examId: string }> }) {
   const examId = Number((await params).examId);
   const setup = await getExamSetup(professor, examId);
   if (!setup) return <NotFound name={professor.name} />;
-  // 문항 번역은 준비 완료에서 만든다 (응시가 열리면 DB가 잠근다)
-  const ready = setup.exam.status === "ready";
+  // 문항 번역은 준비 완료에서, 켠 응시 외국어가 있을 때만 만든다 (응시가 열리면 DB가 잠근다)
+  const offered = setup.exam.foreignLanguages;
+  const ready = setup.exam.status === "ready" && offered.length > 0;
   const [missing, glossary] = ready ? await Promise.all([getMissingTranslations(professor, setup.doc), getExamGlossary(professor, examId)]) : [null, null];
 
   return (
@@ -60,7 +62,8 @@ async function Setup({ params }: { params: Promise<{ examId: string }> }) {
           rules={setup.rules}
           unfinishedAttempts={setup.unfinishedAttempts}
         >
-          {missing && <ContentTranslations examId={setup.exam.id} missing={missing} glossary={glossary} />}
+          <ExamLanguages examId={setup.exam.id} status={setup.exam.status} offered={offered} />
+          {missing && <ContentTranslations examId={setup.exam.id} offered={offered} missing={missing} glossary={glossary} />}
           <MaterialsSection examId={setup.exam.id} materials={setup.materials} editable={setup.exam.status === "draft"} />
         </SetupForm>
       </div>

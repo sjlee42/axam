@@ -7,6 +7,7 @@ import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
 import type { Bundle } from "../db-enums";
 import { isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
+import { foreignLanguagesFromDb } from "../languages";
 import { materialTitle, materialUnit } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
 import type { SubmitRepo } from "./submit-core";
@@ -33,6 +34,12 @@ export async function latestBody(db: Db, answerId: number, isFollowup = false): 
 
 export function createExamRepo(db: Db): ExamRepo {
   return {
+    async offeredLanguages(examId) {
+      const { data, error } = await db.from("exams").select("foreign_languages").eq("id", examId).single();
+      if (error) fail("exams languages lookup", error);
+      return foreignLanguagesFromDb(data.foreign_languages);
+    },
+
     async setLanguage(attemptId, language) {
       const { data, error } = await db
         .from("attempts")
@@ -93,7 +100,7 @@ export function createExamRepo(db: Db): ExamRepo {
 
     async loadExamContent(examId, attemptId) {
       const [exam, questions, answers, materials] = await Promise.all([
-        db.from("exams").select("duration_minutes, rulebooks (rules)").eq("id", examId).single(),
+        db.from("exams").select("duration_minutes, foreign_languages, rulebooks (rules)").eq("id", examId).single(),
         db
           .from("questions")
           .select("id, position, passage, subquestions (id, position, prompt, char_limit, bundle, ai_question_limit)")
@@ -165,6 +172,7 @@ export function createExamRepo(db: Db): ExamRepo {
 
       return {
         durationMinutes: exam.data.duration_minutes,
+        foreignLanguages: foreignLanguagesFromDb(exam.data.foreign_languages),
         rules,
         questions: questions.data.map((q) => ({
           id: q.id,

@@ -1081,6 +1081,46 @@ select pg_temp.check_error('29i 지운 뒤에도 쌓기만 하는 표는 그대�
 select pg_temp.check_error('29j 지운 뒤에도 시험 줄 직접 지우기는 막힘', format('delete from public.exams where id = %s', pg_temp.exam('T-E1')), 'DELETE is not allowed');
 
 -- ============================================================
+-- ㉚ 응시 언어 (exam_languages): 시험이 내놓는 외국어는 영어·중국어의 부분집합, 응시를 연 뒤 잠금, 학생은 켠 외국어나 한국어만
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version)
+values ('11111111-1111-1111-1111-111111111111', 'T-LANG', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-LANG'), 1, '언어 검사 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle, ai_question_limit)
+select id, 1, '언어 검사 소문항', 'B', 2 from public.questions where exam_id = pg_temp.exam('T-LANG');
+
+select pg_temp.check_value('30a 기본값은 영어·중국어 둘 다', format('select foreign_languages::text from public.exams where id = %s', pg_temp.exam('T-LANG')), '{en,zh}');
+select pg_temp.check_error('30b 한국어는 넣지 않는다 (늘 내놓는다)',
+  format($q$update public.exams set foreign_languages = '{ko}' where id = %s$q$, pg_temp.exam('T-LANG')), 'exams_foreign_languages_check');
+select pg_temp.check_error('30c 모르는 언어',
+  format($q$update public.exams set foreign_languages = '{fr}' where id = %s$q$, pg_temp.exam('T-LANG')), 'invalid input value for enum');
+select pg_temp.check_ok('30d 작성 중에는 한국어만(빈 목록)으로 바꿈',
+  format($q$update public.exams set foreign_languages = '{}' where id = %s$q$, pg_temp.exam('T-LANG')));
+select pg_temp.check_value('준비: T-LANG draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-LANG'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_ok('30e 점검 중에도 바꿈',
+  format($q$update public.exams set foreign_languages = '{zh}' where id = %s$q$, pg_temp.exam('T-LANG')));
+select pg_temp.check_value('준비: T-LANG checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-LANG'), 'checking', 'ready', 'professor'), 'true');
+select pg_temp.check_ok('30f 준비 완료에서도 바꿈 (영어만)',
+  format($q$update public.exams set foreign_languages = '{en}' where id = %s$q$, pg_temp.exam('T-LANG')));
+select pg_temp.check_value('준비: T-LANG ready→open', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-LANG'), 'ready', 'open', 'professor'), 'true');
+select pg_temp.check_error('30g 응시를 연 뒤에는 못 바꿈',
+  format($q$update public.exams set foreign_languages = '{en,zh}' where id = %s$q$, pg_temp.exam('T-LANG')), 'foreign_languages is fixed');
+select pg_temp.check_ok('30h 연 뒤에도 같은 값을 다시 적는 것은 받음 (다른 칸만 고치는 update)',
+  format($q$update public.exams set foreign_languages = '{en}' where id = %s$q$, pg_temp.exam('T-LANG')));
+
+insert into public.attempts (exam_id, access_code, pseudonym, status) values
+  (pg_temp.exam('T-LANG'), 'T-LANG-ZH-1', 'T-LANG-ZH-1', 'issued'),
+  (pg_temp.exam('T-LANG'), 'T-LANG-EN-1', 'T-LANG-EN-1', 'issued'),
+  (pg_temp.exam('T-LANG'), 'T-LANG-KO-1', 'T-LANG-KO-1', 'issued');
+select pg_temp.check_error('30i 꺼 둔 외국어(중국어)는 못 고름',
+  format('update public.attempts set language = %L where id = %s', 'zh', pg_temp.att('T-LANG-ZH-1')), 'language zh is not offered');
+select pg_temp.check_value('30j 막히면 언어는 비어 있는 그대로', format('select coalesce(language::text, %L) from public.attempts where id = %s', 'null', pg_temp.att('T-LANG-ZH-1')), 'null');
+select pg_temp.check_ok('30k 켠 외국어(영어)는 고름',
+  format('update public.attempts set language = %L where id = %s', 'en', pg_temp.att('T-LANG-EN-1')));
+select pg_temp.check_ok('30l 한국어는 늘 고름',
+  format('update public.attempts set language = %L where id = %s', 'ko', pg_temp.att('T-LANG-KO-1')));
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$

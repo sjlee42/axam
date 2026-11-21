@@ -8,9 +8,11 @@ import { dict, t, type Lang } from "../i18n";
 import { isSessionProblem, type SessionProblem } from "../use-timed-sheet";
 import { SessionBanner } from "./common";
 
-const LANGS: Lang[] = ["ko", "en", "zh"];
+// 버튼 칸 수 (Tailwind가 찾을 수 있게 글자 그대로). 한국어는 늘 있어 1~3개다.
+const GRID_COLS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3" };
 
-export function LanguageChooser() {
+/** languages: 한국어 + 시험이 내놓는 외국어 (서버의 StudentExamView.languages). 서버가 고른 언어를 다시 확인한다. */
+export function LanguageChooser({ languages }: { languages: Lang[] }) {
   const [pending, start] = useTransition();
   const [problem, setProblem] = useState<SessionProblem | null>(null);
 
@@ -23,7 +25,7 @@ export function LanguageChooser() {
 
   return (
     <div className="page max-w-xl py-12">
-      {LANGS.map((lang) => (
+      {languages.map((lang) => (
         <div key={lang} className="card text-sm text-zinc-700">
           <p className="font-semibold text-zinc-900">{dict[lang].chooseLanguageTitle}</p>
           <p>
@@ -31,8 +33,8 @@ export function LanguageChooser() {
           </p>
         </div>
       ))}
-      <div className="grid grid-cols-3 gap-3">
-        {LANGS.map((lang) => (
+      <div className={`grid gap-3 ${GRID_COLS[languages.length] ?? "grid-cols-3"}`}>
+        {languages.map((lang) => (
           <button
             key={lang}
             type="button"

@@ -1,14 +1,37 @@
 import { ATTEMPT_NOT_FOUND, BAD_REQUEST, EXAM_NOT_FOUND, failTexts } from "./common";
 
 export const translationText = {
+  // 응시 언어 (exams.foreign_languages): 한국어는 늘 내놓고, 영어·중국어는 교수가 켠다
+  examLanguagesTitle: "응시 언어",
+  examLanguagesNote: "학생이 입장해 고를 수 있는 언어입니다. 켠 언어만 문항 번역을 만들고, 그 번역이 다 있어야 [응시 열기]를 할 수 있습니다.",
+  examLanguagesKorean: "한국어 (늘 켜짐)",
+  examLanguagesKoreanOnly: "영어·중국어를 모두 껐습니다. 학생은 한국어로만 응시하고 문항 번역은 필요 없습니다.",
+  examLanguagesLocked: "응시를 연 뒤에는 응시 언어를 바꿀 수 없습니다.",
+  examLanguagesSaving: "저장하는 중…",
+  examLanguagesErrors: {
+    invalid: BAD_REQUEST,
+    not_found: EXAM_NOT_FOUND,
+    locked: "응시를 연 뒤에는 응시 언어를 바꿀 수 없습니다.",
+    ...failTexts("응시 언어를 저장하지"),
+  },
+
   // 문항 번역 (준비 완료)
-  translationsTitle: "문항 번역 (영어·중국어)",
+  translationsTitle: "문항 번역",
   translationsNote:
-    "외국어로 응시하는 학생이 볼 제시문·질문·AI 범위 안내·공통 확인 질문을 AI가 옮깁니다. 모든 학생이 같은 번역을 봅니다. 영어·중국어가 다 있어야 [응시 열기]를 할 수 있습니다.",
-  translationsMissing: (en: number, zh: number) => (en + zh === 0 ? "영어·중국어 번역이 모두 있습니다." : `빠진 번역: 영어 ${en}개 · 중국어 ${zh}개`),
+    "외국어로 응시하는 학생이 볼 제시문·질문·AI 범위 안내·공통 확인 질문을 AI가 옮깁니다. 모든 학생이 같은 번역을 봅니다. 켠 응시 언어의 번역이 다 있어야 [응시 열기]를 할 수 있습니다.",
+  /** 켠 응시 언어마다 빠진 번역 수. */
+  translationsMissing: (rows: { name: string; count: number }[]) =>
+    rows.every((r) => r.count === 0)
+      ? `${rows.map((r) => r.name).join("·")} 번역이 모두 있습니다.`
+      : `빠진 번역: ${rows.map((r) => `${r.name} ${r.count}개`).join(" · ")}`,
   translationsButton: "번역 만들기",
+  translationsChooseLabel: "이번에 옮길 언어",
+  translationsLanguageState: (missing: number) => (missing === 0 ? "다 있음" : `빠진 번역 ${missing}개`),
+  translationsNoneChosen: "옮길 언어를 하나 이상 켜 주세요.",
   translationsWorking: "옮기는 중입니다 (30초쯤, 개념어 대응표를 처음 만들 때는 2분쯤 걸립니다)…",
-  translationsDone: (en: number, zh: number, terms: number) => `번역을 넣었습니다 (영어 ${en}개 · 중국어 ${zh}개, 개념어 대응표 ${terms}줄).`,
+  /** 고른 언어만 적는다. */
+  translationsDone: (added: { name: string; count: number }[], terms: number) =>
+    `번역을 넣었습니다 (${added.map((a) => `${a.name} ${a.count}개`).join(" · ")}, 개념어 대응표 ${terms}줄).`,
   glossaryTitle: "개념어 대응표",
   glossaryNote:
     "[번역 만들기]가 강의자료에서 한 번 뽑아 두고 문항 번역·답안 번역·역번역이 모두 이 표를 씁니다. 다시 뽑지 않습니다. 영어가 자료에 적힌 것이 아니라 AI가 붙인 줄(AI)부터 읽어 보세요.",

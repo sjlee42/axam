@@ -35,6 +35,8 @@ export type TurnView = {
 export type ExamContent = {
   /** 시험 시간(분). 연장은 응시마다 다르고 세션의 마감에 들어 있다. */
   durationMinutes: number;
+  /** 시험이 내놓는 응시 외국어 (exams.foreign_languages). 언어 고르기 화면이 한국어와 이것만 보인다. */
+  foreignLanguages: ForeignLanguage[];
   rules: Record<Bundle, BundleRules>;
   questions: {
     id: number;
@@ -61,6 +63,8 @@ export type ExamContent = {
 };
 
 export type ExamRepo = {
+  /** 시험이 내놓는 응시 외국어 (exams.foreign_languages). 한국어는 늘 내놓으므로 넣지 않는다. */
+  offeredLanguages(examId: number): Promise<ForeignLanguage[]>;
   /** 언어가 비어 있을 때만 적는다. 적었으면 true. */
   setLanguage(attemptId: number, language: ExamLanguage): Promise<boolean>;
   /** 시험의 소문항마다 답안 칸을 만든다 (이미 있으면 그대로). */
@@ -77,6 +81,8 @@ export type ExamRepo = {
 export type StudentExamView = {
   status: AttemptStatus;
   language: ExamLanguage | null;
+  /** 고를 수 있는 응시 언어: 한국어 + 시험이 내놓는 외국어. */
+  languages: ExamLanguage[];
   durationMinutes: number;
   /** 서버 시각 기준 남은 초. 응시 중이 아니면 null. */
   remainingSeconds: number | null;
@@ -121,6 +127,8 @@ export async function chooseLanguageCore(session: StudentSession, language: Exam
   if (!isLanguage(language)) return { ok: false, reason: "invalid_input" };
   if (session.status !== "entered") return { ok: false, reason: "wrong_stage" };
   if (session.language !== null) return session.language === language ? { ok: true } : { ok: false, reason: "wrong_stage" };
+  // 교수가 꺼 둔 외국어는 고르지 못한다 (화면은 켠 언어만 보이지만 서버가 다시 확인한다. DB 트리거도 막는다).
+  if (isForeignLanguage(language) && !(await repo.offeredLanguages(session.examId)).includes(language)) return { ok: false, reason: "invalid_input" };
   return (await repo.setLanguage(session.attemptId, language)) ? { ok: true } : { ok: false, reason: "wrong_stage" };
 }
 
@@ -196,6 +204,7 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
   return {
     status: session.status,
     language: lang,
+    languages: ["ko", ...content.foreignLanguages],
     durationMinutes: content.durationMinutes,
     remainingSeconds: session.status === "in_progress" ? remainingSeconds(now, session.deadline) : null,
     questions: [...content.questions]

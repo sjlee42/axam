@@ -60,13 +60,13 @@ const material: MaterialDoc = { materialId: 1, title: "자료", unit: "page", pa
 const fakeRepo = (
   status: "ready" | "checking" | "open" = "ready",
   existing: string[] = [],
-  o: { glossary?: GlossaryRow[] | null; materials?: MaterialDoc[] } = {},
+  o: { glossary?: GlossaryRow[] | null; materials?: MaterialDoc[]; offered?: ("en" | "zh")[] } = {},
 ) => {
   const inserted: ContentRow[] = [];
   let stored: GlossaryRow[] | null = o.glossary === undefined ? null : o.glossary;
   const saved: { version: string; terms: GlossaryRow[] }[] = [];
   const repo: ContentRepo = {
-    findExam: async (examId) => (examId === 9 ? { status, doc, rules } : null),
+    findExam: async (examId) => (examId === 9 ? { status, doc, rules, foreignLanguages: o.offered ?? ["en", "zh"] } : null),
     existing: async () => new Set(existing),
     insert: async (rows) => {
       inserted.push(...rows);
@@ -94,6 +94,9 @@ const fakeExtract = (fail = false) => {
 };
 
 const depsOf = (t: ReturnType<typeof fakeTranslate>, x = fakeExtract()): TranslateContentDeps => ({ prompt, translate: t.translate, glossaryPrompt, extract: x.extract });
+
+/** 두 언어 다 고름 (예전 [번역 만들기]와 같다). */
+const BOTH = ["en", "zh"];
 
 describe("contentItems / neededSlots", () => {
   it("제시문·질문·공통 질문은 하나씩, 범위 안내는 묶음마다 한 번", () => {
@@ -146,19 +149,19 @@ describe("translateExamContentCore", () => {
   it("준비 완료가 아니면 만들지 않는다", async () => {
     const { repo } = fakeRepo("checking");
     const t = fakeTranslate();
-    expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t))).toEqual({ ok: false, reason: "not_ready" });
+    expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t))).toEqual({ ok: false, reason: "not_ready" });
     expect(t.calls).toHaveLength(0);
   });
   it("보이지 않는 시험, 잘못된 번호", async () => {
     const { repo } = fakeRepo();
     const t = depsOf(fakeTranslate());
-    expect(await translateExamContentCore({ examId: 8 }, repo, t)).toEqual({ ok: false, reason: "not_found" });
-    expect(await translateExamContentCore({ examId: "9" }, repo, t)).toEqual({ ok: false, reason: "invalid" });
+    expect(await translateExamContentCore({ examId: 8, languages: BOTH }, repo, t)).toEqual({ ok: false, reason: "not_found" });
+    expect(await translateExamContentCore({ examId: "9", languages: BOTH }, repo, t)).toEqual({ ok: false, reason: "invalid" });
   });
   it("두 언어를 옮겨 일곱 줄씩 넣는다", async () => {
     const { repo, inserted } = fakeRepo();
     const t = fakeTranslate();
-    expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 7, zh: 7 }, glossaryTerms: 2 });
+    expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 7, zh: 7 }, glossaryTerms: 2 });
     expect(t.calls.map((c) => c.language).sort()).toEqual(["en", "zh"]);
     expect(t.calls[0].glossary.map((g) => g.ko)).toEqual(["수단성", "기대"]);
     expect(inserted.filter((r) => r.language === "zh").find((r) => r.part === "prompt" && r.subquestionId === 2)?.body).toBe("[zh] 질문 1");
@@ -168,7 +171,7 @@ describe("translateExamContentCore", () => {
     const existing = [...all.map((s) => rowKey({ ...s, language: "en" })), rowKey({ ...all[0], language: "zh" })];
     const { repo, inserted } = fakeRepo("ready", existing);
     const t = fakeTranslate();
-    expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 0, zh: 6 }, glossaryTerms: 2 });
+    expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 0, zh: 6 }, glossaryTerms: 2 });
     expect(t.calls.map((c) => c.language)).toEqual(["zh"]);
     expect(t.calls[0].items).toHaveLength(8); // 같은 낱말을 같게 옮기려고 항목은 전부 넘긴다
     expect(inserted.some((r) => r.part === "passage")).toBe(false);
@@ -176,9 +179,64 @@ describe("translateExamContentCore", () => {
   it("한 언어가 실패하면 다른 언어는 넣고 실패한 언어를 알린다", async () => {
     const { repo, inserted } = fakeRepo();
     const t = fakeTranslate(["zh"]);
-    expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t))).toEqual({ ok: false, reason: "failed", languages: ["zh"] });
+    expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t))).toEqual({ ok: false, reason: "failed", languages: ["zh"] });
     expect(inserted.every((r) => r.language === "en")).toBe(true);
     expect(inserted).toHaveLength(7);
+  });
+});
+
+describe("translateExamContentCore 고른 언어만", () => {
+  it("언어 하나만 고르면 그 언어만 옮겨 넣는다", async () => {
+    const { repo, inserted } = fakeRepo();
+    const t = fakeTranslate();
+    expect(await translateExamContentCore({ examId: 9, languages: ["zh"] }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 0, zh: 7 }, glossaryTerms: 2 });
+    expect(t.calls.map((c) => c.language)).toEqual(["zh"]);
+    expect(inserted).toHaveLength(7);
+    expect(inserted.every((r) => r.language === "zh")).toBe(true);
+  });
+
+  it("고른 언어의 번역이 이미 다 있으면 부르지 않는다 (다른 언어가 빠져 있어도)", async () => {
+    const enDone = neededSlots(doc).map((s) => rowKey({ ...s, language: "en" }));
+    const { repo, inserted } = fakeRepo("ready", enDone);
+    const t = fakeTranslate();
+    expect(await translateExamContentCore({ examId: 9, languages: ["en"] }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 0, zh: 0 }, glossaryTerms: 2 });
+    expect(t.calls).toHaveLength(0);
+    expect(inserted).toHaveLength(0);
+  });
+
+  it("시험이 내놓지 않는(꺼 둔) 언어를 고르면 옮기지 않고 invalid", async () => {
+    const { repo, inserted } = fakeRepo("ready", [], { offered: ["en"] });
+    const t = fakeTranslate();
+    expect(await translateExamContentCore({ examId: 9, languages: ["en", "zh"] }, repo, depsOf(t))).toEqual({ ok: false, reason: "invalid" });
+    expect(t.calls).toHaveLength(0);
+    expect(inserted).toHaveLength(0);
+  });
+
+  it("대응표는 고른 언어와 상관없이 없을 때 한 번 만든다", async () => {
+    const { repo, saved } = fakeRepo();
+    const x = fakeExtract();
+    await translateExamContentCore({ examId: 9, languages: ["en"] }, repo, depsOf(fakeTranslate(), x));
+    expect(x.calls).toHaveLength(1);
+    expect(saved).toHaveLength(1);
+  });
+
+  it.each([
+    ["없음", undefined],
+    ["배열이 아님", "en"],
+    ["빈 배열", []],
+    ["모르는 언어", ["en", "ja"]],
+    ["한국어", ["ko"]],
+    ["겹침", ["en", "en"]],
+    ["글자가 아닌 값", [1]],
+  ])("languages가 잘못되면(%s) 시험을 읽지도 부르지도 않고 invalid", async (_name, languages) => {
+    const { repo } = fakeRepo();
+    let looked = false;
+    const findExam = repo.findExam;
+    repo.findExam = async (id) => ((looked = true), findExam(id));
+    const t = fakeTranslate();
+    expect(await translateExamContentCore({ examId: 9, languages }, repo, depsOf(t))).toEqual({ ok: false, reason: "invalid" });
+    expect(looked).toBe(false);
+    expect(t.calls).toHaveLength(0);
   });
 });
 
@@ -187,7 +245,7 @@ describe("translateExamContentCore 개념어 대응표", () => {
     const { repo, saved } = fakeRepo();
     const t = fakeTranslate();
     const x = fakeExtract();
-    await translateExamContentCore({ examId: 9 }, repo, depsOf(t, x));
+    await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t, x));
     expect(x.calls).toHaveLength(1);
     expect(x.calls[0].materials).toEqual([material]);
     expect(x.calls[0].examText).toBe(glossaryExamText(doc));
@@ -199,7 +257,7 @@ describe("translateExamContentCore 개념어 대응표", () => {
       const { repo, saved } = fakeRepo("ready", [], { glossary: stored });
       const t = fakeTranslate();
       const x = fakeExtract();
-      expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t, x))).toEqual({ ok: true, added: { en: 7, zh: 7 }, glossaryTerms: stored.length });
+      expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t, x))).toEqual({ ok: true, added: { en: 7, zh: 7 }, glossaryTerms: stored.length });
       expect(x.calls).toHaveLength(0);
       expect(saved).toHaveLength(0);
       expect(t.calls.every((c) => c.glossary === stored)).toBe(true);
@@ -209,21 +267,21 @@ describe("translateExamContentCore 개념어 대응표", () => {
     const all = neededSlots(doc).flatMap((s) => [rowKey({ ...s, language: "en" }), rowKey({ ...s, language: "zh" })]);
     const { repo, saved } = fakeRepo("ready", all);
     const t = fakeTranslate();
-    expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 0, zh: 0 }, glossaryTerms: 2 });
+    expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t))).toEqual({ ok: true, added: { en: 0, zh: 0 }, glossaryTerms: 2 });
     expect(saved).toHaveLength(1);
     expect(t.calls).toHaveLength(0);
   });
   it("근거 자료가 없으면 부르지 않고 빈 표를 저장한다", async () => {
     const { repo, saved } = fakeRepo("ready", [], { materials: [] });
     const x = fakeExtract();
-    await translateExamContentCore({ examId: 9 }, repo, depsOf(fakeTranslate(), x));
+    await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(fakeTranslate(), x));
     expect(x.calls).toHaveLength(0);
     expect(saved).toEqual([{ version: "tr-glossary-test", terms: [] }]);
   });
   it("뽑기가 실패하면 저장도 문항 번역도 하지 않는다", async () => {
     const { repo, saved, inserted } = fakeRepo();
     const t = fakeTranslate();
-    expect(await translateExamContentCore({ examId: 9 }, repo, depsOf(t, fakeExtract(true)))).toEqual({ ok: false, reason: "glossary_failed" });
+    expect(await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t, fakeExtract(true)))).toEqual({ ok: false, reason: "glossary_failed" });
     expect(saved).toHaveLength(0);
     expect(t.calls).toHaveLength(0);
     expect(inserted).toHaveLength(0);
@@ -235,7 +293,7 @@ describe("translateExamContentCore 개념어 대응표", () => {
     let first = true;
     repo.glossary = async () => (first ? ((first = false), null) : other);
     const t = fakeTranslate();
-    await translateExamContentCore({ examId: 9 }, repo, depsOf(t));
+    await translateExamContentCore({ examId: 9, languages: BOTH }, repo, depsOf(t));
     expect(t.calls.every((c) => c.glossary === other)).toBe(true);
   });
 });

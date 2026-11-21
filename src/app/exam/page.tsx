@@ -55,7 +55,7 @@ async function ExamScreen() {
     return (
       <>
         {bar}
-        <LanguageChooser />
+        <LanguageChooser languages={view.languages} />
       </>
     );
   }
