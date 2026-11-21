@@ -5,7 +5,11 @@ import { getExamView } from "@/lib/student/exam";
 import { StudentSessionError } from "@/lib/student/session";
 
 import { entryText, t } from "./i18n";
-import { AnswerSheet, FollowupPreparing, FollowupSheet, LanguageChooser, StartButton, StudentBar, TranslationCheck } from "./screens";
+import { AnswerSheet } from "./screens/answer-sheet";
+import { StudentBar } from "./screens/common";
+import { LanguageChooser, StartButton } from "./screens/entry";
+import { FollowupPreparing, FollowupSheet } from "./screens/followup";
+import { TranslationCheck } from "./screens/translation-check";
 
 /** 이 화면의 서버 액션 한도. Claude를 부르는 것은 번역 확인 답의 메모 번역(한 번, 최대 30초, 다시 부르지 않음)뿐이다. AI 질문·확인 질문·번역 확인 준비는 각자의 route가 한도를 정한다. */
 export const maxDuration = 60;

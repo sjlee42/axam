@@ -26,6 +26,7 @@ import { createAskRepo, createRefusalRepo } from "./ask-repo";
 import { createExamRepo, createSubmitRepo } from "./exam-repo";
 import { prepareFollowupCore, saveFollowupAnswerCore, type PrepareResult } from "./followup-core";
 import { createFollowupRepo, createFollowupWriteRepo } from "./followup-repo";
+import { dedupeInFlight } from "./in-flight";
 import {
   catchUpSubmission,
   splitIntoSentences,
@@ -140,12 +141,7 @@ export async function prepareFollowup(): Promise<PrepareResult> {
   const session = await requireStudentSession();
   // 같은 응시의 준비가 이미 돌고 있으면 그 결과를 같이 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행).
   // 따로 돌리면 소문항마다 AI를 두 번 부른다. 서버가 여럿이면 서로 모르지만, 그때도 질문은 칸마다 하나만 들어간다(DB가 막는다).
-  let running = preparing.get(session.attemptId);
-  if (!running) {
-    running = runPrepare(session).finally(() => preparing.delete(session.attemptId));
-    preparing.set(session.attemptId, running);
-  }
-  return running;
+  return dedupeInFlight(preparing, session.attemptId, () => runPrepare(session));
 }
 
 const preparing = new Map<number, Promise<PrepareResult>>();
@@ -193,17 +189,11 @@ export async function prepareTranslationCheck(opts: { retry: boolean }): Promise
   return prepareTranslationCheckCore(
     session,
     repo,
-    () => {
-      // 같은 응시의 번역이 이미 돌고 있으면 그것을 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행)
-      let running = translating.get(session.attemptId);
-      if (!running) {
-        running = runAttemptTranslation(db, session.attemptId, { check: true })
-          .then((r) => ({ failed: !r.ok || (!r.skipped && r.failed > 0) }))
-          .finally(() => translating.delete(session.attemptId));
-        translating.set(session.attemptId, running);
-      }
-      return running;
-    },
+    // 같은 응시의 번역이 이미 돌고 있으면 그것을 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행)
+    () =>
+      dedupeInFlight(translating, session.attemptId, () =>
+        runAttemptTranslation(db, session.attemptId, { check: true }).then((r) => ({ failed: !r.ok || (!r.skipped && r.failed > 0) })),
+      ),
     opts,
   );
 }
