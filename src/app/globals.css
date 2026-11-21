@@ -134,4 +134,42 @@
   .table tbody tr:last-child td {
     @apply border-b-0;
   }
+
+  /* 제시문 마크다운 (passage-markdown.tsx). 코드·표는 그 칸만 가로로 밀리고 페이지는 밀리지 않는다. */
+  .passage-md {
+    @apply flex min-w-0 max-w-full flex-col gap-3;
+  }
+  .passage-md :where(h1, h2, h3, h4, h5, h6) {
+    @apply text-base font-semibold;
+  }
+  .passage-md :where(ul) {
+    @apply list-disc pl-6;
+  }
+  .passage-md :where(ol) {
+    @apply list-decimal pl-6;
+  }
+  .passage-md :where(blockquote) {
+    @apply border-l-4 border-zinc-200 pl-3 text-zinc-600;
+  }
+  .passage-md :where(pre) {
+    @apply max-w-full overflow-x-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 font-mono text-sm leading-6 whitespace-pre;
+    word-break: normal;
+    overflow-wrap: normal;
+    tab-size: 4;
+  }
+  .passage-md :where(:not(pre) > code) {
+    @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.9em];
+  }
+  .passage-md-table {
+    @apply max-w-full overflow-x-auto;
+  }
+  .passage-md-table table {
+    @apply border-collapse text-left text-sm;
+  }
+  .passage-md-table :where(th, td) {
+    @apply border border-zinc-200 px-3 py-1.5 align-top;
+  }
+  .passage-md-table th {
+    @apply bg-zinc-50 font-medium;
+  }
 }

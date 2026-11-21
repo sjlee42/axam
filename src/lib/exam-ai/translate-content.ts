@@ -3,6 +3,7 @@
 
 import type { AiCallScope } from "../ai/claude";
 import type { ForeignLanguage } from "../languages";
+import { protectCodeBlocks, restoreCodeBlocks } from "./code-fence";
 import { callStructured } from "./common";
 import type { BundleRules } from "./judge";
 import type { ExamAiPrompt } from "./prompt";
@@ -23,11 +24,13 @@ export type ContentResult = { outcome: "translated"; items: { key: string; text:
 
 export async function translateContent(input: ContentInput, scope: AiCallScope, deps: TranslateDeps): Promise<ContentResult> {
   if (input.items.length === 0) return { outcome: "translated", items: [] };
+  // 코드 블록은 옮기지 않는다 (FRD 4절). 모델에는 자리표시만 보내고, 받은 번역문에 원문 블록을 되끼운다.
+  const guarded = input.items.map((it) => protectCodeBlocks(it.text));
   const text = [
     `<옮길_언어>${TRANSLATION_LANGUAGE_NAME[input.language]}</옮길_언어>`,
     glossaryBlock(input.glossary, input.language),
     "<항목>",
-    ...input.items.map((it, i) => `<글 번호="${i + 1}" 종류="${it.kind}">\n${guard(it.text)}\n</글>`),
+    ...input.items.map((it, i) => `<글 번호="${i + 1}" 종류="${it.kind}">\n${guard(guarded[i].text)}\n</글>`),
     "</항목>",
   ].join("\n");
   const parsed = await callStructured(deps.call, scope, { prompt: input.prompt, content: [{ type: "text", text }], schema: numberedSchema("items", "text") });
@@ -35,7 +38,10 @@ export async function translateContent(input: ContentInput, scope: AiCallScope, 
   const rows = readNumbered(parsed.value, "items", "text", input.items.map((_, i) => i + 1));
   if (!rows) return { outcome: "failed", failure: "api_error" };
   // 모델에는 번호로만 넘긴다 (key에 든 글자를 옮기거나 바꿔 쓰지 못하게). 여기서 key로 되돌린다.
-  return { outcome: "translated", items: input.items.map((it, i) => ({ key: it.key, text: rows.get(i + 1)! })) };
+  const restored = input.items.map((it, i) => ({ key: it.key, text: restoreCodeBlocks(rows.get(i + 1)!, guarded[i].blocks) }));
+  // 자리표시가 하나라도 빠지거나 바뀌었으면 통째로 실패 (코드가 사라지거나 번역된 글을 저장하지 않는다).
+  if (restored.some((r) => r.text === null)) return { outcome: "failed", failure: "api_error" };
+  return { outcome: "translated", items: restored.map((r) => ({ key: r.key, text: r.text! })) };
 }
 
 /** 범위 안내의 줄을 문항 번역 항목으로 편다. 묶음마다 한 번만 넣는다 (같은 묶음이면 모든 소문항이 같은 글을 본다). */

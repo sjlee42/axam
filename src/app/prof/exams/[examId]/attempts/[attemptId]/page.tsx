@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
+import { PassageMarkdown } from "@/app/passage-markdown";
 import { nextPhase } from "@/lib/professor/confidence-core";
 import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
@@ -123,7 +124,7 @@ async function Sheet({
               {questions.length > 1 && <h2>{profText.question(q.position)}</h2>}
               <details className="card py-3 text-sm text-zinc-700">
                 <summary className="cursor-pointer font-medium">제시문</summary>
-                <p className="mt-3 whitespace-pre-wrap">{q.passage}</p>
+                <PassageMarkdown text={q.passage} className="mt-3" />
               </details>
               {q.subquestions.map((s) => (
                 <article key={s.subquestionId} className="flex flex-col gap-4 card">

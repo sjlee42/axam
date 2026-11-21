@@ -9,6 +9,7 @@ import { saveExamSetupAction, type SetupActionResult } from "../../../actions";
 import { profText } from "../../../text";
 import { addBtn, inputCls, removeBtn, smallBtn } from "./form-classes";
 import { MissingBox } from "./missing-box";
+import { PassageField } from "./passage-field";
 import { emptyQuestion, emptySub, fromForm, intOk, move, toForm, type DocF } from "./setup-form-model";
 import { StatusPanel } from "./status-panel";
 import { Subquestion } from "./subquestion";
@@ -136,18 +137,12 @@ export function SetupForm({
               </div>
             )}
           </div>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="label">{profText.passageLabel}</span>
-            <textarea
-              rows={5}
-              value={q.passage}
-              maxLength={L.passage}
-              disabled={!canEditAll}
-              placeholder={profText.passagePlaceholder}
-              onChange={(e) => edit((d) => void (d.questions[qi].passage = e.target.value))}
-              className={inputCls()}
-            />
-          </label>
+          <PassageField
+            value={q.passage}
+            maxLength={L.passage}
+            disabled={!canEditAll}
+            onChange={(next) => edit((d) => void (d.questions[qi].passage = next))}
+          />
 
           {q.subquestions.map((s, si) => (
             <Subquestion

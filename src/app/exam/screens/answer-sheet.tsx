@@ -3,6 +3,7 @@
 // 답안 작성 (응시 중). 자동 저장·타이머·제출은 useTimedSheet가 맡는다.
 import { MAX_ANSWER_CHARS } from "@/lib/student/exam-core";
 import type { StudentExamView } from "@/lib/student/exam";
+import { PassageMarkdown } from "@/app/passage-markdown";
 
 import { saveAnswerAction, submitAction } from "../actions";
 import { t } from "../i18n";
@@ -45,7 +46,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
             {view.questions.length > 1 && <h2 className="text-xl font-semibold">{text.question(q.position)}</h2>}
             <section className="card">
               <h3 className="mb-2 text-sm text-zinc-500">{text.passage}</h3>
-              <p className="leading-7 whitespace-pre-line">{q.passage}</p>
+              <PassageMarkdown text={q.passage} className="leading-7" />
             </section>
 
             {q.subquestions.map((s) => (

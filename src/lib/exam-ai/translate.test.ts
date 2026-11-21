@@ -102,6 +102,30 @@ describe("문항 번역", () => {
     const cut = fake(reply(good, { stop_reason: "max_tokens" }));
     expect(await translateContent({ prompt: PROMPT, language: "en", glossary: [], items }, SCOPE, { call: cut.call })).toEqual(FAILED);
   });
+
+  describe("코드 블록 (옮기지 않는다)", () => {
+    const code = "```python\n# 코드 C\nX_변환 = preprocess.fit_transform(X)\n    model.fit(X_tr, y_tr)\n```";
+    const withCode = [{ key: "passage:7", kind: "passage" as const, text: `두 코드가 있다.\n${code}\n점수는 같다.` }];
+
+    it("코드 블록은 모델에 보내지 않고 자리표시로 보낸 뒤, 번역문에 원문 그대로 되끼운다", async () => {
+      const { call, req } = fake(reply({ items: [{ position: 1, text: "There are two codes.\n[[CODE_BLOCK_1]]\nThe scores are equal." }] }));
+      const out = await translateContent({ prompt: PROMPT, language: "en", glossary: [], items: withCode }, SCOPE, { call });
+      const text = userText(req());
+      expect(text).toContain("[[CODE_BLOCK_1]]");
+      expect(text).not.toContain("X_변환");
+      expect(text).not.toContain("# 코드 C");
+      expect(out).toEqual({ outcome: "translated", items: [{ key: "passage:7", text: `There are two codes.\n${code}\nThe scores are equal.` }] });
+    });
+
+    it.each([
+      ["자리표시가 빠짐", "There are two codes. The scores are equal."],
+      ["자리표시가 바뀜", "There are two codes.\n[[코드_블록_1]]\nThe scores are equal."],
+      ["자리표시가 두 번", "[[CODE_BLOCK_1]]\n[[CODE_BLOCK_1]]"],
+    ])("%s: 통째로 실패", async (_name, translated) => {
+      const { call } = fake(reply({ items: [{ position: 1, text: translated }] }));
+      expect(await translateContent({ prompt: PROMPT, language: "en", glossary: [], items: withCode }, SCOPE, { call })).toEqual(FAILED);
+    });
+  });
 });
 
 describe("범위 안내", () => {
