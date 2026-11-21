@@ -1,4 +1,4 @@
-// 강의자료 pdf → 쪽 글자 변환 (약속_강의자료글자 3절). next/*·server-only에 기대지 않는다.
+// 강의자료 pdf → 쪽 글자 변환. next/*·server-only에 기대지 않는다.
 // 올리기·등록은 materials-core.ts. 변환은 작성 중에만 한다 (준비 완료 뒤에는 DB가 잠근다).
 // exam-ai에서는 타입만 가져온다 (Claude 호출은 deps.transcribe로 받는다).
 import type { ExamStatus } from "../db-enums";

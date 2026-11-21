@@ -1,4 +1,4 @@
-// 강의자료를 AI에 주는 글자 블록 (약속_강의자료글자 2절). 자료는 PDF가 아니라 옮겨 둔 쪽 글자(material_pages.body)로 준다.
+// 강의자료를 AI에 주는 글자 블록. 자료는 PDF가 아니라 옮겨 둔 쪽 글자(material_pages.body)로 준다.
 // 시험 AI(judge)와 개념어 대응표(extractGlossary)가 이 함수 하나를 같이 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다 (Node 스크립트도 불러 쓴다).
 

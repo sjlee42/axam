@@ -20,7 +20,7 @@ export async function changeExamStatus(input: { examId: unknown; action: unknown
 }
 
 /**
- * S1 작업 시간 (FRD 9절 "교수의 준비 시간: S1·S2 화면에서 작업한 시간"). 설정 화면이 보이면 기록을 열고, 숨겨지거나 [선택 완료]를 누르면 닫는다.
+ * S1 작업 시간. 설정 화면이 보이면 기록을 열고, 숨겨지거나 [선택 완료]를 누르면 닫는다.
  * 여러 날에 나눠 쓰면 기록이 여러 줄이 된다. 준비 시간은 끝 시각이 있는 줄을 더한다. 작성 중일 때만 연다.
  */
 export async function startSetupSession(input: { examId: unknown }): Promise<{ ok: true; sessionId: number } | { ok: false }> {

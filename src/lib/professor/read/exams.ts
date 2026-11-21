@@ -59,7 +59,7 @@ const ROSTER_SELECT =
   "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))" as const;
 
 /**
- * 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 신호로는 정렬하지 않는다. 가명 순으로 둔다: 가명은 난수라서,
+ * 시험 하나의 응시자 목록 (가명). 신호로는 정렬하지 않는다. 가명 순으로 둔다: 가명은 난수라서,
  * 응시 번호 순(들어온 순서)과 달리 누가 먼저 들어왔는지로 학생을 짐작할 수 없다. 안 보이는 시험이면 null.
  */
 export async function getExamRoster(professor: Professor, examId: number): Promise<ExamRoster | null> {

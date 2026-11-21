@@ -1,4 +1,4 @@
-// 시험 뒤 일괄 처리: 완료된 응시 하나의 확인 답 일치 판정과 답안지 하이라이트 (FRD 9절).
+// 시험 뒤 일괄 처리: 완료된 응시 하나의 확인 답 일치 판정과 답안지 하이라이트.
 // 일괄 스크립트(scripts/after_exam.ts)가 응시마다 부른다. next/*·server-only에 기대지 않는다. DB는 repo, AI는 deps로 받는다.
 //
 // 확인 답 일치 (확인 질문 하나에 한 번, judgeFollowupAnswer)

@@ -1,4 +1,4 @@
-// 강의자료 올리기·등록·지우기 (FRD 4절 "근거 자료 올리기", 약속_강의자료글자). next/*·server-only에 기대지 않는다.
+// 강의자료 올리기·등록·지우기. next/*·server-only에 기대지 않는다.
 // pdf 쪽 글자 변환은 material-convert-core.ts.
 //
 // 받는 형식: pdf, md, html, ipynb. 원본은 Storage에 그대로 두고, 시험 AI는 옮겨 둔 쪽 글자(material_pages.body)를 읽는다.
@@ -10,7 +10,7 @@
 // 브라우저가 서버를 거치지 않고 올리는 이유: 서버 요청 본문은 크기 한도가 있다(Vercel 약 4.5MB). 강의자료 PDF는 그보다 크다.
 // 버킷은 비공개이고 정책이 없다. 서명 없이는 아무도 올리거나 읽을 수 없다.
 //
-// - 같은 자리에 덮어쓰지 않는다(데이터구조 "PDF는 덮어쓰지 않기"). 자리는 시험 번호 + 난수 이름 + 서버가 확인한 확장자다.
+// - 같은 자리에 덮어쓰지 않는다. 자리는 시험 번호 + 난수 이름 + 서버가 확인한 확장자다.
 // - 작성 중에만 올리고, 옮기고, 지운다 (준비 완료 뒤에는 DB가 잠근다). 지우면 줄만 지우고 파일은 남긴다.
 // - 브라우저가 알려 준 이름·크기는 ①에서 미리 거르는 데만 쓴다. ③에서 받은 바이트로 다시 본다.
 // 화면(materials-section.tsx)도 이 파일을 불러 쓴다. exam-ai는 부르지 않는다 (Claude 호출 코드가 브라우저로 가지 않게).
@@ -40,7 +40,7 @@ const MiB = 1024 * 1024;
 /**
  * 한도 (약속 4절).
  * - pdf 파일 하나 50MiB: Supabase Storage가 파일 하나에 받는 최대 크기와 같다 (axam-dev에서 50MiB는 받고 그보다 크면 413, 11.21 확인).
- * - 시험 합계 pdf 300쪽: 쪽마다 Claude가 옮긴다. 시험 AI는 옮긴 글자 전부를 한 요청에 넣는다 (FRD 1절 "전체 문맥").
+ * - 시험 합계 pdf 300쪽: 쪽마다 Claude가 옮긴다. 시험 AI는 옮긴 글자 전부를 한 요청에 넣는다.
  * - md·html·ipynb 파일 하나 1MiB, 시험 합계 3MiB: 절 수로는 크기가 묶이지 않아 바이트로 묶는다.
  */
 export const MATERIAL_LIMITS = { fileName: 200, pdfBytes: 50 * MiB, pdfTotalPages: 300, textBytes: 1 * MiB, textTotalBytes: 3 * MiB } as const;

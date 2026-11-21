@@ -1,4 +1,4 @@
-// 학생 화면의 버튼·안내 문구 (FRD 10절: 응시 언어로 보여 준다). 문항 내용 번역은 DB(content_translations)에 있다.
+// 학생 화면의 버튼·안내 문구 (응시 언어로 보여 준다). 문항 내용 번역은 DB(content_translations)에 있다.
 // 문구가 답의 실마리가 되지 않게, 안내만 옮긴다.
 import type { ExamLanguage } from "@/lib/db-enums";
 

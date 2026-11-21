@@ -184,7 +184,7 @@ describe("확인 질문 준비", () => {
     expect(log).toContain("start:1");
   });
 
-  it("생성이 실패했는데 공통 질문도 없으면 10분을 시작하지 않는다 (다시 부르면 다시 만든다, FRD 8절)", async () => {
+  it("생성이 실패했는데 공통 질문도 없으면 10분을 시작하지 않는다 (다시 부르면 다시 만든다)", async () => {
     const { deps, log } = setup({ answers: [answer({ common: null })], generate: () => ({ outcome: "failed", failure: "overloaded" }) });
     expect(await prepareFollowupCore(session(), deps)).toEqual({ ok: true, ready: false });
     expect(log).not.toContain("start:1");
@@ -213,7 +213,7 @@ describe("확인 질문 준비", () => {
     expect(questions[0]).toMatchObject({ sentenceId: null, sampleId: 9 });
   });
 
-  it("빈 답안: 공통 질문이 있으면 내고, 없으면 그 소문항은 확인 질문 없이 넘어간다 (데이터구조 '빈 답안')", async () => {
+  it("빈 답안: 공통 질문이 있으면 내고, 없으면 그 소문항은 확인 질문 없이 넘어간다", async () => {
     const { deps, questions, generate } = setup({
       answers: [answer({ answerId: 21, sentences: [] }), answer({ answerId: 22, sentences: [], common: null }), answer({ answerId: 23 })],
       generate: () => GENERATED,

@@ -1,4 +1,4 @@
-// 시험 AI 질문·거절 신고 (FRD 6절 "시험 AI", 데이터구조 서버 규칙 9·10, "응답을 기다리던 AI 질문")
+// 시험 AI 질문·거절 신고
 import { describe, expect, it, vi } from "vitest";
 
 import type { JudgeInput, JudgeResult, PriorTurn } from "../exam-ai/judge";
@@ -195,7 +195,7 @@ describe("시험 AI 질문", () => {
     expect(log).toContain("end:21:tok"); // 잡은 칸은 놓는다
   });
 
-  it("거절·장애는 한도 이상 쌓여도 횟수에 들지 않아 질문이 통과한다 (FRD: 답을 받은 질문만 센다)", async () => {
+  it("거절·장애는 한도 이상 쌓여도 횟수에 들지 않아 질문이 통과한다 (답을 받은 질문만 센다)", async () => {
     const history = [
       { question: "q1", outcome: "refused" as const, reply: "안 돼요" },
       { question: "q2", outcome: "failed" as const, reply: null },
@@ -306,7 +306,7 @@ describe("AI 거절 신고", () => {
     expect(await reportRefusalCore(session(), { subquestionId: 5, turnNo: 2 }, repo)).toEqual({ ok: true });
   });
 
-  it.each([["answered"], ["failed"]])("거절이 아닌 대화(%s)는 받지 않는다 (서버 규칙 10)", async (outcome) => {
+  it.each([["answered"], ["failed"]])("거절이 아닌 대화(%s)는 받지 않는다", async (outcome) => {
     const { repo, log } = refusalRepo({ id: 99, outcome });
     expect(await reportRefusalCore(session(), { subquestionId: 5, turnNo: 1 }, repo)).toEqual({ ok: false, reason: "invalid_input" });
     expect(log).not.toContainEqual(expect.stringContaining("report"));

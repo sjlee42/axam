@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import type { Database } from "./database.types";
 
 // 교수 로그인 정보로 읽는 클라이언트 (공개 열쇠 + 로그인 쿠키). RLS가 "자기 시험만"을 지킨다.
-// 서버 규칙 3: 교수 화면의 읽기는 이 클라이언트로만 한다. 요청마다 새로 만든다.
+// 교수 화면의 읽기는 이 클라이언트로만 한다. 요청마다 새로 만든다.
 // 로그인 세션 갱신은 proxy.ts(Next 16에서 middleware.ts의 새 이름)가 맡는다.
 export async function createProfessorClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

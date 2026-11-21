@@ -51,7 +51,7 @@ export type AiPurpose =
   | "test"
   | "compare";
 
-/** 장애 분류 (FRD 8절): 시간 초과, 한도 초과, 과부하, 안전 거절, 연결 실패, 그 밖의 API 오류. */
+/** 장애 분류: 시간 초과, 한도 초과, 과부하, 안전 거절, 연결 실패, 그 밖의 API 오류. */
 export type AiFailure = "timeout" | "rate_limited" | "overloaded" | "refused" | "connection" | "api_error";
 
 /** 어느 시험·응시의 호출인지. 시험 없는 호출은 test·compare만 된다 (DB가 막는다). */

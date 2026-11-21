@@ -1,4 +1,4 @@
-// 예시 답안 지시문 (FRD 5절 "확인 질문 샘플 검토"). 부르는 함수는 example-answer.ts.
+// 예시 답안 지시문. 부르는 함수는 example-answer.ts.
 // 글을 한 글자라도 바꾸면 version을 올린다 (ai_calls에 남는 값이라, 어떤 지시문으로 만든 예시 답안인지 가른다).
 // 특정 문항·과목·견본에만 맞는 문장을 넣지 않는다.
 import type { ExamAiPrompt } from "./prompt";

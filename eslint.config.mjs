@@ -2,10 +2,10 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
-// 서버 규칙 5: 서버 열쇠 클라이언트는 학생용 모듈과 교수 쓰기 모듈만 부른다 (01_기획/데이터구조.md).
+// 서버 열쇠 클라이언트는 학생용 모듈과 교수 쓰기 모듈만 부른다.
 const adminImport = {
   group: ["**/supabase/admin", "@/lib/supabase/admin"],
-  message: "서버 열쇠(admin)는 src/lib/student/ 와 src/lib/professor/write/ 에서만 쓴다 (서버 규칙 5).",
+  message: "서버 열쇠(admin)는 src/lib/student/ 와 src/lib/professor/write/ 에서만 쓴다.",
 };
 
 const eslintConfig = defineConfig([

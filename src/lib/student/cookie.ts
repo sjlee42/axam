@@ -1,4 +1,4 @@
-// 학생 쿠키 서명 (서버 규칙 1). 값은 "<응시 번호>.<입장 번호>.<HMAC-SHA256 base64url>".
+// 학생 쿠키 서명. 값은 "<응시 번호>.<입장 번호>.<HMAC-SHA256 base64url>".
 // 학번·이름·가명은 담지 않는다. 쿠키를 훔쳐봐도 누구인지 알 수 없고, 고치면 서명이 맞지 않는다.
 // 순수 함수라 server-only를 붙이지 않는다 (테스트가 직접 부른다). 비밀값은 부르는 쪽이 넘긴다.
 import { createHmac, timingSafeEqual } from "node:crypto";

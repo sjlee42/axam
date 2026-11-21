@@ -27,7 +27,7 @@ import { must } from "../../supabase/must";
 // 시험 만들기·시험ID·S1 설정 저장·[AI로 나누기] (setup-core, rubric-split-core). 쓰기 순서는 shared.ts 머리말.
 
 /**
- * 새 시험 만들기 (작성 중). 규칙표는 가장 최근 버전을 쓴다. 시험은 지울 수 없으므로(데이터구조 "지울 수 없는 것들")
+ * 새 시험 만들기 (작성 중). 규칙표는 가장 최근 버전을 쓴다. 시험은 지울 수 없으므로
  * 화면은 제목과 시험ID를 먼저 받고 만든다. 시험 시간은 기본 60분, 설정 화면에서 고친다.
  * 시험ID가 다른 시험과 겹치면(대소문자 무시) code_taken.
  */
@@ -95,7 +95,7 @@ export async function splitRubric(input: { examId: unknown; sentence: unknown; p
   });
 }
 
-/** 확인(findExam·loadDoc)은 교수의 로그인 정보로, 쓰기(save)는 서버 열쇠로 (서버 규칙 4). */
+/** 확인(findExam·loadDoc)은 교수의 로그인 정보로, 쓰기(save)는 서버 열쇠로. */
 function setupRepo(professor: Professor): SetupRepo {
   const db = professor.client;
   return {

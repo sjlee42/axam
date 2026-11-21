@@ -1,5 +1,5 @@
 // 시험 삭제 판단 (교수의 휴지통 버튼). 순수 파일이다. DB·Storage·로그인은 write/exams.ts가 repo로 넘긴다.
-// 정한 것 (2026-11-21, FRD 11절 "기록은 쌓기만 한다"와 맞춤): 응시를 시작한 학생이 없는 시험만 완전히 지운다.
+// 정한 것 (2026-11-21, "기록은 쌓기만 한다"와 맞춤): 응시를 시작한 학생이 없는 시험만 완전히 지운다.
 // 응시 기록이 있으면 DB(delete_exam)가 거부한다. 화면은 attemptHasRecords로 버튼을 미리 막아 둔다.
 
 import type { AttemptStatus, ExamStatus } from "../db-enums";

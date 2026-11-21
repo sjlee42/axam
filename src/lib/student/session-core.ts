@@ -1,15 +1,15 @@
 // 학생 세션의 핵심 로직. DB는 AttemptRepo로 받는다: 앱은 attempt-repo.ts(서버 열쇠), 테스트는 가짜.
 // next/*·server-only에 기대지 않는다. 쿠키를 읽고 쓰는 일은 session.ts가 한다.
 //
-// 입장 (FRD 6절 "입장"): 학생은 학번·이름·시험ID로 들어온다. 명단을 미리 넣지 않고 수업 명단과 맞추지도 않는다.
+// 입장: 학생은 학번·이름·시험ID로 들어온다. 명단을 미리 넣지 않고 수업 명단과 맞추지도 않는다.
 //   - 그 시험에 그 학번의 응시가 없으면 새로 만든다 (가명은 서버 난수, 학번·이름은 실명 대응표에만).
 //   - 있으면 이름이 같을 때(앞뒤 공백·대소문자 무시) 그 응시를 이어 간다. 이름이 다르면 받지 않는다.
-//   - 한 시험에 같은 학번의 응시는 하나다 (서버 규칙 7). 동시에 들어와도 DB의 unique가 막고, 막히면 다시 읽어 이어 간다.
+//   - 한 시험에 같은 학번의 응시는 하나다. 동시에 들어와도 DB의 unique가 막고, 막히면 다시 읽어 이어 간다.
 //
 // 서버 규칙
-//   1. 어느 응시인지는 서명된 쿠키에서만 꺼낸다. resolve()는 쿠키 값 말고는 아무것도 받지 않는다.
-//   6. 들어올 때마다 입장 번호를 1 올리고 쿠키에 넣는다. 쿠키 번호와 DB 번호가 다르면 replaced.
-//   8. 상태는 상태 함수로만 바꾼다 (repo.changeStatus = change_attempt_status).
+//   - 어느 응시인지는 서명된 쿠키에서만 꺼낸다. resolve()는 쿠키 값 말고는 아무것도 받지 않는다.
+//   - 들어올 때마다 입장 번호를 1 올리고 쿠키에 넣는다. 쿠키 번호와 DB 번호가 다르면 replaced.
+//   - 상태는 상태 함수로만 바꾼다 (repo.changeStatus = change_attempt_status).
 import type { AttemptStatus, ExamLanguage, ExamStatus } from "../db-enums";
 import { parseExamCode } from "../exam-code";
 import { attemptDeadline } from "../rules";

@@ -1,4 +1,4 @@
-// 번역 함수 (FRD 10절). 지시문은 translate-prompt.ts. 함수는 translate-content.ts(문항 번역·범위 안내),
+// 번역 함수. 지시문은 translate-prompt.ts. 함수는 translate-content.ts(문항 번역·범위 안내),
 // translate-answer.ts(답안 번역·역번역·뜻 달라짐 판정), translate-glossary.ts(개념어 대응표). 이 파일은 그 셋이 같이 쓰는 것이다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
@@ -17,7 +17,7 @@
 //
 // 약속
 //   * 문장 번호(position)는 넘긴 그대로 돌아온다. 빠지거나 겹치거나 없는 번호가 오면 통째로 실패로 돌려준다 (반만 맞는 번역을 저장하지 않는다).
-//   * 원문을 고치는 함수는 없다. 번역문은 늘 따로 저장한다 (FRD 10절).
+//   * 원문을 고치는 함수는 없다. 번역문은 늘 따로 저장한다.
 //   * 한국어 응시는 이 함수들을 부르지 않는다.
 
 import type { AiFailure } from "../ai/claude";

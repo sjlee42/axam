@@ -6,7 +6,7 @@ import { createProfessorClient, type ProfessorClient } from "../../supabase/prof
 import { must } from "../../supabase/must";
 import { resolveProfessor, type ProfessorAuthProblem } from "../auth-core";
 
-// 교수 읽기. 기능마다 read/<기능>.ts 한 파일. 교수의 로그인 정보로만 읽는다 (서버 규칙 3).
+// 교수 읽기. 기능마다 read/<기능>.ts 한 파일. 교수의 로그인 정보로만 읽는다.
 // RLS가 자기 시험만 보여 준다. 서버 열쇠를 여기서 쓰지 않는다. 로그인 세션 갱신은 src/proxy.ts가 한다.
 
 export type Professor = { professorId: string; name: string; client: ProfessorClient };

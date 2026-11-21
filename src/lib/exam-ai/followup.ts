@@ -1,11 +1,11 @@
-// 확인 질문 생성 함수. 제출한 답안 칸 하나에서 확인 질문 하나를 만든다 (FRD 7절).
+// 확인 질문 생성 함수. 제출한 답안 칸 하나에서 확인 질문 하나를 만든다.
 // 앱(학생 모듈의 확인 질문 준비)과 S2 확인 질문 샘플(professor/write/followup-samples.ts)이 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다.
 //
 // 한 번 불러 두 가지를 같이 받는다.
-//   * 답안 문장마다 사람의 몫(적용·판단)인지: sentences.is_human_part에 적는다. 하이라이트 진하기도 이 값을 쓴다 (데이터구조).
+//   * 답안 문장마다 사람의 몫(적용·판단)인지: sentences.is_human_part에 적는다. 하이라이트 진하기도 이 값을 쓴다.
 //   * 사람의 몫 문장 하나를 인용한 질문. 인용 문장은 번호로만 받는다. 문장 글은 화면이 sentences에서 그대로 보여 주므로
-//     "답안에 없는 문장을 인용"하는 일이 생기지 않는다 (FRD 7절 완료 기준).
+//     "답안에 없는 문장을 인용"하는 일이 생기지 않는다.
 // 질문 유형은 규칙표의 followup_kinds 안에서만 고른다. A 묶음은 규칙표에 있어도 조건 변화를 쓰지 않는다.
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
@@ -27,7 +27,7 @@ export type FollowupInput = {
   language: ExamLanguage;
   /** 제출한 답안을 나눈 문장 (position은 1부터). */
   sentences: { position: number; body: string }[];
-  /** 같은 답안 칸에서 시험 AI가 답한 글. 거의 그대로 옮긴 문장이 사람의 몫이면 그 문장을 먼저 고른다 (FRD 7절). */
+  /** 같은 답안 칸에서 시험 AI가 답한 글. 거의 그대로 옮긴 문장이 사람의 몫이면 그 문장을 먼저 고른다. */
   aiReplies: string[];
 };
 

@@ -1,6 +1,6 @@
 // Claude 클라이언트와 ai_calls 기록 만들기. 앱(ai/server.ts)과 Node 스크립트(scripts/lib/common.ts)가 같이 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다 (스크립트가 직접 불러야 한다).
-// 서버 열쇠 클라이언트는 여기서 만들지 않는다. 기록할 db는 부르는 쪽이 넘긴다 (서버 규칙 5).
+// 서버 열쇠 클라이언트는 여기서 만들지 않는다. 기록할 db는 부르는 쪽이 넘긴다.
 import Anthropic from "@anthropic-ai/sdk";
 
 import { AI_TIMEOUT_MS } from "../rules";

@@ -88,7 +88,7 @@ describe("확인 질문 생성: 요청", () => {
     }
   });
 
-  it("고를 수 있는 질문 유형만 스키마에 넣는다. A 묶음은 규칙표에 있어도 조건 변화를 뺀다 (FRD 7절)", async () => {
+  it("고를 수 있는 질문 유형만 스키마에 넣는다. A 묶음은 규칙표에 있어도 조건 변화를 뺀다", async () => {
     const kindsOf = (req: ClaudeRequest) =>
       (req.outputFormat as unknown as { schema: { properties: { kind: { enum: string[] } } } }).schema.properties.kind.enum;
     const b = fake(reply(GOOD));

@@ -1,4 +1,4 @@
-// 번역 지시문 (FRD 10절). 부르는 함수는 translate-content·translate-answer·translate-glossary.ts.
+// 번역 지시문. 부르는 함수는 translate-content·translate-answer·translate-glossary.ts.
 // 글을 한 글자라도 바꾸면 version을 올린다 (ai_calls에 남는 값이라, 어떤 지시문으로 만든 번역인지 가른다).
 //
 // 다섯 가지를 따로 둔다. 방향과 지켜야 할 것이 서로 달라서 한 글에 섞으면 흐려진다.

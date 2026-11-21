@@ -4,7 +4,7 @@
 // 실행: pnpm exec tsx --env-file=.env.local scripts/dev_upload_material.ts <PDF 경로>
 //   * PDF는 저장소에 넣지 않는다 (강의자료). 경로를 인자로 받는다.
 //   * 시험이 작성 중일 때만 올린다. 이미 올라가 있으면 덮어쓰지 않고 멈춘다.
-//   * 서버 열쇠(SUPABASE_SECRET_KEY)를 쓴다. 앱 코드가 아니라 개발자가 손으로 돌리는 스크립트라 서버 규칙 5의 두 곳과 따로 둔다.
+//   * 서버 열쇠(SUPABASE_SECRET_KEY)를 쓴다. 앱 코드가 아니라 개발자가 손으로 돌리는 스크립트라 서버 열쇠를 쓰는 두 곳(학생 모듈·교수 쓰기 모듈)과 따로 둔다.
 //     열쇠 값은 어디에도 찍지 않는다.
 
 import { readFileSync } from "node:fs";

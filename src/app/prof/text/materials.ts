@@ -1,7 +1,7 @@
 import { EXAM_NOT_FOUND, failTexts, NOT_LOGGED_IN } from "./common";
 
 export const materialsText = {
-  // 강의자료 (약속_강의자료글자: pdf는 올린 뒤 AI가 쪽마다 글자로 옮기고, md·html·ipynb는 등록할 때 절로 나눈다)
+  // 강의자료 (pdf는 올린 뒤 AI가 쪽마다 글자로 옮기고, md·html·ipynb는 등록할 때 절로 나눈다)
   materialsTitle: "강의자료",
   materialsNote:
     "시험 AI는 이 시험의 강의자료와 제시문 안에서만 답합니다. PDF·MD·HTML·ipynb를 올릴 수 있습니다. PDF는 올린 뒤 AI가 쪽마다 글자로 옮기고, 시험 AI는 옮긴 글자만 읽습니다. [글자 보기]로 확인해 주세요.",

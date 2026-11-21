@@ -1,4 +1,4 @@
-// S1 교수 설정: 시험 만들기, 문항·소문항·채점 기준 항목·묶음·공통 확인 질문·시험 시간 저장 (FRD 3·4절).
+// S1 교수 설정: 시험 만들기, 문항·소문항·채점 기준 항목·묶음·공통 확인 질문·시험 시간 저장.
 // next/*·server-only에 기대지 않는다. DB는 SetupRepo로 받는다: 앱은 write/setup.ts(확인은 교수 로그인 정보, 쓰기는 서버 열쇠), 테스트는 가짜.
 //
 // - 저장은 save_exam_setup 함수 한 번으로 한다 (다 되거나 하나도 안 된다).
@@ -36,7 +36,7 @@ export const SETUP_LIMITS = {
   followupBody: 1_000,
 } as const;
 
-/** FRD 4절 기본값: 분량 400자, B 소문항 질문 10회. */
+/** 기본값: 분량 400자, B 소문항 질문 10회. */
 export const SUBQUESTION_DEFAULTS = { charLimit: 400, aiQuestionLimit: 10 } as const;
 export const DEFAULT_DURATION_MINUTES = 60;
 
@@ -182,10 +182,10 @@ export type Missing =
 
 /**
  * [선택 완료] 전에 채울 것 (번호는 1부터, 화면에 보이는 번호). 빈 배열이면 다 썼다.
- * - 소문항마다: 질문, 묶음, 채점 기준 항목 1개 이상(이름·설명 필수, FRD 4절).
- * - 공통 확인 질문: 점검 화면이 준비되기 전에는 교수가 S1에서 직접 넣는다(FRD 5절). 생성이 실패하면 이것을 낸다(FRD 8절).
+ * - 소문항마다: 질문, 묶음, 채점 기준 항목 1개 이상(이름·설명 필수).
+ * - 공통 확인 질문: 점검 화면이 준비되기 전에는 교수가 S1에서 직접 넣는다. 생성이 실패하면 이것을 낸다.
  *   A가 아닌 소문항은 하나 이상. A 소문항도 확인 질문을 받으므로 같다.
- * - 공통 확인 질문의 유형은 그 묶음의 규칙표가 허용하는 것만 (A는 조건 변화 안 됨, FRD 7절).
+ * - 공통 확인 질문의 유형은 그 묶음의 규칙표가 허용하는 것만 (A는 조건 변화 안 됨).
  * 제시문은 비어도 된다 (제시문 없이 소문항만 있는 문항).
  */
 export function missingForSelection(doc: SetupDoc, rules: Rulebook): Missing[] {
@@ -279,7 +279,7 @@ export function classifySetupError(message: string): SetupSaveFailure | null {
   return null;
 }
 
-/** DB에서 읽은 줄 → 화면 모양. 순서는 position, 같으면 id 순 (데이터구조 "순서가 같으면 id 순"). 공통 질문은 id 순. */
+/** DB에서 읽은 줄 → 화면 모양. 순서는 position, 같으면 id 순. 공통 질문은 id 순. */
 export function buildSetupDoc(exam: { title: string; durationMinutes: number }, rows: {
   id: number;
   position: number;

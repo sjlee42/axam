@@ -1,4 +1,4 @@
-// 확인 답 일치 판정 함수 (FRD 9절 "확인 답 일치"). 지시문은 verdict-prompt.ts.
+// 확인 답 일치 판정 함수. 지시문은 verdict-prompt.ts.
 // 앱(교수 답안지 준비)과 scripts/after_exam.ts가 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
@@ -6,7 +6,7 @@
 //   * 인용 문장은 번호로 넘긴다 (followup_questions가 가리키는 sentences.position). 공통 질문이면 null.
 //   * 답변이 비어 있으면 Claude를 부르지 않고 "답 없음"을 돌려준다.
 //   * 판정은 교수 참고다. 점수가 아니고, 학생 화면에는 나가지 않는다.
-//   * 다시 돌리면 판정이 달라질 수 있다. 앱은 줄을 쌓고 가장 최근 줄을 쓴다 (데이터구조).
+//   * 다시 돌리면 판정이 달라질 수 있다. 앱은 줄을 쌓고 가장 최근 줄을 쓴다.
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
 import type { ExamLanguage, FollowupKind } from "../db-enums";
@@ -98,13 +98,13 @@ const guard = (text: string) => guardTags(text, TAGS);
 
 function parseOutput(o: Record<string, unknown>): VerdictResult | null {
   if (typeof o.verdict !== "string" || !(VERDICTS as readonly string[]).includes(o.verdict) || typeof o.reason !== "string") return null;
-  // 이유는 한 줄이다 (FRD 9절). 줄바꿈이 오면 한 줄로 잇는다
+  // 이유는 한 줄이다. 줄바꿈이 오면 한 줄로 잇는다
   const reason = o.reason.replace(/\s*\n\s*/g, " ").trim();
   if (!reason) return null;
   return { outcome: "judged", verdict: o.verdict as Verdict, reason };
 }
 
-/** 학생 목록의 "확인 답 일치: 맞음 n · 일부 맞음 n · 안 맞음 n · 답 없음 n" (FRD 9절). 백분율은 내지 않는다. */
+/** 학생 목록의 "확인 답 일치: 맞음 n · 일부 맞음 n · 안 맞음 n · 답 없음 n". 백분율은 내지 않는다. */
 export function tallyVerdicts(verdicts: readonly Verdict[]): Record<Verdict, number> {
   const out: Record<Verdict, number> = { match: 0, partial: 0, mismatch: 0, no_answer: 0 };
   for (const v of verdicts) out[v]++;

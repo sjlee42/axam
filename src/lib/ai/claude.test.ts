@@ -1,4 +1,4 @@
-// Claude 호출 공통부: 모든 호출을 ai_calls에 한 줄, 30초 제한, 장애 분류, 예외를 밖으로 던지지 않음 (FRD 8절)
+// Claude 호출 공통부: 모든 호출을 ai_calls에 한 줄, 30초 제한, 장애 분류, 예외를 밖으로 던지지 않음
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError } from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 

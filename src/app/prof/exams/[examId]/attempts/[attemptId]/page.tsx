@@ -22,7 +22,7 @@ export const maxDuration = 120;
 // S5 답안지: 문항·채점 기준, 제출한 원문, 점수 넣기, 단서. 외국어 응시는 원문 옆에 AI 번역을 문장마다 보인다.
 // 확인 답 일치와 하이라이트 3종·근거는 signals-core가 계산하고 단서와 같이 연다. 직접 물어볼 학생도 여기서 체크한다.
 // 단서(AI 대화·확인 질문과 답변·확인 답 일치·하이라이트)는 바로 보인다. 하이라이트는 늘 켜고, 답안 칸마다 화면에서 잠깐 끌 수 있다 (signals.tsx).
-// AI가 점수를 제안하거나 미리 채우지 않는다 (FRD 9절).
+// AI가 점수를 제안하거나 미리 채우지 않는다.
 // 그 시험의 하이라이트가 다 준비되기 전에는 원문만 읽기로 보이고 채점 기록·점수 칸을 열지 않는다 (grading-core, 보안 점검 중요 7).
 export default function AnswerSheetPage({ params }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (

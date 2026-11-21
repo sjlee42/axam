@@ -1,7 +1,7 @@
-// 점수 CSV (FRD 9절 "점수 CSV 내보내기"). next/*·server-only에 기대지 않는다. 읽기는 read/scores-csv.ts.
+// 점수 CSV. next/*·server-only에 기대지 않는다. 읽기는 read/scores-csv.ts.
 //
 // - 한 줄에 응시 하나, 학생 목록과 같은 순서(가명 순).
-// - 학번·이름은 채점 완료 뒤에만 넣는다 (FRD 11절). 그 전에는 가명만 있다. 실명표는 서버가 읽어 identities로 넘긴다.
+// - 학번·이름은 채점 완료 뒤에만 넣는다. 그 전에는 가명만 있다. 실명표는 서버가 읽어 identities로 넘긴다.
 // - 소문항마다 지금 점수(가장 최근 줄)만. 이전 값은 답안지의 이력에 있다. 점수가 다 들어간 응시만 합계를 낸다.
 import { toCsv } from "../csv";
 import type { AttemptStatus } from "../db-enums";

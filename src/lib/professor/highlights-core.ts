@@ -1,4 +1,4 @@
-// [하이라이트 없이 채점] (FRD 9절). next/*·server-only에 기대지 않는다.
+// [하이라이트 없이 채점]. next/*·server-only에 기대지 않는다.
 //
 // 하이라이트 만들기가 계속 실패하는 응시를 교수가 하이라이트 없이 채점하도록 뺀다 (attempts.highlights_excluded_at, 보안 점검 중요 7,
 // grading-core의 준비됨). 뺀 응시는 [하이라이트 만들기]도 건너뛴다.

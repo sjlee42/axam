@@ -1,5 +1,5 @@
 // 응시의 핵심 로직. DB는 ExamRepo로 받는다: 앱은 exam-repo.ts(서버 열쇠), 테스트는 가짜.
-// 세션은 쿠키에서 꺼낸 것만 받는다 (서버 규칙 1). 요청에서 오는 번호는 소문항 번호뿐이고, 답안 칸은 (응시, 소문항)으로 찾는다.
+// 세션은 쿠키에서 꺼낸 것만 받는다. 요청에서 오는 번호는 소문항 번호뿐이고, 답안 칸은 (응시, 소문항)으로 찾는다.
 // 요청 값은 브라우저에서 온 것이라 모양부터 확인한다 (Server Action은 누구나 보낼 수 있는 POST다).
 import type { AttemptStatus, Bundle, ExamLanguage } from "../db-enums";
 import type { BundleRules, PageRef } from "../exam-ai/judge";
@@ -105,7 +105,7 @@ export type StudentExamView = {
   materials: { materialId: number; title: string; unit: MaterialUnit }[];
   /**
    * 확인 질문 중일 때만 있다. 10분이 시작되기 전(준비 중)에는 질문을 보내지 않는다: 먼저 만들어진 질문을 미리 읽으면 시간 밖에서 생각하게 된다.
-   * 인용 문장은 답안 원문 그대로 (FRD 7절). 질문은 응시 언어다.
+   * 인용 문장은 답안 원문 그대로. 질문은 응시 언어다.
    */
   followup: {
     ready: boolean;

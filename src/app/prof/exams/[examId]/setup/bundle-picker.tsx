@@ -3,7 +3,7 @@ import type { Bundle } from "@/lib/db-enums";
 
 import { profText } from "../../../text";
 
-/** 소문항마다 묶음 고르기 (FRD 4절). 고른 묶음의 허용·금지를 규칙표 그대로 보여 준다. AI가 추천하지 않는다. */
+/** 소문항마다 묶음 고르기. 고른 묶음의 허용·금지를 규칙표 그대로 보여 준다. AI가 추천하지 않는다. */
 export function BundlePicker({ bundle, rules, disabled, onChange }: { bundle: Bundle | null; rules: Rulebook; disabled: boolean; onChange: (b: Bundle) => void }) {
   return (
     <fieldset className="flex flex-col gap-2">
@@ -51,7 +51,7 @@ function RuleList({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-// 기획의도 부록 "문제 유형 10가지". 고를 때 보는 안내이고, AI가 유형을 판별하지 않는다.
+// 문제 유형 10가지. 고를 때 보는 안내이고, AI가 유형을 판별하지 않는다.
 const TYPES: [string, string, Bundle][] = [
   ["용어 확인", "정해진 답을 기억해 씀", "A"],
   ["개념 설명", "개념·원리를 자기 말로 설명", "A"],

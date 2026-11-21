@@ -49,7 +49,7 @@ export type JudgeInput = {
   passage: string;
   subquestionPrompt: string;
   /**
-   * 시험 전체 소문항의 금지 목록 (FRD 8절 허용 판별 2단계). 이 소문항도 포함한다.
+   * 시험 전체 소문항의 금지 목록 (허용 판별 2단계). 이 소문항도 포함한다.
    * 문항이 여럿이면 "문항 2의 소문항 1"처럼 구분해야 하므로 문항 순서(questionPosition)도 넣는다.
    * 다른 문항 창에서 그 문항의 답을 묻는 우회를 막는다. 묶음이 섞인 시험에서 특히 필요하다.
    */

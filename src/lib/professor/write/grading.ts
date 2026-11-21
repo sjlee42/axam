@@ -18,7 +18,7 @@ export async function saveScore(input: { answerId: number; points: number; memo:
   return saveScoreCore(input, gradingRepo(await requireProfessor()));
 }
 
-/** 답안지를 열었을 때 채점 시간 시작 (FRD 9절 "시간 기록"). 채점할 수 없는 응시이거나 하이라이트가 다 준비되기 전이면 열지 않는다. */
+/** 답안지를 열었을 때 채점 시간 시작. 채점할 수 없는 응시이거나 하이라이트가 다 준비되기 전이면 열지 않는다. */
 export async function startGrading(input: { attemptId: number }): Promise<{ ok: true; workSessionId: number } | Extract<GradingWriteResult, { ok: false }>> {
   return startGradingCore(input, gradingRepo(await requireProfessor()));
 }
@@ -35,7 +35,7 @@ export async function writeDirectAskResult(input: { attemptId: unknown; reason: 
 }
 
 /**
- * 점수 CSV의 학번·이름 (FRD 11절: 교수는 채점 완료 뒤 점수 CSV에서 학번·이름을 본다).
+ * 점수 CSV의 학번·이름 (교수는 채점 완료 뒤 점수 CSV에서 학번·이름을 본다).
  * 교수의 로그인 정보로 자기 시험이고 채점 완료인지 먼저 보고, 그때만 서버 열쇠로 실명 대응표를 읽는다. 아니면 null.
  * 실명을 내보내는 곳이라 RLS에 더해 주인 조건(professor_id)을 한 번 더 건다. 응시 번호 → 학번·이름.
  */
@@ -47,7 +47,7 @@ export async function identitiesForScoresCsv(professor: Professor, examId: numbe
   return new Map(rows.map((r) => [r.attempt_id, { studentNo: r.student_no, name: r.name ?? "" }]));
 }
 
-/** 확인(find·all)은 교수의 로그인 정보로, 쓰기(insert·end)는 서버 열쇠로 (서버 규칙 4). */
+/** 확인(find·all)은 교수의 로그인 정보로, 쓰기(insert·end)는 서버 열쇠로. */
 function gradingRepo(professor: Professor): GradingRepo {
   const db = professor.client;
   const admin = createAdminClient();

@@ -1,4 +1,4 @@
-// S2 확인 질문 샘플 검토 (FRD 5절 "확인 질문 샘플 검토", 8절 "확인 질문 생성 실패"). next/*·server-only에 기대지 않는다.
+// S2 확인 질문 샘플 검토. next/*·server-only에 기대지 않는다.
 // DB는 SamplesRepo, AI는 deps로 받는다. 읽기는 read/followup-samples.ts, 쓰기는 write/followup-samples.ts.
 //
 // [샘플 만들기] (소문항마다 버튼 한 번에 한 묶음)

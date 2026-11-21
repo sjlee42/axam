@@ -1,5 +1,5 @@
 // PDF 쪽 세기와 잘라 내기 (pdf-lib). 올리기 검사(쪽 수)와 변환(4쪽 묶음을 Claude에 보내기)이 쓴다.
-// 글자는 여기서 뽑지 않는다. 옮기기는 Claude가 한다 (약속_강의자료글자 0절).
+// 글자는 여기서 뽑지 않는다. 옮기기는 Claude가 한다.
 import { PDFDocument } from "pdf-lib";
 
 const LOAD = { ignoreEncryption: true, updateMetadata: false } as const;

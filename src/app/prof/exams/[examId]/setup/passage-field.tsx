@@ -1,6 +1,6 @@
 "use client";
 
-// 제시문 칸 (setup-form). 제시문은 마크다운을 받는다 (FRD 4절): [코드 넣기], 한 줄 안내, 학생 화면과 같은 미리보기.
+// 제시문 칸 (setup-form). 제시문은 마크다운을 받는다: [코드 넣기], 한 줄 안내, 학생 화면과 같은 미리보기.
 import { useEffect, useId, useRef, useState } from "react";
 
 import { PassageMarkdown } from "@/app/passage-markdown";

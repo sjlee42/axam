@@ -1,4 +1,4 @@
-// 답안지 하이라이트 (FRD 9절). 지시문은 highlight-prompt.ts.
+// 답안지 하이라이트. 지시문은 highlight-prompt.ts.
 // 앱(교수 답안지 준비)과 scripts/after_exam.ts가 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
@@ -6,10 +6,10 @@
 //   1. 기준 관련 문장          classifySentences (Claude). 문장 번호마다 관련된 기준 항목 번호 → highlights (sentence, rubric_item)
 //   2. AI 답변을 옮긴 문장     findCopiedSentences (글자 겹침, Claude를 부르지 않는다) → highlights (sentence, ai_turn)
 //                              진하게·옅게는 sentences.is_human_part로 정한다 (사람의 몫이면 진하게)
-//   3. 확인 답변과 어긋나는 문장  저장하지 않는다. 확인 질문의 인용 문장 + 가장 최근 판정(안 맞음)에서 나온다 (verdict.ts, 데이터구조)
+//   3. 확인 답변과 어긋나는 문장  저장하지 않는다. 확인 질문의 인용 문장 + 가장 최근 판정(안 맞음)에서 나온다 (verdict.ts)
 //
 // 사람의 몫 표시(sentences.is_human_part)는 확인 질문을 만들 때 적힌다. 확인 질문 생성이 실패해 비어 있는 문장만
-// classifySentences가 돌려준 값으로 채운다. 이미 적힌 값은 바꾸지 않는다 (한 번 적히면 고정, 데이터구조).
+// classifySentences가 돌려준 값으로 채운다. 이미 적힌 값은 바꾸지 않는다 (한 번 적히면 고정).
 // 인용은 번호로만 주고받는다. 문장 글은 화면이 sentences에서 그대로 보여 준다.
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
@@ -127,7 +127,7 @@ function parseOutput(v: Record<string, unknown>, input: ClassifyInput): Classify
 // ── 2. AI 답변을 옮긴 문장 (글자 겹침) ───────────────────────────────────────
 
 /**
- * 기준값 (제안). FRD는 기준값을 정하지 않았다. 값은 "답안 문장이 AI 답변 문장에 얼마나 들어 있나"다 (charSimilarity).
+ * 기준값 (제안). 값은 "답안 문장이 AI 답변 문장에 얼마나 들어 있나"다 (charSimilarity).
  * 확인 질문 견본에서 어미만 바꿔 옮긴 문장이 0.92~0.96, 낱말 몇 개를 바꿔 옮긴 정의가 0.76,
  * 긴 AI 문장의 구절을 옮긴 문장이 0.76, 같은 개념을 자기 말로 바꿔 쓴 문장이 0.41~0.42, 다른 내용의 문장이 0.26 아래였다.
  * 0.42와 0.72 사이에 뒀다. 팀이 시범 답안으로 다시 정한다.
@@ -183,7 +183,7 @@ export function charSimilarity(sentence: string, source: string): number {
 }
 
 /**
- * 답안 문장과 같은 답안 칸의 시험 AI 답변 문장을 하나씩 견줘, 기준값을 넘는 (문장, 대화) 짝을 돌려준다 (FRD 9절).
+ * 답안 문장과 같은 답안 칸의 시험 AI 답변 문장을 하나씩 견줘, 기준값을 넘는 (문장, 대화) 짝을 돌려준다.
  * 한 문장이 여러 대화와 겹치면 대화마다 한 줄이다. 한 대화 안에서는 가장 많이 겹친 문장의 값만 남긴다.
  * replies에는 시험 AI가 답한 글만 넣는다 (거절 글은 넣지 않는다).
  */

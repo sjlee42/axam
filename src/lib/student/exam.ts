@@ -39,12 +39,12 @@ import { requireStudentSession } from "./session";
 import { prepareTranslationCheckCore, replyTranslationChecksCore, type TranslationCheckView } from "./translation-check-core";
 import { createTranslationCheckRepo } from "./translation-repo";
 
-// 학생이 하는 일 전부 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5). 판단은 exam-core.ts, DB는 exam-repo.ts.
-// 모든 함수는 먼저 requireStudentSession()으로 응시를 꺼낸다. 매개값에는 응시 번호·답안 칸 번호가 없다 (서버 규칙 1).
+// 학생이 하는 일 전부 (서버 열쇠를 쓰는 두 곳 중 하나). 판단은 exam-core.ts, DB는 exam-repo.ts.
+// 모든 함수는 먼저 requireStudentSession()으로 응시를 꺼낸다. 매개값에는 응시 번호·답안 칸 번호가 없다.
 // 답안 칸은 (세션의 응시, 소문항)으로 서버가 찾는다. 다른 시험의 소문항이면 받지 않는다.
-// 학생 화면이 읽는 표는 데이터구조 "서버 코드가 꼭 지킬 규칙" 2번의 목록뿐이다
+// 학생 화면이 읽는 표는 exam-repo.ts 머리말의 목록뿐이다
 // (판정·하이라이트·점수·번역문·sentences.is_human_part는 읽지 않는다).
-// 상태는 change_attempt_status로만 바꾼다 (서버 규칙 8).
+// 상태는 change_attempt_status로만 바꾼다.
 
 export type { StudentExamView, WriteResult } from "./exam-core";
 
@@ -82,7 +82,7 @@ export async function saveAnswer(input: { subquestionId: number; body: string; p
   return saveAnswerCore(await requireStudentSession(), input, new Date(), repo());
 }
 
-/** 시험 AI에 묻기: 남은 횟수 먼저 보기 → 판정 함수 → 마감 확인(여유 없음) → ai_turns 한 줄 (서버 규칙 9). */
+/** 시험 AI에 묻기: 남은 횟수 먼저 보기 → 판정 함수 → 마감 확인(여유 없음) → ai_turns 한 줄. */
 export async function askExamAi(input: { subquestionId: number; question: string }): Promise<AskResult> {
   const session = await requireStudentSession();
   const db = createAdminClient();
@@ -116,12 +116,12 @@ function withMaterialCache(repo: AskRepo): AskRepo {
   };
 }
 
-/** [AI 거절 신고]: 그 소문항의 몇 번째 대화인지로 가리킨다 (대화 번호를 요청에서 받지 않는다). 거절된 대화만 받는다 (서버 규칙 10). */
+/** [AI 거절 신고]: 그 소문항의 몇 번째 대화인지로 가리킨다 (대화 번호를 요청에서 받지 않는다). 거절된 대화만 받는다. */
 export async function reportRefusal(input: { subquestionId: number; turnNo: number }): Promise<WriteResult> {
   return reportRefusalCore(await requireStudentSession(), input, createRefusalRepo(createAdminClient()));
 }
 
-/** 제출 버튼: 상태 함수 → 문장 나누기 (데이터구조 "제출 처리 순서"). 확인 질문 만들기는 prepareFollowup. */
+/** 제출 버튼: 상태 함수 → 문장 나누기. 확인 질문 만들기는 prepareFollowup. */
 export async function submitAnswers(): Promise<WriteResult> {
   return submitCore(await requireStudentSession(), "student", createSubmitRepo(createAdminClient()));
 }

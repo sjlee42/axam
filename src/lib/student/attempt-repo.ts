@@ -1,6 +1,6 @@
 // session-core의 AttemptRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것.
 // 클라이언트는 받아서 쓴다: 앱은 session.ts가 createAdminClient()를 넘긴다.
-// 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): attempts, exams, time_extensions.
+// 학생 화면용 코드가 읽는 표만 읽는다: attempts, exams, time_extensions.
 // 입장 확인만 실명 대응표(attempt_identities)를 읽고 쓴다: 그 학번의 응시 번호와 적힌 이름. 학생 화면으로는 보내지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 

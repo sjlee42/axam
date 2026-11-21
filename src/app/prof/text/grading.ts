@@ -103,7 +103,7 @@ export const gradingText = {
   profCited: (pages: string) => `강의자료 ${pages}`,
   aiTurnNumber: (n: number) => `대화 ${n}`,
 
-  // 직접 물어볼 학생 (FRD 9절). 물어보는 일은 시스템 밖에서 한다.
+  // 직접 물어볼 학생. 물어보는 일은 시스템 밖에서 한다.
   directAskTitle: "직접 물어볼 학생",
   directAskNote: "따로 불러 물어볼 학생이면 이유를 골라 체크합니다. 체크와 결과는 한 번 적으면 고칠 수 없습니다.",
   directAskReasons: { followup_mismatch: "확인 답이 안 맞음", translation_doubt: "번역이 의심스러움" } as Record<string, string>,

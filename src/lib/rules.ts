@@ -4,10 +4,10 @@
 /** 마감 뒤 늦게 도착한 마지막 자동 저장을 받아 주는 여유 (DB도 같은 값으로 막는다). */
 export const DEADLINE_GRACE_SECONDS = 15;
 
-/** 확인 질문 답하는 시간 (FRD 7절). 시간 연장은 붙지 않는다. */
+/** 확인 질문 답하는 시간. 시간 연장은 붙지 않는다. */
 export const FOLLOWUP_MINUTES = 10;
 
-/** 시험 AI 한 번의 시간 제한 (FRD 8절 제안: 30초). 넘으면 실패로 처리한다. */
+/** 시험 AI 한 번의 시간 제한 (30초). 넘으면 실패로 처리한다. */
 export const AI_TIMEOUT_MS = 30_000;
 
 /**
@@ -18,7 +18,7 @@ export const AI_ASK_LEASE_SECONDS = 60;
 
 /**
  * 답안 칸 하나의 시험 AI 대화 수 상한 = 질문 횟수 한도 × 이 값. 거절·장애도 센다.
- * 질문 횟수는 답을 받은 질문만 세므로(FRD 6·8절), 거절될 질문을 끝없이 보내 비용과 앞선 대화 길이를 늘리는 것을 따로 막는다.
+ * 질문 횟수는 답을 받은 질문만 세므로, 거절될 질문을 끝없이 보내 비용과 앞선 대화 길이를 늘리는 것을 따로 막는다.
  */
 export const AI_TURNS_PER_QUESTION = 3;
 
@@ -27,7 +27,7 @@ export function maxAiTurns(aiQuestionLimit: number): number {
 }
 
 /**
- * 강의자료 PDF 변환 (약속_강의자료글자 3절). 변환 경로(prof/exams/[examId]/materials/[materialId]/convert) 한 번이
+ * 강의자료 PDF 변환. 변환 경로(prof/exams/[examId]/materials/[materialId]/convert) 한 번이
  * CONVERT_ROUND_MS 안에서 4쪽 묶음(exam-ai/transcribe TRANSCRIBE_BATCH_PAGES)을 CONVERT_CONCURRENCY개씩 동시에 옮긴다.
  * 묶음 하나의 시간 제한은 시험 AI(30초)와 따로 둔다: 4쪽을 쪽마다 마크다운으로 다 쓰는 데 걸리는 시간이다.
  * 120초는 재기 전의 값이다 (6d의 Opus 4쪽 실측을 보고 맞춘다). 남은 시간이 이보다 적으면 새 묶음을 시작하지 않으므로
@@ -63,7 +63,7 @@ export function followupDeadline(followupStartedAt: Date | null): Date | null {
 
 /**
  * 마감을 넘겼는지. 답안 자동 저장은 여유를 주고(graceSeconds = DEADLINE_GRACE_SECONDS),
- * 늦게 온 시험 AI 응답은 여유 없이(graceSeconds = 0) 거른다 (데이터구조 "응답을 기다리던 AI 질문").
+ * 늦게 온 시험 AI 응답은 여유 없이(graceSeconds = 0) 거른다.
  */
 export function isPastDeadline(now: Date, deadline: Date | null, graceSeconds: number): boolean {
   if (deadline === null) return true;

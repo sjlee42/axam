@@ -1,4 +1,4 @@
-// 학생 세션: 학번·이름·시험ID로 들어오기, 요청마다 세션 확인 (서버 규칙 1·6·7, FRD 6절 "입장")
+// 학생 세션: 학번·이름·시험ID로 들어오기, 요청마다 세션 확인
 // DB는 가짜 저장소로 바꿔 끼운다. 진짜 Supabase 연결(attempt-repo.ts)은 개발 DB에서 따로 확인한다.
 import { describe, expect, it } from "vitest";
 

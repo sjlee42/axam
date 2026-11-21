@@ -1,11 +1,11 @@
-// 답안지의 신호: 확인 답 일치와 하이라이트 3종. FRD 9절 "학생 목록"·"답안지 하이라이트"·"확인 답 일치".
+// 답안지의 신호: 확인 답 일치와 하이라이트 3종.
 // next/*·server-only에 기대지 않는다. DB 읽기는 read/answer-sheet-clues.ts·read/exams.ts. 판정·하이라이트를 만드는 쪽은 시험 뒤 일괄 처리(after-exam-core)다.
 //
 // - 확인 답 일치는 확인 질문마다 가장 최근 판정 줄이다 (followup_verdicts는 쌓기만, 다시 돌리면 새 줄).
 // - 기준 관련 문장·AI 답을 옮긴 문장은 highlights 표에서, "아직 만들어지지 않음"은 highlight_runs에 줄이 없는 칸이다.
-// - 확인 답과 어긋나는 문장은 저장하지 않고 여기서 계산한다: 확인 질문이 인용한 문장 + 그 질문의 가장 최근 판정이 "안 맞음" (데이터구조).
+// - 확인 답과 어긋나는 문장은 저장하지 않고 여기서 계산한다: 확인 질문이 인용한 문장 + 그 질문의 가장 최근 판정이 "안 맞음".
 // - 가장 먼저 볼 문장 = 어긋나는 문장이면서 AI 답을 옮긴 문장.
-// - 진하게·옅게는 AI 옮김 표시에만 쓴다: 사람의 몫(sentences.is_human_part) 문장이면 진하게, 개념 설명이면 옅게 (FRD 표).
+// - 진하게·옅게는 AI 옮김 표시에만 쓴다: 사람의 몫(sentences.is_human_part) 문장이면 진하게, 개념 설명이면 옅게.
 // - 하이라이트는 늘 켠다. 교수가 답안지에서 잠깐 끄는 것은 화면에서만 한다 (signals.tsx).
 import { tallyVerdicts, VERDICTS, type Verdict } from "../exam-ai/verdict";
 import { latestById } from "../latest";
@@ -97,7 +97,7 @@ export function tallyAttempt(followups: readonly { verdicts: readonly { id: numb
 
 export type RosterSignals = { verdicts: VerdictTally; refused: number; reported: number };
 
-/** 학생 목록 한 줄의 신호 개수: 확인 답 일치 네 칸, 거절된 질문, AI 거절 신고 (FRD 9절). AI 옮김 문장 수는 세지 않는다. */
+/** 학생 목록 한 줄의 신호 개수: 확인 답 일치 네 칸, 거절된 질문, AI 거절 신고. AI 옮김 문장 수는 세지 않는다. */
 export function rosterSignals(input: {
   followups: readonly { verdicts: readonly { id: number; verdict: Verdict }[] }[];
   turns: readonly { outcome: string; reported: boolean }[];

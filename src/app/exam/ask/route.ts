@@ -1,7 +1,7 @@
 // 시험 AI 질문. 서버 액션이 아니라 따로 둔 경로다:
 // 서버 액션은 한 화면에서 차례로 돌아서, AI 응답(최대 30초)을 기다리는 동안 자동 저장이 뒤로 밀린다.
 // 시간이 끝나는 순간의 마지막 저장이 밀리면 DB 여유 15초를 넘겨 글이 사라질 수 있다.
-// 응시는 쿠키 세션에서만 꺼낸다 (서버 규칙 1). 요청 본문에는 소문항 번호와 질문만 있다.
+// 응시는 쿠키 세션에서만 꺼낸다. 요청 본문에는 소문항 번호와 질문만 있다.
 import { askExamAi, type AskResult } from "@/lib/student/exam";
 import type { SessionProblem } from "@/lib/student/session";
 

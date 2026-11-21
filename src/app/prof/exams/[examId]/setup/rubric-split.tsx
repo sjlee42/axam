@@ -11,7 +11,7 @@ import { inputCls, smallBtn } from "./form-classes";
 import { isBlankRubric, suggestionRow, type SubF } from "./setup-form-model";
 
 /**
- * [AI로 나누기] (FRD 4절): 교수가 쓴 채점 기준 문장을 AI가 항목으로 나눠 폼에 넣는다. 저장 전에는 기준이 아니다.
+ * [AI로 나누기]: 교수가 쓴 채점 기준 문장을 AI가 항목으로 나눠 폼에 넣는다. 저장 전에는 기준이 아니다.
  * 넣는 것은 지금 폼의 글(문장·제시문·발문)이다. 지금 항목이 있으면 [바꿔 넣기 / 뒤에 덧붙이기]를 고르게 한다.
  * 실패하면 알림만 보이고 폼은 그대로다. 문장은 저장하지 않는다.
  */

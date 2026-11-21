@@ -13,7 +13,7 @@ import { SETUP_ANCHORS } from "./setup-anchors";
 import { TrashIcon } from "../../../trash-icon";
 
 type SourceType = "pdf" | "md" | "html" | "ipynb";
-/** getExamSetup의 자료 한 줄 (약속_강의자료글자 4절). pages = 쪽(PDF) 또는 절(md·html) 수, converted = 글자가 들어간 쪽 수. */
+/** getExamSetup의 자료 한 줄. pages = 쪽(PDF) 또는 절(md·html) 수, converted = 글자가 들어간 쪽 수. */
 type Material = { id: number; fileName: string; sourceType: SourceType; pages: number; converted: number; error: string | null };
 type Message = { ok: boolean; text: string };
 /** 파일 하나를 올린 결과. 여러 개를 올리면 하나씩 차례로 올리고 결과를 모아 보여 준다. */

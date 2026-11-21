@@ -1,4 +1,4 @@
-// 하이라이트 분류 지시문 (FRD 9절 "답안지 하이라이트"). 부르는 함수는 highlight.ts.
+// 하이라이트 분류 지시문. 부르는 함수는 highlight.ts.
 // 글을 한 글자라도 바꾸면 version을 올린다. 사람의 몫 기준(HUMAN_PART_RULES)을 바꿔도 올린다.
 // 특정 문항·과목·견본에만 맞는 문장을 넣지 않는다.
 import { HUMAN_PART_RULES } from "./followup-prompt";

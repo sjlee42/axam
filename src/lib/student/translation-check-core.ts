@@ -1,4 +1,4 @@
-// 번역 확인 (FRD 10절 "번역 확인"). next/*·server-only에 기대지 않는다. DB는 repo로 받는다.
+// 번역 확인. next/*·server-only에 기대지 않는다. DB는 repo로 받는다.
 //
 // 외국어 응시는 확인 질문이 끝나면 번역 확인으로 온다 (submit-core). 여기서
 //   ① 답안·확인 답변을 한국어로 옮기고 뜻이 달라진 문장을 찾는다 (translation/attempt-core, 화면이 처음 열 때 한 번)
@@ -14,7 +14,7 @@ import type { AttemptStatus } from "../db-enums";
 import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
 
-/** 메모 한 줄의 길이 (FRD 제안: 문장당 100자). */
+/** 메모 한 줄의 길이 (문장당 100자). */
 export const TRANSLATION_MEMO_MAX = 100;
 
 export type CheckRow = {
@@ -43,7 +43,7 @@ export type TranslationCheckRepo = {
 };
 
 export type CheckItem = Omit<CheckRow, "replied">;
-/** terms: 핵심 개념어 대응표 (FRD 10절, 학생이 쓴 말 ↔ 강의자료의 한국어 용어). 확인할 문장과 같이 보인다. */
+/** terms: 핵심 개념어 대응표 (학생이 쓴 말 ↔ 강의자료의 한국어 용어). 확인할 문장과 같이 보인다. */
 /** missed: 번역 확인을 (일부라도) 준비하지 못한 채 넘어간다 (재시도 뒤). failed: 처음 준비가 실패 → 화면이 [다시 시도]를 보인다. */
 export type TranslationCheckView =
   | { ok: true; done: true; missed?: true }

@@ -1,5 +1,5 @@
 // ask-core의 AskRepo·RefusalRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것.
-// 학생 화면용 표(서버 규칙 2) 밖에서 읽는 것은 강의자료(materials·material_pages의 글자)뿐이다.
+// 학생 화면용 표 밖에서 읽는 것은 강의자료(materials·material_pages의 글자)뿐이다.
 // 이것은 시험 AI에게 보내려고 읽고, 학생 화면(브라우저)으로는 나가지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 

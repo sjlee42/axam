@@ -1,5 +1,5 @@
-// 시험 AI 답의 인용 위치 표시. FRD 1절: 답변과 근거는 늘 "파일 이름 · 쪽 번호"를 가리킨다.
-// PDF는 쪽, md·html은 절이다 (약속_강의자료글자 2절 MaterialUnit). 숫자는 PageRef.page 하나를 같이 쓴다.
+// 시험 AI 답의 인용 위치 표시. 답변과 근거는 늘 "파일 이름 · 쪽 번호"를 가리킨다.
+// PDF는 쪽, md·html은 절이다 (MaterialUnit). 숫자는 PageRef.page 하나를 같이 쓴다.
 // 자료 번호(자료 1·자료 2)를 응답마다 다시 매기면 같은 번호가 다른 파일을 가리킬 수 있어 이름을 쓴다.
 import type { PageRef } from "@/lib/exam-ai/judge";
 import type { MaterialUnit } from "@/lib/exam-ai/materials";

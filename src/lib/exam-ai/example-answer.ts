@@ -1,4 +1,4 @@
-// 예시 답안 만들기 (FRD 5절 "확인 질문 샘플 검토"). 지시문은 example-answer-prompt.ts.
+// 예시 답안 만들기. 지시문은 example-answer-prompt.ts.
 // 누수 점검의 정보 모음(허용 질문만으로 받을 수 있는 답)으로 학생이 낼 법한 답안을 최대 3개 만든다.
 // 확인 질문 샘플은 이 답안을 학생 답안처럼 문장으로 나눠 확인 질문 생성 함수(followup.ts)에 그대로 넣어 만든다 (lib/professor/followup-samples-core.ts).
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.

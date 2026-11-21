@@ -3,7 +3,7 @@ import type { LeakChange, LeakCounts, LeakDecision } from "@/lib/professor/leak-
 import { BAD_REQUEST, failTexts } from "./common";
 
 export const leakCheckText = {
-  // S2 누수 점검 결과와 교수의 선택 (FRD 5절).
+  // S2 누수 점검 결과와 교수의 선택.
   leakCheckLink: "누수 점검 결과",
   leakTitle: "누수 점검 결과",
   leakNote:
@@ -21,7 +21,7 @@ export const leakCheckText = {
   leakLeakedOf: (leaked: number, forbidden: number) => `${leaked} / ${forbidden}`,
   leakBeforeAfter: (before: number, after: number) => `${before} → ${after}`,
   leakNoRun: "점검 결과가 없습니다 (점검 실행은 준비 중).",
-  /** 점검 회차가 하나도 없을 때 안내 칸에 띄운다. 화면의 [점검 실행]은 11.30~12.1 예정 (FRD 5절). */
+  /** 점검 회차가 하나도 없을 때 안내 칸에 띄운다. 화면의 [점검 실행]은 11.30~12.1 예정. */
   leakNotYet: "누수 점검 실행은 준비 중입니다. 지금은 소문항마다 묶음을 확인하고 위의 [최종 완료]를 눌러 준비 완료로 넘어가세요.",
   leakAiOff: "A 묶음은 시험 AI가 꺼져 있어 점검하지 않습니다.",
   leakNoBundle: "묶음을 고르지 않아 아직 점검하지 않았습니다.",

@@ -1,10 +1,10 @@
-// 시험 AI 질문·거절 신고의 핵심 로직. FRD 6절 "시험 AI" 처리 순서:
+// 시험 AI 질문·거절 신고의 핵심 로직. 처리 순서:
 //   ① 서버 규칙: 응시 중인지, 마감 전인지, AI 꺼짐(A 묶음)이 아닌지, 남은 횟수가 있는지 → 아니면 Claude를 부르지 않는다
 //      남은 횟수는 답안 칸을 잡은 뒤에 센다. 같은 칸의 다른 질문이 진행 중이거나 대화 수 상한(거절·장애 포함)에 닿았으면
 //      칸을 잡지 못하고 Claude도 부르지 않는다
 //   ② 판정 함수: 허용 판별과 답변 또는 거절
-//   ③ 응답이 왔을 때 마감이 지났으면(여유 없이) 남기지도 보여 주지도 않는다 (데이터구조 "응답을 기다리던 AI 질문")
-//   ④ 대화 줄 남기기. 동시에 온 질문은 DB가 답안 칸을 잠가 마지막으로 막는다 (서버 규칙 9)
+//   ③ 응답이 왔을 때 마감이 지났으면(여유 없이) 남기지도 보여 주지도 않는다
+//   ④ 대화 줄 남기기. 동시에 온 질문은 DB가 답안 칸을 잠가 마지막으로 막는다
 import type { BundleRules, JudgeInput, JudgeResult, JudgeScope, PageRef, PriorTurn } from "../exam-ai/judge";
 import type { Bundle } from "../db-enums";
 import type { MaterialDoc, MaterialUnit } from "../exam-ai/materials";
@@ -182,7 +182,7 @@ export type RefusalRepo = {
   insertRefusalReport(turnId: number): Promise<"ok" | "duplicate">;
 };
 
-/** [AI 거절 신고]: 기록만 남긴다 (시험 중에 다투지 않는다). 거절된 대화만 받는다 (서버 규칙 10). */
+/** [AI 거절 신고]: 기록만 남긴다 (시험 중에 다투지 않는다). 거절된 대화만 받는다. */
 export async function reportRefusalCore(
   session: StudentSession,
   input: { subquestionId: number; turnNo: number },

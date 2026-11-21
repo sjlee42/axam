@@ -24,7 +24,7 @@ export type ContentResult = { outcome: "translated"; items: { key: string; text:
 
 export async function translateContent(input: ContentInput, scope: AiCallScope, deps: TranslateDeps): Promise<ContentResult> {
   if (input.items.length === 0) return { outcome: "translated", items: [] };
-  // 코드 블록은 옮기지 않는다 (FRD 4절). 모델에는 자리표시만 보내고, 받은 번역문에 원문 블록을 되끼운다.
+  // 코드 블록은 옮기지 않는다. 모델에는 자리표시만 보내고, 받은 번역문에 원문 블록을 되끼운다.
   const guarded = input.items.map((it) => protectCodeBlocks(it.text));
   const text = [
     `<옮길_언어>${TRANSLATION_LANGUAGE_NAME[input.language]}</옮길_언어>`,

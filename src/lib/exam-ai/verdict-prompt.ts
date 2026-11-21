@@ -1,4 +1,4 @@
-// 확인 답 일치 판정 지시문 (FRD 9절 "확인 답 일치"). 부르는 함수는 verdict.ts.
+// 확인 답 일치 판정 지시문. 부르는 함수는 verdict.ts.
 // 글을 한 글자라도 바꾸면 version을 올린다 (ai_calls에 남는 값이라, 어떤 지시문으로 낸 판정인지 가른다).
 // 특정 문항·과목·견본에만 맞는 문장을 넣지 않는다.
 import { FOLLOWUP_MINUTES } from "../rules";

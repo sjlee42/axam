@@ -1,4 +1,4 @@
-// 제출의 핵심 로직. 데이터구조 "제출 처리 순서":
+// 제출의 핵심 로직. 처리 순서:
 //   ① change_attempt_status로 응시 중 → 확인 질문 중 (이때부터 DB가 답안 줄을 받지 않는다)
 //   ② 가장 최근 답안 줄을 읽어 문장으로 나누고, 그 응시의 문장을 한 번에 넣는다
 //   ③ 확인 질문 만들기는 화면이 따로 부른다 (followup-core.ts. AI를 기다리므로 제출 요청에 묶지 않는다)
@@ -53,7 +53,7 @@ export async function submitCore(session: StudentSession, actor: Actor, repo: Su
 
 /**
  * 확인 답 제출 (버튼 또는 10분 끝): 상태 함수 → 확인 답변 문장 나누기.
- * 한국어 응시는 완료로, 외국어 응시는 번역 확인으로 간다 (FRD 3절). 확인 질문이 준비되기 전(10분 시작 전)에는 받지 않는다.
+ * 한국어 응시는 완료로, 외국어 응시는 번역 확인으로 간다. 확인 질문이 준비되기 전(10분 시작 전)에는 받지 않는다.
  */
 export async function submitFollowupCore(session: StudentSession, actor: Actor, repo: SubmitRepo): Promise<WriteResult> {
   switch (session.status) {

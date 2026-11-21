@@ -1,4 +1,4 @@
-// 제출: ① 상태 함수로 확인 질문 중 → ② 최근 답안 줄을 읽어 문장으로 나눠 한 번에 넣기 (데이터구조 "제출 처리 순서")
+// 제출: ① 상태 함수로 확인 질문 중 → ② 최근 답안 줄을 읽어 문장으로 나눠 한 번에 넣기
 // ②에서 멈춰도 다시 돌리면 끝까지 간다. 시간이 끝나면 서버가 자동 제출한다.
 import { describe, expect, it } from "vitest";
 
@@ -242,7 +242,7 @@ describe("확인 답 제출 (버튼)", () => {
     expect(inserted[0].every((r) => r.isFollowup)).toBe(true);
   });
 
-  it.each([["en"], ["zh"]] as const)("외국어(%s) 응시는 번역 확인으로 간다 (FRD 3절)", async (language) => {
+  it.each([["en"], ["zh"]] as const)("외국어(%s) 응시는 번역 확인으로 간다", async (language) => {
     const { repo, log } = fakeRepo({ status: "followup" });
     expect(await submitFollowupCore(followupSession({ language }), "student", repo)).toEqual({ ok: true });
     expect(log[0]).toBe("changeStatus#1:followup->translation_check:student");

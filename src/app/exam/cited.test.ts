@@ -9,7 +9,7 @@ const materials: CitedMaterial[] = [
   { materialId: 9, title: "용어 정리", unit: "section" },
 ];
 
-describe("인용 위치 표시 (FRD: 파일 이름 · 쪽 번호)", () => {
+describe("인용 위치 표시 (파일 이름 · 쪽 번호)", () => {
   it("자료가 하나여도 파일 이름을 붙인다", () => {
     expect(citedLabel([{ material_id: 7, page: 21 }, { material_id: 7, page: 29 }], materials, t("ko"))).toBe("강의자료 03-동기부여 · 21쪽, 29쪽");
   });

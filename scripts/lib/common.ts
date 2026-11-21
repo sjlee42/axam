@@ -16,7 +16,7 @@ export type Db = AdminDb;
 
 /**
  * 서버 열쇠 클라이언트 (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SECRET_KEY). 앱의 supabase/admin.ts와 같은 설정이다.
- * admin.ts는 server-only라 스크립트가 부를 수 없고, 서버 열쇠를 만드는 순수 파일을 따로 두면 eslint의 admin 제한(서버 규칙 5)을 비켜 가므로 여기에 둔다.
+ * admin.ts는 server-only라 스크립트가 부를 수 없고, 서버 열쇠를 만드는 순수 파일을 따로 두면 eslint의 admin 제한을 비켜 가므로 여기에 둔다.
  */
 export function connect(): Db {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

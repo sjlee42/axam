@@ -1,4 +1,4 @@
-// 확인 질문의 핵심 로직 (FRD 7·8절). DB는 FollowupRepo로 받는다: 앱은 followup-repo.ts(서버 열쇠), 테스트는 가짜.
+// 확인 질문의 핵심 로직. DB는 FollowupRepo로 받는다: 앱은 followup-repo.ts(서버 열쇠), 테스트는 가짜.
 //
 // 준비 (화면이 route로 부른다. AI를 기다리므로 제출 요청이나 화면 그리기에 묶지 않는다)
 //   ① 답안 문장 나누기를 마저 한다 (제출이 거기서 멈췄을 수 있다)
@@ -6,7 +6,7 @@
 //   ③ 만들기가 실패하거나 인용할 사람의 몫 문장이 없으면 교수가 골라 둔 공통 질문을 낸다
 //   ④ 모든 칸이 정해지면 10분을 시작한다. 생성이 실패했고 공통 질문도 없는 칸이 있으면 시작하지 않고, 다시 부르면 그 칸만 다시 만든다
 //      (인용할 사람의 몫 문장이 없는데 공통 질문도 없는 칸은 넘어간다)
-// 빈 답안은 부르지 않고 공통 질문, 없으면 그 칸은 확인 질문 없이 넘어간다 (데이터구조 "빈 답안", 정하지 않은 것 15번의 제안).
+// 빈 답안은 부르지 않고 공통 질문, 없으면 그 칸은 확인 질문 없이 넘어간다.
 // 낼 질문이 하나도 없으면 10분을 시작하고 바로 끝낸다.
 import type { AiCallScope } from "../ai/claude";
 import type { FollowupInput, FollowupResult } from "../exam-ai/followup";
@@ -75,7 +75,7 @@ export async function prepareFollowupCore(session: StudentSession, deps: Prepare
   const resolved = await Promise.all(
     answers.map(async (a): Promise<Resolved> => {
       if (a.hasQuestion) return "question";
-      // 공통 질문이 없을 때: 생성 실패(장애)만 다시 시도한다(FRD 8절). 빈 답안·인용할 문장 없음·표시 경쟁은
+      // 공통 질문이 없을 때: 생성 실패(장애)만 다시 시도한다. 빈 답안·인용할 문장 없음·표시 경쟁은
       // 다시 불러도 결과가 같으므로(표시는 한 번 적히면 고정) 그 칸은 넘어간다. 아니면 학생이 준비 화면에 멈춘다.
       const useCommon = async (retry: boolean): Promise<Resolved> => {
         if (!a.common) return retry ? "pending" : "skipped";

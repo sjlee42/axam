@@ -1,5 +1,5 @@
-// 응시: 언어 고르기 → 안내 확인(응시 시작) → 답안 자동 저장 → 화면 내용 (FRD 6절)
-// DB는 가짜 저장소. 세션(응시 번호)은 쿠키에서 온 것만 받는다 (서버 규칙 1): 함수 매개값에는 소문항 번호뿐이다.
+// 응시: 언어 고르기 → 안내 확인(응시 시작) → 답안 자동 저장 → 화면 내용
+// DB는 가짜 저장소. 세션(응시 번호)은 쿠키에서 온 것만 받는다: 함수 매개값에는 소문항 번호뿐이다.
 import { describe, expect, it } from "vitest";
 
 import { DEADLINE_GRACE_SECONDS } from "../rules";
@@ -156,7 +156,7 @@ describe("답안 자동 저장", () => {
     expect(revisions).toEqual([{ answerId: 1101, body: "새 답", pasted: true }]);
   });
 
-  it("답안 칸은 세션의 응시 번호와 요청의 소문항 번호로 찾는다 (서버 규칙 1)", async () => {
+  it("답안 칸은 세션의 응시 번호와 요청의 소문항 번호로 찾는다", async () => {
     const { repo, log } = fakeRepo();
     await saveAnswerCore(inProgress({ attemptId: 42 }), { subquestionId: 101, body: "답", pasted: false }, new Date("2026-11-19T10:30:00Z"), repo);
     expect(log).toEqual(["findAnswer:42:101"]);
@@ -385,7 +385,7 @@ describe("화면 내용 만들기", () => {
     expect(buildExamView(inProgress(), over, now).questions[0].subquestions[0].aiQuestionsLeft).toBe(0);
   });
 
-  it("문항이 여럿이면 문항 순서대로, 순서 값이 같으면 id 순 (데이터구조: 순서가 같으면 id 순)", () => {
+  it("문항이 여럿이면 문항 순서대로, 순서 값이 같으면 id 순", () => {
     const sub = (id: number, position: number) => ({
       id, position, prompt: `p${id}`, promptTr: {}, scopeGuideTr: {}, charLimit: 400, bundle: "B" as const, aiQuestionLimit: 10,
     });

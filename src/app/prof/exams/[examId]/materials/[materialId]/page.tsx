@@ -18,7 +18,7 @@ const flagOf = (body: string | null, unit: "page" | "section"): Flag | null => {
   return unit === "page" && chars < SPARSE_CHARS ? "sparse" : null;
 };
 
-// [글자 보기] (약속_강의자료글자 4절): 시험 AI가 읽는 옮긴 글자를 쪽·절마다 읽기 전용으로 보여 준다.
+// [글자 보기]: 시험 AI가 읽는 옮긴 글자를 쪽·절마다 읽기 전용으로 보여 준다.
 // html 자료는 원문 태그가 글자에 들어 있으므로 글자로만 그린다 (dangerouslySetInnerHTML 금지).
 export default function MaterialTextPage({ params }: PageProps<"/prof/exams/[examId]/materials/[materialId]">) {
   return (

@@ -1,5 +1,5 @@
 // exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
-// 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_questions,
+// 학생 화면용 코드가 읽는 표만 읽는다: 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_questions,
 // sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름·형식 칸.
 import type { SupabaseClient } from "@supabase/supabase-js";
 

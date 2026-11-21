@@ -147,7 +147,7 @@ describe("missingForSelection", () => {
     expect(m).toEqual([{ kind: "rubric_incomplete", q: 1, s: 1, r: 1 }]);
   });
 
-  it("A 소문항에 조건 변화 공통 질문은 안 된다 (FRD 7절)", () => {
+  it("A 소문항에 조건 변화 공통 질문은 안 된다", () => {
     const m = missingForSelection(
       doc({ questions: [{ id: null, passage: "", subquestions: [sub({ bundle: "A", commonFollowups: [{ id: null, kind: "condition_change", body: "만약…" }] })] }] }),
       rules,
