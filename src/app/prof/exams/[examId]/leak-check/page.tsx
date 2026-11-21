@@ -14,7 +14,7 @@ import { FollowupSamples } from "./samples";
 const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const at = (iso: string) => time.format(new Date(iso));
 
-// S2 누수 점검 결과 (구현순서 C-6, FRD 5절): 소문항마다 샌 응답과 "허용 질문만으로 학생이 받을 수 있는 정보 모음",
+// S2 누수 점검 결과 (FRD 5절): 소문항마다 샌 응답과 "허용 질문만으로 학생이 받을 수 있는 정보 모음",
 // 회차가 여럿이면 점검 전·후 샌 수 비교. 점검 중에는 마지막 회차에 세 가지 선택(그대로 두기·묶음 바꾸기·문항 고치기, decision.tsx).
 // 화면에서 점검 실행은 아직 없다.
 // 마지막 회차 아래에 확인 질문 샘플(samples.tsx): 정보 모음으로 만든 예시 답안에서 확인 질문을 만들고 공통 질문으로 고른다.

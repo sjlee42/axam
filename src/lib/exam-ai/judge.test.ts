@@ -1,4 +1,4 @@
-// A-2 시험 AI 판정 함수의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지, 실패를 어떻게 돌려주는지.
+// 시험 AI 판정 함수의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지, 실패를 어떻게 돌려주는지.
 // 지시문이 잘 판정하는지는 여기서 재지 않는다 (테스트 30개 평가 세트의 몫).
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { describe, expect, it, vi } from "vitest";
@@ -177,7 +177,7 @@ describe("시험 AI 판정 함수: 요청", () => {
     expect(await judgeExamQuestion(input(), SCOPE, { call })).toEqual({ outcome: "failed", failure: "api_error" });
   });
 
-  it("테스트 스크립트는 purpose 'test', 시험 없이 부를 수 있다", async () => {
+  it("purpose 'test'는 시험 없이 부를 수 있다", async () => {
     const { call, req } = fake(reply(ANSWERED));
     await judgeExamQuestion(input(), { purpose: "test", examId: null }, { call });
     expect(req()).toMatchObject({ purpose: "test", examId: null });

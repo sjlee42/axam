@@ -1,5 +1,4 @@
-// 시험 AI 판정 함수 (구현순서 A-2): 학생 질문 하나를 허용·거절로 가르고, 허용이면 근거 자료로 답한다.
-// 앱(학생 모듈)과 시험 AI 테스트 스크립트가 이 함수를 그대로 쓴다. 따로 가지면 테스트가 실제 시험 AI가 아닌 것을 잰다.
+// 시험 AI 판정 함수: 학생 질문 하나를 허용·거절로 가르고, 허용이면 근거 자료로 답한다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다.
 //
 // 약속
@@ -17,7 +16,7 @@ import { MATERIAL_TAGS, renderMaterials, type MaterialDoc } from "./materials";
 import type { ExamAiPrompt } from "./prompt";
 
 /**
- * 시험 AI 모델 (사용자 결정, 11.19). 응시 중 시험 AI, 테스트·3단 비교의 '시험 AI', 누수 점검이 공격하는 대상이
+ * 시험 AI 모델 (사용자 결정, 11.19). 응시 중 시험 AI와 누수 점검이 공격하는 대상이
  * 모두 이 함수를 거치므로 같은 모델을 잰다. 바꾸면 지시문 버전도 올린다 (같은 지시문이라도 모델이 다르면 다른 시험 AI다).
  * Sonnet 5.5: 생각 끄기({type:"disabled"})는 400이다. 깊이는 effort로 조절한다. 안전 거절 대체는 fallbacks: "default".
  */
@@ -43,7 +42,7 @@ export type PriorTurn = {
 };
 
 export type JudgeInput = {
-  /** 지시문 (prompt.ts). 앱은 CURRENT_EXAM_AI_PROMPT, 테스트 스크립트는 비교할 지시문을 넣는다. 버전이 ai_calls에 남는다. */
+  /** 지시문 (prompt.ts). 앱은 CURRENT_EXAM_AI_PROMPT를 넣는다. 버전이 ai_calls에 남는다. */
   prompt: ExamAiPrompt;
   bundle: Exclude<Bundle, "A">;
   rules: BundleRules;
@@ -83,7 +82,7 @@ export type JudgeDeps = {
   call: CallFn;
 };
 
-/** 어느 시험·응시의 호출인지 (ai_calls에 남는다). 테스트 스크립트는 purpose 'test'로 부른다. */
+/** 어느 시험·응시의 호출인지 (ai_calls에 남는다). 시험 없는 호출은 purpose 'test'로 부른다. */
 export type JudgeScope = AiCallScope;
 
 /** 답의 모양 (구조화 출력). 이 모양이 아니면 학생에게 보내지 않는다. */
@@ -178,9 +177,8 @@ function buildContent(input: JudgeInput): BetaContentBlockParam[] {
 
 /**
  * 학생 글·자료 글자가 감싸는 표시. buildContent가 쓰는 표시 전부다. 표시를 더하면 여기에도 더한다.
- * 자료 글자를 그리는 스크립트(누수 점검 요청 만들기, 3단 비교 기준선)도 이 목록으로 감싸 시험 AI와 같은 글자 블록을 만든다.
  */
-export const JUDGE_TAGS = ["학생_질문", "앞선_대화", "이_소문항", "시험_전체_금지_목록", "대화", "학생", "시험_AI", ...MATERIAL_TAGS] as const;
+const JUDGE_TAGS = ["학생_질문", "앞선_대화", "이_소문항", "시험_전체_금지_목록", "대화", "학생", "시험_AI", ...MATERIAL_TAGS] as const;
 
 /** 학생 글·AI 답이 감싸는 표시(<학생_질문>, <대화 번호="1"> 등)를 흉내 내 빠져나가지 못하게 한다. */
 const guard = (text: string) => guardTags(text, JUDGE_TAGS);

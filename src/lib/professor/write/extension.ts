@@ -1,9 +1,10 @@
 import "server-only";
 
 import { createAdminClient } from "../../supabase/admin";
+import { isTimeExtensionRefused } from "../../db-errors";
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "../extension-core";
 import { requireProfessor, type Professor } from "../read/auth";
-import { findVisibleExam, TIME_EXTENSION_REFUSED } from "./shared";
+import { findVisibleExam } from "./shared";
 import { must } from "../../supabase/must";
 
 // 학생별 시간 연장 (extension-core). 쓰기 순서는 shared.ts 머리말.
@@ -27,7 +28,7 @@ function extensionRepo(professor: Professor): ExtensionRepo {
       // 응시 번호 순으로 넣는다: 트리거가 줄마다 응시를 잠그므로, 두 묶음이 겹쳐도 같은 순서로 잠가 교착을 피한다.
       const sorted = [...rows].sort((a, b) => a.attemptId - b.attemptId);
       const { error } = await admin.from("time_extensions").insert(sorted.map((r) => ({ attempt_id: r.attemptId, seconds: r.seconds, reason: r.reason })));
-      if (error?.code === TIME_EXTENSION_REFUSED) return false;
+      if (error && isTimeExtensionRefused(error)) return false;
       if (error) throw error;
       return true;
     },

@@ -3,7 +3,7 @@ import type { LeakChange, LeakCounts, LeakDecision } from "@/lib/professor/leak-
 import { BAD_REQUEST, failTexts } from "./common";
 
 export const leakCheckText = {
-  // S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절).
+  // S2 누수 점검 결과와 교수의 선택 (FRD 5절).
   leakCheckLink: "누수 점검 결과",
   leakTitle: "누수 점검 결과",
   leakNote:

@@ -1,5 +1,5 @@
 // 확인 답 일치 판정 함수의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지.
-// 지시문이 판정을 잘하는지는 여기서 재지 않는다 (견본 스크립트 scripts/answer_sheet_eval.ts의 몫).
+// 지시문이 판정을 잘하는지는 여기서 재지 않는다.
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { describe, expect, it, vi } from "vitest";
 

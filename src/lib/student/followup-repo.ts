@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules } from "../exam-ai/judge";
 import type { Bundle } from "../db-enums";
+import { isFollowupQuestionRefused, isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
 import type { Database } from "../supabase/database.types";
 import { latestBody } from "./exam-repo";
 import type { FollowupAnswerContext, FollowupRepo, FollowupWriteRepo } from "./followup-core";
@@ -116,8 +117,8 @@ export function createFollowupRepo(db: Db): FollowupRepo {
         sample_id: row.sampleId,
       });
       if (!error) return "ok";
-      if (error.code === "23505") return "duplicate";
-      if (error.message.includes("followup question is not allowed")) return "duplicate";
+      if (isUniqueViolation(error)) return "duplicate";
+      if (isFollowupQuestionRefused(error)) return "duplicate";
       fail("followup_questions insert", error);
     },
 
@@ -151,8 +152,8 @@ export function createFollowupWriteRepo(db: Db): FollowupWriteRepo {
     async insertFollowupRevision(answerId, body, pasted) {
       const { error } = await db.from("answer_revisions").insert({ answer_id: answerId, is_followup: true, body, pasted });
       if (!error) return "ok";
-      if (error.message.includes("past deadline")) return "past_deadline";
-      if (error.message.includes("wrong stage")) return "wrong_stage";
+      if (isPastDeadline(error)) return "past_deadline";
+      if (isWrongStage(error)) return "wrong_stage";
       fail("answer_revisions insert", error);
     },
   };

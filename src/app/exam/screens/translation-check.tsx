@@ -1,6 +1,6 @@
 "use client";
 
-// 번역 확인 (B-7 기본, 외국어 응시자만): 준비 화면과 줄마다 같다/다르다 + 메모 받기.
+// 번역 확인 (외국어 응시자만): 준비 화면과 줄마다 같다/다르다 + 메모 받기.
 import { useState, useTransition } from "react";
 
 import type { TermPair } from "@/lib/glossary";
@@ -15,7 +15,7 @@ import { isSessionProblem, type SessionProblem } from "../use-timed-sheet";
 import { SessionBanner, type Text } from "./common";
 
 /**
- * 번역 확인 (B-7 기본). 열면 서버가 답안·확인 답을 한국어로 옮기고 뜻이 달라졌을 수 있는 문장을 찾는다 (route).
+ * 번역 확인. 열면 서버가 답안·확인 답을 한국어로 옮기고 뜻이 달라졌을 수 있는 문장을 찾는다 (route).
  * 그런 문장이 없으면 서버가 바로 완료로 넘기고 화면을 다시 그린다. 있으면 원문과 역번역을 보여 주고 줄마다 같다/다르다 + 메모를 받는다.
  * 준비가 (한 칸이라도) 실패하면 [다시 시도]를 한 번 보인다. 그래도 실패하면 준비된 줄만 받거나, 없으면 "제출은 완료, 번역 확인은 못 받음"을 알린다.
  * 학생은 한국어 번역문을 보지 않는다. 답안은 고칠 수 없다. 시간 제한은 두지 않았다.

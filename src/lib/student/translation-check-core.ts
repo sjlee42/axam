@@ -1,4 +1,4 @@
-// 번역 확인 (구현순서 B-7 기본, FRD 10절 "번역 확인"). next/*·server-only에 기대지 않는다. DB는 repo로 받는다.
+// 번역 확인 (FRD 10절 "번역 확인"). next/*·server-only에 기대지 않는다. DB는 repo로 받는다.
 //
 // 외국어 응시는 확인 질문이 끝나면 번역 확인으로 온다 (submit-core). 여기서
 //   ① 답안·확인 답변을 한국어로 옮기고 뜻이 달라진 문장을 찾는다 (translation/attempt-core, 화면이 처음 열 때 한 번)

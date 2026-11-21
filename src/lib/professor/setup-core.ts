@@ -1,4 +1,4 @@
-// S1 교수 설정: 시험 만들기, 문항·소문항·채점 기준 항목·묶음·공통 확인 질문·시험 시간 저장 (구현순서 C-2, FRD 3·4절).
+// S1 교수 설정: 시험 만들기, 문항·소문항·채점 기준 항목·묶음·공통 확인 질문·시험 시간 저장 (FRD 3·4절).
 // next/*·server-only에 기대지 않는다. DB는 SetupRepo로 받는다: 앱은 write/setup.ts(확인은 교수 로그인 정보, 쓰기는 서버 열쇠), 테스트는 가짜.
 //
 // - 저장은 save_exam_setup 함수 한 번으로 한다 (다 되거나 하나도 안 된다).
@@ -7,6 +7,7 @@
 //   타입·길이·범위가 맞지 않는 값만 저장을 막는다.
 import type { BundleRules } from "../exam-ai/judge";
 import type { Bundle, ExamStatus, FollowupKind } from "../db-enums";
+import { SETUP_LEAK_CHECKED, SETUP_LOCKED, SETUP_NOT_FOUND, SETUP_STALE } from "../db-errors";
 import { parseExamCode } from "../exam-code";
 import { isPositiveInt } from "../ids";
 
@@ -271,10 +272,10 @@ export function toSetupPayload(doc: SetupDoc) {
 
 /** save_exam_setup의 오류 문구 → 이유. 모르는 오류는 null (그대로 던진다). */
 export function classifySetupError(message: string): SetupSaveFailure | null {
-  if (/content is locked|bundles are locked|exam content is locked/.test(message)) return "locked";
-  if (/is not in exam|is not under/.test(message)) return "stale";
-  if (/leak checks/.test(message)) return "leak_checked";
-  if (/not found/.test(message)) return "not_found";
+  if (SETUP_LOCKED.test(message)) return "locked";
+  if (SETUP_STALE.test(message)) return "stale";
+  if (SETUP_LEAK_CHECKED.test(message)) return "leak_checked";
+  if (SETUP_NOT_FOUND.test(message)) return "not_found";
   return null;
 }
 

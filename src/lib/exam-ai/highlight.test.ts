@@ -1,5 +1,5 @@
 // 하이라이트 함수의 틀: 분류 요청과 답 검사, AI 답변을 옮긴 문장 찾기(글자 유사도).
-// 지시문이 분류를 잘하는지는 여기서 재지 않는다 (견본 스크립트 scripts/answer_sheet_eval.ts의 몫).
+// 지시문이 분류를 잘하는지는 여기서 재지 않는다.
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { describe, expect, it, vi } from "vitest";
 

@@ -1,4 +1,4 @@
-// 문항 번역 만들기 (구현순서 B-6, FRD 5절 "최종 완료"·10절). next/*·server-only에 기대지 않는다. DB는 ContentRepo, AI는 deps로 받는다.
+// 문항 번역 만들기 (FRD 5절 "최종 완료"·10절). next/*·server-only에 기대지 않는다. DB는 ContentRepo, AI는 deps로 받는다.
 //
 // - 준비 완료(ready)에서만 만든다. 그 전에는 문항이 바뀔 수 있고, 응시가 열리면 DB가 번역을 잠근다(content_translations_lock).
 //   [응시 열기]는 영어·중국어 번역이 다 있어야 된다(status-core blockersFor "open").

@@ -15,10 +15,10 @@ import { TimeExtension } from "./time-extension";
 const EXTENSION_FORM_ID = "time-extension-form";
 
 // S5 학생 목록: 가명으로. 신호로 정렬하지 않는다 (가명 순. 들어온 순서로 누구인지 짐작되지 않게, read/exams.ts).
-// 학생은 학번·이름·시험ID로 들어온다. 시험ID는 여기서 보이고, 작성 중·점검 중에는 바꿀 수 있다. 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시 (C-5 4).
+// 학생은 학번·이름·시험ID로 들어온다. 시험ID는 여기서 보이고, 작성 중·점검 중에는 바꿀 수 있다. 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시.
 // 신호는 단서라서, 채점할 수 있는 응시에서 확신 "전"을 적기 전에는 서버가 보내지 않는다 (confidence-core). AI 옮김 문장 수는 세지 않는다 (FRD 9절).
 // 채점 중에는 나눠 채점 비교(하이라이트 켬·끔 나누기, 답안지를 하나도 열기 전에 한 번)와 점수 CSV.
-// 시간 연장(B-8): 준비 완료·응시 중에 제출 전 응시를 골라 넣는다. 연장 합은 늘 보인다 (넣은 줄은 칸에 마우스를 올리면).
+// 시간 연장: 준비 완료·응시 중에 제출 전 응시를 골라 넣는다. 연장 합은 늘 보인다 (넣은 줄은 칸에 마우스를 올리면).
 export default function RosterPage({ params }: PageProps<"/prof/exams/[examId]">) {
   return (
     <main className="flex flex-1 flex-col">

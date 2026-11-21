@@ -103,7 +103,7 @@ async function ExamScreen() {
     );
   }
 
-  // 번역 확인 (B-7 기본): 화면이 번역·뜻 비교를 부르고, 확인할 문장이 없으면 서버가 완료로 넘긴다.
+  // 번역 확인: 화면이 번역·뜻 비교를 부르고, 확인할 문장이 없으면 서버가 완료로 넘긴다.
   if (view.status === "translation_check") {
     return (
       <>

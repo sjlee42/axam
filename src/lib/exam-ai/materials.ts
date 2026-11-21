@@ -1,6 +1,5 @@
 // 강의자료를 AI에 주는 글자 블록 (약속_강의자료글자 2절). 자료는 PDF가 아니라 옮겨 둔 쪽 글자(material_pages.body)로 준다.
-// 시험 AI(judge), 개념어 대응표(extractGlossary), 누수 점검 요청 만들기(scripts/leak-check/generate.ts),
-// 3단 비교 기준선(scripts/exam_ai_eval.ts)이 이 함수 하나를 같이 쓴다. 따로 그리면 테스트와 점검이 다른 시험 AI를 잰다.
+// 시험 AI(judge)와 개념어 대응표(extractGlossary)가 이 함수 하나를 같이 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다 (Node 스크립트도 불러 쓴다).
 
 import { guardTags } from "./common";

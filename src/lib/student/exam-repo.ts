@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
 import type { Bundle } from "../db-enums";
+import { isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
 import { materialTitle, materialUnit } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
 import type { SubmitRepo } from "./submit-core";
@@ -85,8 +86,8 @@ export function createExamRepo(db: Db): ExamRepo {
     async insertRevision(answerId, body, pasted) {
       const { error } = await db.from("answer_revisions").insert({ answer_id: answerId, body, pasted });
       if (!error) return "ok";
-      if (error.message.includes("past deadline")) return "past_deadline";
-      if (error.message.includes("wrong stage")) return "wrong_stage";
+      if (isPastDeadline(error)) return "past_deadline";
+      if (isWrongStage(error)) return "wrong_stage";
       fail("answer_revisions insert", error);
     },
 
@@ -233,7 +234,7 @@ export function createSubmitRepo(db: Db): SubmitRepo {
         .from("sentences")
         .insert(rows.map((r) => ({ answer_id: r.answerId, is_followup: r.isFollowup, position: r.position, body: r.body })));
       if (!error) return "ok";
-      if (error.code === "23505") return "duplicate";
+      if (isUniqueViolation(error)) return "duplicate";
       fail("sentences insert", error);
     },
   };

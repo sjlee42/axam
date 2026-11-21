@@ -1,5 +1,5 @@
 // 시간 규칙: DB 마이그레이션(20261119064046_deadline_and_logs.sql)과 같은 값을 쓴다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
-// 순수 함수만 둔다 (server-only·next/*·"@/" 경로 금지). 테스트 스크립트가 Node로 직접 불러 쓴다.
+// 순수 함수만 둔다 (server-only·next/*·"@/" 경로 금지). scripts/가 Node로 직접 불러 쓴다.
 
 /** 마감 뒤 늦게 도착한 마지막 자동 저장을 받아 주는 여유 (DB도 같은 값으로 막는다). */
 export const DEADLINE_GRACE_SECONDS = 15;

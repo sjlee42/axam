@@ -1,5 +1,5 @@
-// 확인 질문 생성 함수 (구현순서 A-6 첫째). 제출한 답안 칸 하나에서 확인 질문 하나를 만든다 (FRD 7절).
-// 앱(학생 모듈의 확인 질문 준비)과 견본 답안 스크립트가 이 함수를 그대로 쓴다. 따로 가지면 스크립트가 실제 질문이 아닌 것을 잰다.
+// 확인 질문 생성 함수. 제출한 답안 칸 하나에서 확인 질문 하나를 만든다 (FRD 7절).
+// 앱(학생 모듈의 확인 질문 준비)과 S2 확인 질문 샘플(professor/write/followup-samples.ts)이 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다.
 //
 // 한 번 불러 두 가지를 같이 받는다.
@@ -42,7 +42,7 @@ export type FollowupResult =
 export type FollowupDeps = { call: CallFn };
 
 /** 고를 수 있는 질문 유형. A(와 묶음 없음)는 조건 변화를 쓰지 않는다: 기억을 묻는 문항이 적용을 묻는 문항으로 바뀐다. */
-export function allowedKinds(bundle: Bundle | null, kinds: FollowupKind[]): FollowupKind[] {
+function allowedKinds(bundle: Bundle | null, kinds: FollowupKind[]): FollowupKind[] {
   const out = kinds.filter((k) => !((bundle === null || bundle === "A") && k === "condition_change"));
   return out.length > 0 ? out : ["reason"];
 }

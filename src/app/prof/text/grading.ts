@@ -17,7 +17,7 @@ export const gradingText = {
     not_logged_in: NOT_LOGGED_IN,
     error: SAVE_FAILED,
   },
-  // 하이라이트 켬·끔 배정 (C-5 3), 점수 CSV (C-5 7)
+  // 하이라이트 켬·끔 배정, 점수 CSV
   highlightsLabel: "하이라이트",
   highlightsValue: (v: boolean | null) => (v === null ? "—" : v ? "켬" : "끔"),
   splitTitle: "나눠 채점 비교",
@@ -61,7 +61,7 @@ export const gradingText = {
   scoresCsv: "점수 CSV 받기",
   scoresCsvNote: "학번·이름은 채점 완료 뒤에만 들어갑니다. 그 전에는 가명만 있습니다.",
 
-  // 확신 전·후 (구현순서 C-5 2, PRD 8절 교수 판단 변화)
+  // 확신 전·후 (PRD 8절 교수 판단 변화)
   confidenceTitle: "이 학생이 사람의 몫을 직접 했다는 확신",
   confidenceScale: "1 전혀 아니다 · 3 모르겠다 · 5 매우 그렇다",
   confidenceBeforeNote: "먼저 답안만 보고 적습니다. 적으면 단서(시험 AI 대화, 확인 질문과 답변, 확인 답 일치, 하이라이트)가 열립니다. 한 번 적으면 고칠 수 없습니다.",
@@ -90,7 +90,7 @@ export const gradingText = {
   noFollowup: "확인 질문이 없습니다.",
   noFollowupAnswer: "(답 없음)",
 
-  // 확인 답 일치 (C-5-4). 백분율로 보이지 않는다. 점수가 아니라 교수 참고다.
+  // 확인 답 일치. 백분율로 보이지 않는다. 점수가 아니라 교수 참고다.
   verdictTitle: "확인 답 일치 (교수 참고)",
   verdictNames: { match: "맞음", partial: "일부 맞음", mismatch: "안 맞음", no_answer: "답 없음" } as Record<string, string>,
   verdictTally: (t: { match: number; partial: number; mismatch: number; no_answer: number }) =>
@@ -106,7 +106,7 @@ export const gradingText = {
   rosterSignalsLockedNote: "답안지에서 답안만 보고 확신을 적으면 보입니다.",
   rosterSignalsNote: "신호는 점수에 반영하지 않습니다. 신호가 없는 학생도 똑같이 채점합니다.",
 
-  // 하이라이트 3종과 근거 (C-5-6). 하이라이트는 점수가 아니라 볼 곳을 알려 주는 표시다.
+  // 하이라이트 3종과 근거. 하이라이트는 점수가 아니라 볼 곳을 알려 주는 표시다.
   hlLegendRubric: "기준 관련",
   hlLegendCopiedStrong: "AI 답을 옮김 · 사람의 몫 문장",
   hlLegendCopiedLight: "AI 답을 옮김 · 개념 설명 문장",

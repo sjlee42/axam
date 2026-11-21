@@ -9,7 +9,7 @@ const sharedExamCodeErrors = {
 
 /** S1 교수 설정: 새 시험, 문항·묶음·채점 기준 폼, [선택 완료] 전에 채울 것, 시험ID. */
 export const setupText = {
-  // S1 교수 설정 (구현순서 C-2)
+  // S1 교수 설정
   newExam: "새 시험",
   newExamTitle: "새 시험 만들기",
   examTitleLabel: "시험 제목",

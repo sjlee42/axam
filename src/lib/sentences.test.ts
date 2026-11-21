@@ -1,4 +1,4 @@
-// 답안 문장 나누기 (B-3). 문장은 확인 질문의 인용과 하이라이트의 기준이다.
+// 답안 문장 나누기. 문장은 확인 질문의 인용과 하이라이트의 기준이다.
 import { describe, expect, it } from "vitest";
 
 import { splitSentences } from "./sentences";

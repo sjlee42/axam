@@ -1,5 +1,5 @@
 // 채점 기준 나누기 함수 (FRD 4절 "문항과 채점 기준"). 지시문은 rubric-split-prompt.ts.
-// 앱(S1 설정 화면의 [AI로 나누기], lib/professor/rubric-split-core.ts)과 견본 스크립트(scripts/rubric_split_eval.ts)가 이 함수를 그대로 쓴다.
+// 앱(S1 설정 화면의 [AI로 나누기], lib/professor/rubric-split-core.ts)이 부른다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
 //   * 넣는 것: 교수가 쓴 채점 기준 문장 + 제시문 + 소문항 발문. 근거 자료 PDF는 넣지 않는다 (관련 쪽도 제안하지 않는다).

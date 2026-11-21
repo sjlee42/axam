@@ -121,7 +121,7 @@ export async function reportRefusal(input: { subquestionId: number; turnNo: numb
   return reportRefusalCore(await requireStudentSession(), input, createRefusalRepo(createAdminClient()));
 }
 
-/** 제출 버튼: 상태 함수 → 문장 나누기 (데이터구조 "제출 처리 순서"). 확인 질문 만들기는 B-5. */
+/** 제출 버튼: 상태 함수 → 문장 나누기 (데이터구조 "제출 처리 순서"). 확인 질문 만들기는 prepareFollowup. */
 export async function submitAnswers(): Promise<WriteResult> {
   return submitCore(await requireStudentSession(), "student", createSubmitRepo(createAdminClient()));
 }
@@ -176,7 +176,7 @@ export async function submitFollowupOnTimeUp(): Promise<WriteResult> {
 }
 
 /**
- * 번역 확인 화면을 열 때 (B-7 기본): 확인 줄이 없으면 답안·확인 답변을 옮기고 뜻이 달라진 문장을 찾는다 → 답할 줄을 돌려준다.
+ * 번역 확인 화면을 열 때: 확인 줄이 없으면 답안·확인 답변을 옮기고 뜻이 달라진 문장을 찾는다 → 답할 줄을 돌려준다.
  * 한 칸이라도 실패하면 화면이 [다시 시도](retry: true)를 한 번 보인다. 답할 줄이 없으면 완료로 넘긴다. AI를 기다리므로 route(app/exam/translation/route.ts)에서 부른다.
  * 학생에게 가는 것은 원문과 역번역뿐이다 (한국어 번역문은 보내지 않는다).
  */

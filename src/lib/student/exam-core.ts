@@ -1,4 +1,4 @@
-// 응시의 핵심 로직 (구현순서 B-2). DB는 ExamRepo로 받는다: 앱은 exam-repo.ts(서버 열쇠), 테스트는 가짜.
+// 응시의 핵심 로직. DB는 ExamRepo로 받는다: 앱은 exam-repo.ts(서버 열쇠), 테스트는 가짜.
 // 세션은 쿠키에서 꺼낸 것만 받는다 (서버 규칙 1). 요청에서 오는 번호는 소문항 번호뿐이고, 답안 칸은 (응시, 소문항)으로 찾는다.
 // 요청 값은 브라우저에서 온 것이라 모양부터 확인한다 (Server Action은 누구나 보낼 수 있는 POST다).
 import type { AttemptStatus, Bundle, ExamLanguage } from "../db-enums";

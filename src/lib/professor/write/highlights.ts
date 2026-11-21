@@ -3,6 +3,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 
 import { createAdminClient } from "../../supabase/admin";
+import { isHighlightAssignConflict } from "../../db-errors";
 import {
   assignHighlightsCore,
   excludeHighlightsCore,
@@ -53,7 +54,7 @@ function highlightsRepo(professor: Professor): HighlightsRepo {
     async assign(examId, on, off) {
       const { error } = await admin.rpc("assign_highlights", { p_exam_id: examId, p_on: on, p_off: off });
       if (!error) return "ok";
-      if (/grading has started|already assigned|not grading|do not match/.test(error.message)) return "conflict";
+      if (isHighlightAssignConflict(error)) return "conflict";
       throw error;
     },
   };

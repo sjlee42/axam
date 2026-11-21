@@ -1,4 +1,4 @@
-// 학생 세션의 핵심 로직 (구현순서 B-1). DB는 AttemptRepo로 받는다: 앱은 attempt-repo.ts(서버 열쇠), 테스트는 가짜.
+// 학생 세션의 핵심 로직. DB는 AttemptRepo로 받는다: 앱은 attempt-repo.ts(서버 열쇠), 테스트는 가짜.
 // next/*·server-only에 기대지 않는다. 쿠키를 읽고 쓰는 일은 session.ts가 한다.
 //
 // 입장 (FRD 6절 "입장"): 학생은 학번·이름·시험ID로 들어온다. 명단을 미리 넣지 않고 수업 명단과 맞추지도 않는다.

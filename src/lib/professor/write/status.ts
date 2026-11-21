@@ -3,12 +3,13 @@ import "server-only";
 import { createSubmitRepo } from "../../student/exam-repo";
 import { splitIntoSentences } from "../../student/submit-core";
 import { createAdminClient } from "../../supabase/admin";
+import { isMaterialsNotConverted, MATERIALS_NOT_CONVERTED } from "../../db-errors";
 import { isPositiveInt } from "../../ids";
 import { requireProfessor, type Professor } from "../read/auth";
 import { existingTranslationKeys, getExamSetup } from "../read/setup";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "../status-core";
 import { missingTranslationCounts } from "../translation-core";
-import { endedAtNotBefore, findVisibleExam, MATERIALS_NOT_CONVERTED } from "./shared";
+import { endedAtNotBefore, findVisibleExam } from "./shared";
 import { must } from "../../supabase/must";
 
 // 시험 상태 버튼과 S1 작업 시간 (status-core). 쓰기 순서는 shared.ts 머리말.
@@ -80,7 +81,7 @@ function statusRepo(professor: Professor): StatusRepo {
     async changeStatus(examId, from, to) {
       const { data, error } = await admin.rpc("change_exam_status", { p_exam_id: examId, p_from: from, p_to: to, p_actor: "professor" });
       // 글자 없는 자료가 있으면 DB가 막는다 (마이그레이션 material_text, 예외 글에 이 낱말이 들어 있다)
-      if (error?.message.includes(MATERIALS_NOT_CONVERTED)) return MATERIALS_NOT_CONVERTED;
+      if (error && isMaterialsNotConverted(error)) return MATERIALS_NOT_CONVERTED;
       if (error) throw error;
       return data === true;
     },

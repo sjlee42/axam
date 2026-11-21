@@ -1,4 +1,4 @@
-// 시험 뒤 일괄 처리 (FRD 9절, 구현순서 C-5 4·6): 완료된 응시마다 확인 답 일치 판정과 답안지 하이라이트를 만든다.
+// 시험 뒤 일괄 처리 (FRD 9절): 완료된 응시마다 확인 답 일치 판정과 답안지 하이라이트를 만든다.
 // 실행: AI_TEST_MODEL= pnpm exec tsx --env-file=.env.local scripts/after_exam.ts --exam <시험 번호> [--attempt <응시 번호>] [--concurrency 3] [--test-model]
 //
 //   * 응시 하나의 일은 src/lib/after-exam-core.ts (processAttemptCore). 이 스크립트는 응시를 고르고 동시에 몇 개 돌릴지만 정한다.

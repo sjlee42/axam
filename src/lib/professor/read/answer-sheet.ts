@@ -17,7 +17,7 @@ import { loadClues, pageRefs, type RubricRef, type SheetClues } from "./answer-s
 import { loadTranslation, type SheetTranslation } from "./answer-sheet-translation";
 import type { Professor } from "./auth";
 
-// 교수용 답안지 한 장 (C-5). 단서는 answer-sheet-clues.ts, 외국어 응시의 번역은 answer-sheet-translation.ts.
+// 교수용 답안지 한 장. 단서는 answer-sheet-clues.ts, 외국어 응시의 번역은 answer-sheet-translation.ts.
 
 export type AnswerSheet = {
   exam: { id: number; title: string; status: ExamStatus };
@@ -43,7 +43,7 @@ export type AnswerSheet = {
   confidence: Confidence;
   /** 소문항 번호 → 단서. 채점할 수 있는 답안지에서 "전"을 적기 전에는 null (읽지도 보내지도 않는다, confidence-core). */
   clues: Map<number, SheetClues> | null;
-  /** 외국어 응시의 원문·한국어 번역 (C-5-5). 한국어 응시면 null. */
+  /** 외국어 응시의 원문·한국어 번역. 한국어 응시면 null. */
   translation: SheetTranslation | null;
   /** 응시 전체의 확인 답 일치 네 칸 (교수 참고). 단서가 닫혀 있으면 null. */
   verdictTally: VerdictTally | null;

@@ -1,5 +1,5 @@
 // 확인 답 일치 판정 함수 (FRD 9절 "확인 답 일치"). 지시문은 verdict-prompt.ts.
-// 앱(교수 답안지 준비)과 견본 스크립트(scripts/answer_sheet_eval.ts)가 이 함수를 그대로 쓴다.
+// 앱(교수 답안지 준비)과 scripts/after_exam.ts가 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
 // 언제 부르나: 확인 질문이 끝난 뒤, 확인 질문 하나에 한 번 (followup_questions 한 줄 → followup_verdicts 한 줄).

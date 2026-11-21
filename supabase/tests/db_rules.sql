@@ -1,5 +1,5 @@
 -- DB 규칙 검사: "DB가 직접 막는 것"이 실제로 막히는지, 막지 말아야 할 것은 받는지 한 번에 확인한다.
--- 기준: 01_기획/데이터구조.md "DB가 직접 막는 것"·"권한" · docs/구현순서.md 0-6
+-- 기준: 01_기획/데이터구조.md "DB가 직접 막는 것"·"권한"
 -- 마이그레이션을 더할 때마다 빈 로컬 DB에서 다시 돌린다. 원격 DB에는 절대 돌리지 않는다 (검사용 줄이 쌓이고 지울 수 없다).
 --
 -- 실행 (macOS, Postgres 16. 앱 저장소 맨 위에서, zsh)
@@ -326,7 +326,7 @@ select pg_temp.check_value('11f2 교수 2는 자기 시험의 문장만, 전부'
   (select count(*)::text from public.sentences s join public.answers w on w.id = s.answer_id
     join public.attempts a on a.id = w.attempt_id join public.exams e on e.id = a.exam_id
     where e.professor_id = '22222222-2222-2222-2222-222222222222'), 'authenticated', '22222222-2222-2222-2222-222222222222');
--- 교수 화면 코드가 교수 로그인 정보로 읽는 나머지 표 (C-1·C-5). answers는 점수 쓰기 전 "이 교수의 답안인가" 확인에도 쓰인다
+-- 교수 화면 코드가 교수 로그인 정보로 읽는 나머지 표. answers는 점수 쓰기 전 "이 교수의 답안인가" 확인에도 쓰인다
 -- (확인을 통과하면 서버 열쇠로 scores를 넣으므로, answers 가림이 틀리면 다른 교수의 답안에 점수가 써진다).
 -- 검사 줄: 양쪽 교수 시험에 채점 기준·점수·채점 기록을 하나씩 둔다 (서버 열쇠로).
 insert into public.rubric_items (subquestion_id, position, name, description, points) values (pg_temp.sub('T-E1'), 1, '검사 기준', '', 5); -- E3 것은 열기 전에 넣었다
@@ -418,11 +418,11 @@ select pg_temp.check_error('14c 10분 20초째 확인 답변 (응시 시간 연�
 select pg_temp.check_error('14d 확인 질문 시작 전 확인 답변', pg_temp.rev('T-FU-NONE-1', true), 'timer not started');
 
 -- ============================================================
--- ⑮ AI 호출 기록 (새 규칙): 테스트·3단 비교만 시험 없이
+-- ⑮ AI 호출 기록 (새 규칙): test·compare만 시험 없이
 -- ============================================================
 select pg_temp.check_ok('15a 테스트 호출은 시험 없이',
   $q$insert into public.ai_calls (purpose, model, prompt_version, latency_ms, ok) values ('test', 'claude', 'exam-ai-v1', 1200, true)$q$);
-select pg_temp.check_ok('15b 3단 비교 호출은 시험 없이',
+select pg_temp.check_ok('15b 비교(compare) 호출은 시험 없이',
   $q$insert into public.ai_calls (purpose, model, prompt_version, latency_ms, ok) values ('compare', 'claude', 'one-line', 900, true)$q$);
 select pg_temp.check_error('15c 시험 AI 호출은 시험 번호가 꼭 있음',
   $q$insert into public.ai_calls (purpose, model, prompt_version, latency_ms, ok) values ('exam_ai', 'claude', 'exam-ai-v1', 1200, true)$q$, 'ai_calls_exam_required_check');
@@ -675,7 +675,7 @@ select pg_temp.check_error('21e 채점 완료 뒤 점수',
   format('insert into public.scores (answer_id, points) values (%s, 4)', pg_temp.ans('T-G-DONE-01')), 'score is not allowed');
 
 -- ============================================================
--- ㉒ 확신 전·후 (C-5 2, confidence-core가 기대는 규칙)
+-- ㉒ 확신 전·후 (confidence-core가 기대는 규칙)
 --    전은 가장 최근 채점 기록 줄에 적는다. 끝난 줄에도 비어 있으면 한 번 적을 수 있어야 한다 (점수를 다 넣은 뒤 다시 연 답안지).
 -- ============================================================
 insert into public.work_sessions (attempt_id, stage, started_at, ended_at)

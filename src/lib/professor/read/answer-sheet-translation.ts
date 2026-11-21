@@ -5,7 +5,7 @@ import { latestById } from "../../latest";
 import type { ProfessorClient } from "../../supabase/professor";
 import { must } from "../../supabase/must";
 
-// 답안지의 원문·한국어 번역 (C-5-5, 외국어 응시만). answer-sheet.ts가 부른다.
+// 답안지의 원문·한국어 번역 (외국어 응시만). answer-sheet.ts가 부른다.
 
 /** 문장 하나: 학생이 쓴 원문, 가장 최근 AI 번역(없으면 null), 번역 확인 줄(뜻이 달라졌다고 본 문장만). */
 export type SheetSentence = {

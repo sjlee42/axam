@@ -1,7 +1,6 @@
 // 학생 route(ask·followup·translation)의 공통 뼈대: 다른 사이트 요청 막기 → 처리 → 세션 오류·예상 못 한 오류를 응답으로 바꾸기.
+import { sameOrigin } from "@/lib/same-origin";
 import { StudentSessionError, type SessionProblem } from "@/lib/student/session-core";
-
-import { sameOrigin } from "./same-origin";
 
 type FailureReason<T> = T extends { ok: false; reason: infer R } ? R : never;
 

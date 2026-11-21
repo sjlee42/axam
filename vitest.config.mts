@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
 
-// 단위 테스트 (구현순서 "테스트 방식"). 서버 쪽 순수 로직만 본다. 화면 테스트는 나중에 브라우저 테스트로 따로 둔다.
+// 단위 테스트. 서버 쪽 순수 로직만 본다. 화면 테스트는 나중에 브라우저 테스트로 따로 둔다.
 export default defineConfig({
   resolve: {
     tsconfigPaths: true,

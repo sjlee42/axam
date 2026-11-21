@@ -1,5 +1,5 @@
-// A-6 확인 질문 생성 함수의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지.
-// 지시문이 좋은 질문을 만드는지는 여기서 재지 않는다 (견본 답안 스크립트·S2 샘플 검토의 몫).
+// 확인 질문 생성 함수의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지.
+// 지시문이 좋은 질문을 만드는지는 여기서 재지 않는다 (S2 샘플 검토의 몫).
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { describe, expect, it, vi } from "vitest";
 

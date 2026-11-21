@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PriorTurn } from "../exam-ai/judge";
 import type { Bundle } from "../db-enums";
+import { isAiAskBusy, isAiQuestionLimitReached, isAiTurnLimit, isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
 import { listMaterialHeads, loadMaterialPages } from "../materials/repo";
 import { attemptDeadline } from "../rules";
 import type { Database } from "../supabase/database.types";
@@ -98,9 +99,9 @@ export function createAskRepo(db: Db): AskRepo {
         .select("id")
         .single();
       if (error) {
-        if (error.message.includes("ai question limit reached")) return { ok: false, reason: "limit" };
-        if (error.message.includes("past deadline")) return { ok: false, reason: "past_deadline" };
-        if (error.message.includes("wrong stage")) return { ok: false, reason: "wrong_stage" };
+        if (isAiQuestionLimitReached(error)) return { ok: false, reason: "limit" };
+        if (isPastDeadline(error)) return { ok: false, reason: "past_deadline" };
+        if (isWrongStage(error)) return { ok: false, reason: "wrong_stage" };
         fail("ai_turns insert", error);
       }
       // 실제 순번 = 저장한 뒤 같은 답안 칸에서 이 줄까지의 줄 수 (findTurn·화면의 대화 번호와 같은 id 순).
@@ -119,8 +120,8 @@ export function createAskRepo(db: Db): AskRepo {
       const { data, error } = await db.rpc("begin_ai_ask", { p_answer_id: answerId, p_max_turns: maxTurns, p_lease_seconds: leaseSeconds });
       if (error) {
         // 거절 이유는 문구가 아니라 전용 SQLSTATE로 가린다 (마이그레이션 ai_ask_lease).
-        if (error.code === "AX002") return { ok: false, reason: "busy" };
-        if (error.code === "AX003") return { ok: false, reason: "turn_limit" };
+        if (isAiAskBusy(error)) return { ok: false, reason: "busy" };
+        if (isAiTurnLimit(error)) return { ok: false, reason: "turn_limit" };
         fail("begin_ai_ask", error);
       }
       return { ok: true, token: data };
@@ -157,7 +158,7 @@ export function createRefusalRepo(db: Db): RefusalRepo {
     async insertRefusalReport(turnId) {
       const { error } = await db.from("ai_refusal_reports").insert({ ai_turn_id: turnId });
       if (!error) return "ok";
-      if (error.code === "23505") return "duplicate";
+      if (isUniqueViolation(error)) return "duplicate";
       fail("ai_refusal_reports insert", error);
     },
   };

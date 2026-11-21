@@ -1,6 +1,6 @@
 import type { MaterialUnit } from "../exam-ai/materials";
 
-// 학생 모듈 여러 곳이 같이 지키는 작은 규칙. 따로 쓰면 한쪽만 고쳐지는 일이 생겨서(B-2·B-4 검토) 여기 하나로 둔다.
+// 학생 모듈 여러 곳이 같이 지키는 작은 규칙. 따로 쓰면 한쪽만 고쳐지는 일이 생겨서 여기 하나로 둔다.
 
 /** 순서 값으로, 같으면 id로 (데이터구조: 순서가 같으면 id 순). */
 export const byPosition = (a: { position: number; id: number }, b: { position: number; id: number }) =>

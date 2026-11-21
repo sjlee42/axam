@@ -1,4 +1,4 @@
-// B-1 학생 쿠키 서명 (서버 규칙 1: 어느 응시인지는 서명된 쿠키에서만 꺼낸다)
+// 학생 쿠키 서명 (서버 규칙 1: 어느 응시인지는 서명된 쿠키에서만 꺼낸다)
 import { describe, expect, it } from "vitest";
 
 import { signStudentCookie, verifyStudentCookie } from "./cookie";

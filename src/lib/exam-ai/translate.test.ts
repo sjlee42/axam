@@ -1,5 +1,5 @@
 // 번역 함수(translate-content·translate-answer·translate-glossary.ts)의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지.
-// 지시문이 잘 옮기는지는 여기서 재지 않는다 (scripts/translate_eval.ts와 03_검증/번역_실행결과의 몫).
+// 지시문이 잘 옮기는지는 여기서 재지 않는다.
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { describe, expect, it, vi } from "vitest";
 

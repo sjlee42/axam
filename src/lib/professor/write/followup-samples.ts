@@ -6,6 +6,7 @@ import { CURRENT_EXAMPLE_ANSWER_PROMPT } from "../../exam-ai/example-answer-prom
 import { generateFollowupQuestion } from "../../exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT } from "../../exam-ai/followup-prompt";
 import { createAdminClient } from "../../supabase/admin";
+import { isContentLocked } from "../../db-errors";
 import {
   makeFollowupSamplesCore,
   setFollowupCommonCore,
@@ -17,7 +18,6 @@ import {
 } from "../followup-samples-core";
 import { requireProfessor, type Professor } from "../read/auth";
 import { LEAK_SUB_SELECT, leakSubSource } from "../read/leak-check";
-import { isContentLocked } from "./shared";
 import { must } from "../../supabase/must";
 
 // S2 확인 질문 샘플 (followup-samples-core). 쓰기 순서는 shared.ts 머리말.

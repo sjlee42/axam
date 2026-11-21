@@ -1,5 +1,5 @@
 // 강의자료 글자 읽기 (material_pages.body). 서버 열쇠 클라이언트를 받아서 쓴다. 시험 AI에게 보내려고 읽고, 브라우저로는 나가지 않는다.
-// 쓰는 곳: 학생 질문(student/ask-repo), [번역 만들기]의 개념어 대응표 뽑기(professor/write/translation.ts), 팀 스크립트(scripts/lib/common.ts).
+// 쓰는 곳: 학생 질문(student/ask-repo), [번역 만들기]의 개념어 대응표 뽑기(professor/write/translation.ts), 개발 스크립트(scripts/dev_copy_exam_ready.ts).
 // server-only·next/*·"@/" 경로를 쓰지 않는다 (스크립트도 부른다).
 //
 // 글자가 덜 옮겨진 자료(body null)나 쪽이 빠진 자료는 실패로 던진다. 시험 AI가 자료 없이·일부만 보고 답하지 않게 한다.

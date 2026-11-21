@@ -6,6 +6,7 @@ import { CURRENT_RUBRIC_SPLIT_PROMPT } from "../../exam-ai/rubric-split-prompt";
 import { parseExamCode } from "../../exam-code";
 import { isPositiveInt } from "../../ids";
 import { createAdminClient } from "../../supabase/admin";
+import { isExamCodeFixed, isExamCodeTaken } from "../../db-errors";
 import { requireProfessor, type Professor } from "../read/auth";
 import { loadSetupDoc } from "../read/setup";
 import { splitRubricCore, type RubricSplitResult } from "../rubric-split-core";
@@ -20,7 +21,7 @@ import {
   type SetupRepo,
   type SetupSaveResult,
 } from "../setup-core";
-import { findVisibleExam, isExamCodeTaken } from "./shared";
+import { findVisibleExam } from "./shared";
 import { must } from "../../supabase/must";
 
 // 시험 만들기·시험ID·S1 설정 저장·[AI로 나누기] (setup-core, rubric-split-core). 쓰기 순서는 shared.ts 머리말.
@@ -71,7 +72,7 @@ export async function changeExamCode(input: {
   if (!examCodeEditable(exam.status)) return { ok: false, reason: "locked" };
   const { error } = await createAdminClient().from("exams").update({ exam_code: examCode }).eq("id", examId);
   if (error && isExamCodeTaken(error)) return { ok: false, reason: "code_taken" };
-  if (error && error.message.includes("exam_code is fixed")) return { ok: false, reason: "locked" };
+  if (error && isExamCodeFixed(error)) return { ok: false, reason: "locked" };
   if (error) throw error;
   return { ok: true };
 }

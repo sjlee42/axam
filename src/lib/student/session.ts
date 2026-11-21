@@ -8,7 +8,7 @@ import { createAdminClient } from "../supabase/admin";
 import { createAttemptRepo } from "./attempt-repo";
 import { createStudentSessions, type EnterResult, type StudentSession } from "./session-core";
 
-// 학생 세션 (구현순서 B-1). 학생에게는 계정이 없다. 학번·이름·시험ID로 들어오면 서명 쿠키를 준다.
+// 학생 세션. 학생에게는 계정이 없다. 학번·이름·시험ID로 들어오면 서명 쿠키를 준다.
 // 판단은 session-core.ts가 하고, 이 파일은 쿠키를 읽고 쓰고 서버 열쇠 DB를 붙이기만 한다.
 //
 // 서버 규칙

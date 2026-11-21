@@ -16,7 +16,7 @@ import { SetupForm } from "./setup-form";
  */
 export const maxDuration = 300;
 
-// S1 교수 설정 (구현순서 C-2 "S1 최소"): 시험 제목·시간, 문항·소문항·분량, 소문항마다 묶음, 채점 기준 항목, 공통 확인 질문.
+// S1 교수 설정: 시험 제목·시간, 문항·소문항·분량, 소문항마다 묶음, 채점 기준 항목, 공통 확인 질문.
 // 상태 버튼과 근거 자료 PDF도 이 화면에 있다. 시험ID는 학생 목록 화면에서 보고 바꾼다.
 export default function SetupPage({ params }: PageProps<"/prof/exams/[examId]/setup">) {
   return (

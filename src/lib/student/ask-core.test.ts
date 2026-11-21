@@ -1,4 +1,4 @@
-// B-4 시험 AI 질문·거절 신고 (FRD 6절 "시험 AI", 데이터구조 서버 규칙 9·10, "응답을 기다리던 AI 질문")
+// 시험 AI 질문·거절 신고 (FRD 6절 "시험 AI", 데이터구조 서버 규칙 9·10, "응답을 기다리던 AI 질문")
 import { describe, expect, it, vi } from "vitest";
 
 import type { JudgeInput, JudgeResult, PriorTurn } from "../exam-ai/judge";
@@ -248,7 +248,7 @@ describe("시험 AI 질문", () => {
   });
 });
 
-// 보안 점검 1번 (03_검증/보안점검/2026-11-20_모의응시전_점검.md): 한 학생이 시험 AI를 무제한·동시에 부르는 것 막기
+// 보안 점검: 한 학생이 시험 AI를 무제한·동시에 부르는 것 막기
 describe("시험 AI 질문: 답안 칸 잡기·대화 수 상한", () => {
   it("같은 칸의 다른 질문이 진행 중이면(busy) 기록도 읽지 않고 Claude를 부르지 않는다. 잡지 못한 칸은 놓지 않는다", async () => {
     const { deps, log, judge } = setup({ lease: "busy" });

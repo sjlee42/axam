@@ -1,6 +1,5 @@
-// 번역 함수 (구현순서 B-6·B-7, FRD 10절). 지시문은 translate-prompt.ts. 함수는 translate-content.ts(문항 번역·범위 안내),
+// 번역 함수 (FRD 10절). 지시문은 translate-prompt.ts. 함수는 translate-content.ts(문항 번역·범위 안내),
 // translate-answer.ts(답안 번역·역번역·뜻 달라짐 판정), translate-glossary.ts(개념어 대응표). 이 파일은 그 셋이 같이 쓰는 것이다.
-// 앱(문항 번역, 답안 번역, 번역 확인)과 견본 스크립트(scripts/translate_eval.ts)가 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
 // 언제 무엇을 부르나 (앱이 넘길 입력과 받을 출력은 각 함수의 Input·Result 타입이다)

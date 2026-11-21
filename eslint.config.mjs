@@ -18,14 +18,14 @@ const eslintConfig = defineConfig([
     files: ["src/lib/student/**", "src/lib/professor/write/**"],
     rules: { "no-restricted-imports": "off" },
   },
-  // 테스트 스크립트가 Node로 직접 부르는 순수 파일: server-only·next·"@/" 경로·서버 열쇠·로그인 쿠키 금지.
+  // scripts/가 Node로 직접 부르는 순수 파일: server-only·next·"@/" 경로·서버 열쇠·로그인 쿠키 금지.
   {
-    files: ["src/lib/rules.ts", "src/lib/sentences.ts", "src/lib/ai/claude.ts", "src/lib/ai/client.ts", "src/lib/exam-ai/**", "src/lib/professor/auth-core.ts"],
+    files: ["src/lib/rules.ts", "src/lib/sentences.ts", "src/lib/db-errors.ts", "src/lib/ai/claude.ts", "src/lib/ai/client.ts", "src/lib/exam-ai/**", "src/lib/professor/auth-core.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          paths: [{ name: "server-only", message: "테스트 스크립트가 부를 수 있게 server-only를 붙이지 않는다." }],
+          paths: [{ name: "server-only", message: "scripts/가 부를 수 있게 server-only를 붙이지 않는다." }],
           patterns: [
             adminImport,
             { group: ["next", "next/*"], message: "순수 파일은 next/*에 기대지 않는다." },

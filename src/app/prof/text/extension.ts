@@ -2,7 +2,7 @@ import { EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX } from "@/lib/professor/ext
 import { failTexts } from "./common";
 
 export const extensionText = {
-  // 시간 연장 (FRD 2·3·8절, 구현순서 B-8). 학생 목록에서 응시를 골라 넣는다.
+  // 시간 연장 (FRD 2·3·8절). 학생 목록에서 응시를 골라 넣는다.
   extensionTitle: "시간 연장",
   extensionNote:
     "학생 목록에서 연장할 응시를 고르고 분과 사유를 넣습니다. 고른 응시마다 같은 시간이 더해집니다. 잘못 넣었으면 지우지 않고 음수(예: -5)로 바로잡습니다. 제출한 응시는 연장할 수 없습니다.",

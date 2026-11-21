@@ -1,4 +1,4 @@
-// 교수용 답안지 모양 만들기 (구현순서 C-5 1). next/*·server-only에 기대지 않는다. DB 읽기는 read/answer-sheet.ts.
+// 교수용 답안지 모양 만들기. next/*·server-only에 기대지 않는다. DB 읽기는 read/answer-sheet.ts.
 
 export type SheetSource = {
   questions: {

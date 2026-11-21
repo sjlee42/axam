@@ -1,4 +1,4 @@
-// B-5 확인 질문: 준비(소문항마다 동시에 만들기 → 실패하면 공통 질문 → 다 되면 10분 시작)와 확인 답 자동 저장.
+// 확인 질문: 준비(소문항마다 동시에 만들기 → 실패하면 공통 질문 → 다 되면 10분 시작)와 확인 답 자동 저장.
 import { describe, expect, it, vi } from "vitest";
 
 import type { AiCallScope } from "../ai/claude";

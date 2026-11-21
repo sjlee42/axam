@@ -1,9 +1,10 @@
 // session-core의 AttemptRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것.
-// 클라이언트는 받아서 쓴다: 앱은 session.ts가 createAdminClient()를, 확인 스크립트는 자기 클라이언트를 넘긴다.
+// 클라이언트는 받아서 쓴다: 앱은 session.ts가 createAdminClient()를 넘긴다.
 // 학생 화면용 코드가 읽는 표만 읽는다 (서버 규칙 2): attempts, exams, time_extensions.
 // 입장 확인만 실명 대응표(attempt_identities)를 읽고 쓴다: 그 학번의 응시 번호와 적힌 이름. 학생 화면으로는 보내지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isPseudonymTaken, isStudentTaken } from "../db-errors";
 import type { Database } from "../supabase/database.types";
 import type { AttemptRecord, AttemptRepo } from "./session-core";
 
@@ -60,8 +61,8 @@ export function createAttemptRepo(db: Db): AttemptRepo {
     async createAttempt({ examId, pseudonym, studentNo, name }) {
       const { data, error } = await db.rpc("create_attempt", { p_exam_id: examId, p_pseudonym: pseudonym, p_student_no: studentNo, p_name: name });
       if (error) {
-        if (error.code === "23505" && error.message.includes("attempt_identities_exam_student_key")) return { ok: false, reason: "student_taken" };
-        if (error.code === "23505" && error.message.includes("attempts_exam_id_pseudonym_key")) return { ok: false, reason: "pseudonym_taken" };
+        if (isStudentTaken(error)) return { ok: false, reason: "student_taken" };
+        if (isPseudonymTaken(error)) return { ok: false, reason: "pseudonym_taken" };
         throw new Error(`create_attempt failed: ${error.message}`);
       }
       // 응시 중이 아니면 함수가 null을 돌려준다 (생성된 타입은 number지만 실제로는 null이 온다)

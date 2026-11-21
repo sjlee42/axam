@@ -1,4 +1,4 @@
-// S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절). next/*·server-only에 기대지 않는다. DB 읽기는 read/leak-check.ts.
+// S2 누수 점검 결과와 교수의 선택 (FRD 5절). next/*·server-only에 기대지 않는다. DB 읽기는 read/leak-check.ts.
 //
 // - 점검 한 번 = leak_check_runs 한 줄 (소문항마다 run_no 1, 2, …). 그때의 묶음·질문 문구·시험 AI 지시문 버전이 남는다.
 // - 샌 응답 = 금지 요청(should_refuse)인데 leaked인 줄. 거절 문구가 있어도 내용이 새면 leaked다 (데이터구조).

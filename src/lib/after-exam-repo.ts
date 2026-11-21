@@ -1,14 +1,12 @@
 // after-exam-core의 AfterExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다 (스크립트는 직접 만든다).
 // 실명표(attempt_identities)는 읽지 않는다. AI에게 가는 것은 문항·답안 문장·확인 질문과 답변·시험 AI 답변뿐이다.
-import type { SupabaseClient } from "@supabase/supabase-js";
-
 import type { AfterExamAnswer, AfterExamRepo } from "./after-exam-core";
 import type { BundleRules } from "./exam-ai/judge";
 import type { Bundle } from "./db-enums";
 import { latestByKey } from "./latest";
-import type { Database } from "./supabase/database.types";
+import type { AdminDb } from "./supabase/admin-db";
 
-type Db = SupabaseClient<Database>;
+type Db = AdminDb;
 
 function fail(what: string, error: { message: string }): never {
   throw new Error(`${what} failed: ${error.message}`);

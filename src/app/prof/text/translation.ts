@@ -26,7 +26,7 @@ export const translationText = {
     ...failTexts("번역을 만들지"),
   },
 
-  // 답안지의 번역 (C-5-5)
+  // 답안지의 번역
   sheetTranslationTitle: "원문 · AI 번역 (한국어)",
   sheetOriginal: "원문",
   sheetKo: "AI 번역",

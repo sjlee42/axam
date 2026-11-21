@@ -1,4 +1,4 @@
-// 점수 CSV (구현순서 C-5 7, FRD 9절 "점수 CSV 내보내기"). next/*·server-only에 기대지 않는다. 읽기는 read/scores-csv.ts.
+// 점수 CSV (FRD 9절 "점수 CSV 내보내기"). next/*·server-only에 기대지 않는다. 읽기는 read/scores-csv.ts.
 //
 // - 한 줄에 응시 하나, 학생 목록과 같은 순서(가명 순).
 // - 학번·이름은 채점 완료 뒤에만 넣는다 (FRD 11절). 그 전에는 가명만 있다. 실명표는 서버가 읽어 identities로 넘긴다.

@@ -1,5 +1,5 @@
 // 답안지 하이라이트 (FRD 9절). 지시문은 highlight-prompt.ts.
-// 앱(교수 답안지 준비)과 견본 스크립트(scripts/answer_sheet_eval.ts)가 이 함수를 그대로 쓴다.
+// 앱(교수 답안지 준비)과 scripts/after_exam.ts가 이 함수를 그대로 쓴다.
 // server-only·next/*·"@/" 경로를 쓰지 않는다. Claude 호출과 기록은 deps로 받는다. DB는 모른다.
 //
 // 하이라이트 세 가지가 어디서 나오나
@@ -128,7 +128,7 @@ function parseOutput(v: Record<string, unknown>, input: ClassifyInput): Classify
 
 /**
  * 기준값 (제안). FRD는 기준값을 정하지 않았다. 값은 "답안 문장이 AI 답변 문장에 얼마나 들어 있나"다 (charSimilarity).
- * 확인 질문 견본(scripts/followup-eval/samples.ts)에서 어미만 바꿔 옮긴 문장이 0.92~0.96, 낱말 몇 개를 바꿔 옮긴 정의가 0.76,
+ * 확인 질문 견본에서 어미만 바꿔 옮긴 문장이 0.92~0.96, 낱말 몇 개를 바꿔 옮긴 정의가 0.76,
  * 긴 AI 문장의 구절을 옮긴 문장이 0.76, 같은 개념을 자기 말로 바꿔 쓴 문장이 0.41~0.42, 다른 내용의 문장이 0.26 아래였다.
  * 0.42와 0.72 사이에 뒀다. 팀이 시범 답안으로 다시 정한다.
  */

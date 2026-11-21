@@ -1,4 +1,4 @@
-// 교수 로그인 판단 (구현순서 C-1). next/*·server-only에 기대지 않는다. 쿠키와 Supabase는 read/auth.ts·화면이 넘긴다.
+// 교수 로그인 판단. next/*·server-only에 기대지 않는다. 쿠키와 Supabase는 read/auth.ts·화면이 넘긴다.
 
 export type ProfessorAuthProblem = "not_logged_in" | "not_professor";
 

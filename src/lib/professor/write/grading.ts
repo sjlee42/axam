@@ -1,13 +1,14 @@
 import "server-only";
 
 import { createAdminClient } from "../../supabase/admin";
+import { isScoreRefused, isUniqueViolation } from "../../db-errors";
 import { isPositiveInt } from "../../ids";
 import { confidenceRow, recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "../confidence-core";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "../direct-ask-core";
 import { readyRow, saveScoreCore, startGradingCore, type GradingRepo, type GradingWriteResult } from "../grading-core";
 import { requireProfessor, type Professor } from "../read/auth";
 import { sumPoints } from "../sheet-core";
-import { endedAtNotBefore, UNIQUE_VIOLATION } from "./shared";
+import { endedAtNotBefore } from "./shared";
 import { must } from "../../supabase/must";
 
 // 답안지 채점: 점수·채점 시간(grading-core), 확신 전·후(confidence-core), 직접 물어보기(direct-ask-core), 점수 CSV의 실명.
@@ -77,7 +78,7 @@ function gradingRepo(professor: Professor): GradingRepo {
     async insertScore(row) {
       const { error } = await admin.from("scores").insert({ answer_id: row.answerId, points: row.points, memo: row.memo });
       if (!error) return "ok";
-      if (error.message.includes("score is not allowed")) return "conflict"; // DB 규칙 scores_stage (마이그레이션 20261120013019)
+      if (isScoreRefused(error)) return "conflict";
       throw error;
     },
     async allScored(attemptId) {
@@ -132,7 +133,7 @@ function confidenceRepo(professor: Professor): ConfidenceRepo {
     async setBefore(sessionId, value) {
       const { data, error } = await admin.from("work_sessions").update({ confidence_before: value }).eq("id", sessionId).is("confidence_before", null).select("id");
       // 같은 응시의 다른 줄에 먼저 적혔으면 응시마다 한 쌍 규칙(work_sessions_confidence_once_idx)이 막는다.
-      if (error?.code === UNIQUE_VIOLATION) return false;
+      if (error && isUniqueViolation(error)) return false;
       if (error) throw error;
       return data.length === 1;
     },
@@ -159,7 +160,7 @@ function directAskRepo(professor: Professor): DirectAskRepo {
     findAttempt: async (attemptId) => must(await db.from("attempts").select("status, language").eq("id", attemptId).maybeSingle()),
     async insert(attemptId, reason) {
       const { error } = await admin.from("direct_asks").insert({ attempt_id: attemptId, reason });
-      if (error?.code === UNIQUE_VIOLATION) return false;
+      if (error && isUniqueViolation(error)) return false;
       if (error) throw error;
       return true;
     },
