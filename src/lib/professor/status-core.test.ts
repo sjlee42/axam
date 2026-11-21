@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { ExamStatus } from "../db-enums";
 import type { Rulebook, SetupDoc } from "./setup-core";
-import { actionsFor, blockersFor, changeExamStatusCore, finishAttemptOnClose, type FinishRepo, type Readiness, type StatusRepo } from "./status-core";
+import { actionsFor, blockersFor, changeExamStatusCore, EXAM_ACTIONS, finishAttemptOnClose, isBackStep, type ExamAction, type FinishRepo, type Readiness, type StatusRepo } from "./status-core";
 
 const rules: Rulebook = {
   A: { allowed: [], forbidden: ["전부"], followup_kinds: ["reason"] },
@@ -46,11 +47,11 @@ describe("actionsFor", () => {
   it("상태마다 누를 수 있는 버튼", () => {
     expect(actionsFor("draft")).toEqual(["select_done"]);
     expect(actionsFor("checking")).toEqual(["reopen", "finalize"]);
-    expect(actionsFor("ready")).toEqual(["open"]);
-    expect(actionsFor("open")).toEqual(["close"]);
-    expect(actionsFor("grading")).toEqual(["finish_grading"]);
-    expect(actionsFor("grading", 2)).toEqual(["close", "finish_grading"]);
-    expect(actionsFor("graded")).toEqual([]);
+    expect(actionsFor("ready")).toEqual(["back_to_checking", "open"]);
+    expect(actionsFor("open")).toEqual(["back_to_ready", "close"]);
+    expect(actionsFor("grading")).toEqual(["back_to_open", "finish_grading"]);
+    expect(actionsFor("grading", 2)).toEqual(["back_to_open", "close", "finish_grading"]);
+    expect(actionsFor("graded")).toEqual(["back_to_grading"]);
   });
 });
 
@@ -105,20 +106,55 @@ describe("blockersFor", () => {
 
   it("[채점 완료]: 끝나지 않은 응시와 점수가 덜 찬 응시. 입장 전·입장은 세지 않는다", () => {
     const attempts: Readiness["attempts"] = [
-      { status: "completed", answers: 2, scoredAnswers: 2 },
-      { status: "completed", answers: 2, scoredAnswers: 1 },
-      { status: "followup", answers: 2, scoredAnswers: 0 },
-      { status: "issued", answers: 0, scoredAnswers: 0 },
-      { status: "entered", answers: 0, scoredAnswers: 0 },
+      { status: "completed", answers: 2, scoredAnswers: 2, gradingOpened: false },
+      { status: "completed", answers: 2, scoredAnswers: 1, gradingOpened: false },
+      { status: "followup", answers: 2, scoredAnswers: 0, gradingOpened: false },
+      { status: "issued", answers: 0, scoredAnswers: 0, gradingOpened: false },
+      { status: "entered", answers: 0, scoredAnswers: 0, gradingOpened: false },
     ];
     expect(blockersFor("finish_grading", ready({ attempts }))).toEqual([
       { kind: "unfinished_attempts", count: 1 },
       { kind: "unscored_attempts", count: 1 },
     ]);
   });
+
+  it("앞 단계로 가는 버튼만 되돌리기로 가린다", () => {
+    expect(["reopen", "back_to_checking", "back_to_ready", "back_to_open", "back_to_grading"].every((a) => isBackStep(a as ExamAction))).toBe(true);
+    expect(["select_done", "finalize", "open", "close", "finish_grading"].some((a) => isBackStep(a as ExamAction))).toBe(false);
+  });
+
+  it("되돌리기는 바로 앞 단계로 한 칸만 간다", () => {
+    expect(EXAM_ACTIONS.back_to_checking).toEqual({ from: "ready", to: "checking" });
+    expect(EXAM_ACTIONS.back_to_ready).toEqual({ from: "open", to: "ready" });
+    expect(EXAM_ACTIONS.back_to_open).toEqual({ from: "grading", to: "open" });
+    expect(EXAM_ACTIONS.back_to_grading).toEqual({ from: "graded", to: "grading" });
+  });
+
+  it("준비 완료·점검 중으로 되돌리기: 들어온 학생이 한 명이라도 있으면 막는다 (문항 잠금이 풀리면 응시 조건이 남지 않는다)", () => {
+    expect(blockersFor("back_to_ready", ready())).toEqual([]);
+    expect(blockersFor("back_to_checking", ready())).toEqual([]);
+    // 학번·이름으로 막 들어온 학생(issued, 답안 칸 없음)도 센다
+    const justEntered: Readiness["attempts"] = [{ status: "issued", answers: 0, scoredAnswers: 0, gradingOpened: false }];
+    expect(blockersFor("back_to_ready", ready({ attempts: justEntered }))).toEqual([{ kind: "attempt_records" }]);
+    expect(blockersFor("back_to_checking", ready({ attempts: justEntered }))).toEqual([{ kind: "attempt_records" }]);
+  });
+
+  it("응시 중으로 되돌리기: 채점을 시작했으면(점수·답안지 열기·하이라이트 배정) 막는다. 아니면 완료된 응시가 있어도 된다", () => {
+    const untouched: Readiness["attempts"] = [{ status: "completed", answers: 2, scoredAnswers: 0, gradingOpened: false }];
+    expect(blockersFor("back_to_open", ready({ attempts: untouched }))).toEqual([]);
+    const scored: Readiness["attempts"] = [{ status: "completed", answers: 2, scoredAnswers: 1, gradingOpened: false }];
+    expect(blockersFor("back_to_open", ready({ attempts: scored }))).toEqual([{ kind: "grading_started" }]);
+    // 답안지를 열면 채점 기록이 생겨 하이라이트 배정이 영영 막힌다: 되돌렸다 다시 닫아도 배정을 못 한다
+    const opened: Readiness["attempts"] = [{ status: "completed", answers: 2, scoredAnswers: 0, gradingOpened: true }];
+    expect(blockersFor("back_to_open", ready({ attempts: opened }))).toEqual([{ kind: "grading_started" }]);
+  });
+
+  it("채점 중으로 되돌리기는 갖출 것이 없다", () => {
+    expect(blockersFor("back_to_grading", ready({ attempts: [{ status: "completed", answers: 2, scoredAnswers: 2, gradingOpened: false }] }))).toEqual([]);
+  });
 });
 
-function fakeRepo(init: { status?: "draft" | "checking" | "open" | "grading" | null; readiness?: Readiness; change?: boolean | "materials_not_converted"; unfinished?: number[]; failOn?: number } = {}) {
+function fakeRepo(init: { status?: ExamStatus | null; readiness?: Readiness; change?: Awaited<ReturnType<StatusRepo["changeStatus"]>>; unfinished?: number[]; failOn?: number } = {}) {
   const calls: string[] = [];
   const repo: StatusRepo = {
     async findExam() {
@@ -179,6 +215,19 @@ describe("changeExamStatusCore", () => {
     const { repo, calls } = fakeRepo({ status: "open", unfinished: [5, 6, 7], failOn: 6 });
     expect(await changeExamStatusCore({ examId: 1, action: "close" }, repo)).toEqual({ ok: true, finished: { done: 2, failed: 1 } });
     expect(calls).toEqual(["change open->grading", "finish 5", "finish 6", "finish 7"]);
+  });
+
+  it("되돌리기: 앞 단계로 바꾸고 다른 일은 하지 않는다", async () => {
+    const { repo, calls } = fakeRepo({ status: "grading" });
+    expect(await changeExamStatusCore({ examId: 1, action: "back_to_open" }, repo)).toEqual({ ok: true });
+    expect(calls).toEqual(["change grading->open"]);
+  });
+
+  it("되돌리기: 미리 본 뒤 그사이 학생이 입장하거나 점수가 들어가 DB가 막으면 not_ready", async () => {
+    const entered = fakeRepo({ status: "open", change: "attempt_records" }).repo;
+    expect(await changeExamStatusCore({ examId: 1, action: "back_to_ready" }, entered)).toEqual({ ok: false, reason: "not_ready", blockers: [{ kind: "attempt_records" }] });
+    const scored = fakeRepo({ status: "grading", change: "grading_started" }).repo;
+    expect(await changeExamStatusCore({ examId: 1, action: "back_to_open" }, scored)).toEqual({ ok: false, reason: "not_ready", blockers: [{ kind: "grading_started" }] });
   });
 
   it("채점 중에 [응시 닫기]를 다시 누르면 남은 응시만 마저 끝낸다", async () => {

@@ -216,10 +216,12 @@ select pg_temp.check_ok('2c 작성 중 시험의 소문항 고치기',
   format('update public.subquestions set prompt = %L where id = %s', '바꾼 문구', pg_temp.sub('T-E1')));
 
 -- ============================================================
--- ③ 시험 상태: 앞으로만 (점검 중 → 작성 중만 예외), 지우기 불가
+-- ③ 시험 상태: 앞으로, 또는 바로 앞 단계로 한 칸 (되돌리기는 ㉛), 지우기 불가
 -- ============================================================
-select pg_temp.check_error('3a 시험 상태 되돌리기 (open→ready)',
-  format('update public.exams set status = %L where id = %s', 'ready', pg_temp.exam('T-E2')), 'status cannot go back');
+select pg_temp.check_error('3a 응시 줄이 있는 시험은 준비 완료로 못 되돌림 (open→ready)',
+  format('update public.exams set status = %L where id = %s', 'ready', pg_temp.exam('T-E2')), 'exam has attempts');
+select pg_temp.check_error('3g 두 칸 되돌리기 (open→checking)',
+  format('update public.exams set status = %L where id = %s', 'checking', pg_temp.exam('T-E2')), 'one step only');
 select pg_temp.check_value('3b E1 draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E1'), 'draft', 'checking', 'professor'), 'true');
 select pg_temp.check_value('3c 같은 요청 두 번째는 false', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E1'), 'draft', 'checking', 'professor'), 'false');
 select pg_temp.check_value('3d 점검 중 → 작성 중은 허용', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-E1'), 'checking', 'draft', 'professor'), 'true');
@@ -673,6 +675,12 @@ select pg_temp.check_value('21d 채점 중인 시험에는 응시를 만들지 �
 select pg_temp.check_value('준비: T-G grading→graded', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'grading', 'graded', 'professor'), 'true');
 select pg_temp.check_error('21e 채점 완료 뒤 점수',
   format('insert into public.scores (answer_id, points) values (%s, 4)', pg_temp.ans('T-G-DONE-01')), 'score is not allowed');
+select pg_temp.check_value('21f 채점 완료 → 채점 중 되돌리기 (점수는 그대로)', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'graded', 'grading', 'professor'), 'true');
+select pg_temp.check_value('21g 되돌린 뒤에도 점수가 남음',
+  format('select count(*)::text from public.scores where answer_id = %s', pg_temp.ans('T-G-DONE-01')), '1');
+select pg_temp.check_error('21h 점수를 넣은 시험은 응시 중으로 못 되돌림',
+  format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'grading', 'open', 'professor'), 'grading has started');
+select pg_temp.check_value('준비: T-G 다시 grading→graded', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-G'), 'grading', 'graded', 'professor'), 'true');
 
 -- ============================================================
 -- ㉒ 확신 전·후 (confidence-core가 기대는 규칙)
@@ -1119,6 +1127,59 @@ select pg_temp.check_ok('30k 켠 외국어(영어)는 고름',
   format('update public.attempts set language = %L where id = %s', 'en', pg_temp.att('T-LANG-EN-1')));
 select pg_temp.check_ok('30l 한국어는 늘 고름',
   format('update public.attempts set language = %L where id = %s', 'ko', pg_temp.att('T-LANG-KO-1')));
+
+-- ============================================================
+-- ㉛ 시험 상태 되돌리기 (exam_status_back): 한 칸씩, 응시 줄이 없을 때만 준비 완료 이하로,
+--    준비 완료 → 점검 중이면 문항 번역·대응표를 지움, 응시 줄이 생기면 막힘, 점수가 없으면 채점 중 → 응시 중
+-- ============================================================
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-BACK', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-BACK'), 1, '되돌리기 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle, ai_question_limit)
+select q.id, 1, '되돌리기 소문항', 'B', 2 from public.questions q where q.exam_id = pg_temp.exam('T-BACK');
+create function pg_temp.back(p_from text, p_to text) returns text language sql as
+$$ select format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-BACK'), p_from, p_to, 'professor') $$;
+create function pg_temp.back_translations() returns text language sql as
+$$ select format($q$select (select count(*) from public.content_translations t join public.questions q on q.id = t.question_id where q.exam_id = %1$s)
+                        + (select count(*) from public.content_translations where subquestion_id = %2$s)
+                        + (select count(*) from public.exam_glossaries where exam_id = %1$s) || ''$q$,
+                 pg_temp.exam('T-BACK'), pg_temp.sub('T-BACK')) $$;
+
+select pg_temp.check_value('준비: BACK draft→checking', pg_temp.back('draft', 'checking'), 'true');
+select pg_temp.check_value('준비: BACK checking→ready', pg_temp.back('checking', 'ready'), 'true');
+insert into public.content_translations (question_id, part, language, body)
+select q.id, 'passage', 'en', 'passage' from public.questions q where q.exam_id = pg_temp.exam('T-BACK');
+insert into public.content_translations (subquestion_id, part, language, body) values (pg_temp.sub('T-BACK'), 'prompt', 'en', 'prompt');
+select pg_temp.check_ok('준비: BACK 대응표', pg_temp.gl_insert('T-BACK'));
+select pg_temp.check_value('31a 준비 완료에서 만든 번역 2줄 + 대응표 1줄', pg_temp.back_translations(), '3');
+select pg_temp.check_value('31b 준비 완료 → 점검 중', pg_temp.back('ready', 'checking'), 'true');
+select pg_temp.check_value('31c 번역·대응표가 지워짐', pg_temp.back_translations(), '0');
+select pg_temp.check_value('31d 상태 변화 기록이 남음',
+  format($q$select count(*)::text from public.state_changes where exam_id = %s and from_status = 'ready' and to_status = 'checking'$q$, pg_temp.exam('T-BACK')), '1');
+select pg_temp.check_value('준비: BACK 다시 checking→ready', pg_temp.back('checking', 'ready'), 'true');
+select pg_temp.check_value('준비: BACK ready→open', pg_temp.back('ready', 'open'), 'true');
+select pg_temp.check_value('31e 응시 줄이 없으면 응시 중 → 준비 완료', pg_temp.back('open', 'ready'), 'true');
+select pg_temp.check_value('준비: BACK 다시 ready→open', pg_temp.back('ready', 'open'), 'true');
+select pg_temp.check_value('준비: BACK open→grading', pg_temp.back('open', 'grading'), 'true');
+select pg_temp.check_value('31f 점수가 없으면 채점 중 → 응시 중', pg_temp.back('grading', 'open'), 'true');
+select pg_temp.check_value('31g 학생이 들어옴',
+  format($q$select (public.create_attempt(%s, 'BACK-1', '20269901', '되돌리기')is not null)::text$q$, pg_temp.exam('T-BACK')), 'true');
+select pg_temp.check_error('31h 응시 줄이 생기면 응시 중 → 준비 완료 막힘', pg_temp.back('open', 'ready'), 'exam has attempts');
+select pg_temp.check_value('31i 막힌 뒤 상태는 응시 중 그대로',
+  format('select status::text from public.exams where id = %s', pg_temp.exam('T-BACK')), 'open');
+
+-- 답안지를 열기만 해도(채점 기록) 하이라이트 배정이 영영 막히므로 응시 중으로 못 되돌린다
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version) values
+  ('11111111-1111-1111-1111-111111111111', 'T-BACK2', 60, 'v1');
+select public.change_exam_status(pg_temp.exam('T-BACK2'), 'draft', 'checking', 'professor');
+select public.change_exam_status(pg_temp.exam('T-BACK2'), 'checking', 'ready', 'professor');
+select public.change_exam_status(pg_temp.exam('T-BACK2'), 'ready', 'open', 'professor');
+insert into public.attempts (exam_id, access_code, pseudonym, language, status, started_at)
+values (pg_temp.exam('T-BACK2'), 'T-BACK2-DONE', 'T-BACK2-DONE', 'ko', 'completed', now() - interval '70 min');
+select public.change_exam_status(pg_temp.exam('T-BACK2'), 'open', 'grading', 'professor');
+insert into public.work_sessions (attempt_id, stage) values (pg_temp.att('T-BACK2-DONE'), 'grading');
+select pg_temp.check_error('31j 답안지를 연 채점 기록이 있으면 채점 중 → 응시 중 막힘',
+  format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-BACK2'), 'grading', 'open', 'professor'), 'grading has started');
 
 -- ============================================================
 -- 끝

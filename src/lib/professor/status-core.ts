@@ -1,15 +1,19 @@
 // 시험 상태 버튼 (FRD 3·4·5·9절). next/*·server-only에 기대지 않는다. DB는 StatusRepo로 받는다.
 //
 //   작성 중 ─[선택 완료]→ 점검 중 ─[최종 완료]→ 준비 완료 ─[응시 열기]→ 응시 중 ─[응시 닫기]→ 채점 중 ─[채점 완료]→ 채점 완료
-//      ▲                    │
-//      └────[다시 고치기]───┘
+//   뒤로: 점검 중 ─[다시 고치기]→ 작성 중, 그 뒤 단계는 [되돌리기]로 바로 앞 단계로 한 칸.
 //
+// - 되돌리기(11.21)는 실수로 누른 버튼을 되돌리는 용도다.
+//   준비 완료·점검 중으로는 들어온 학생이 한 명도 없을 때만 (문항 잠금이 풀리면 그 응시의 조건이 남지 않는다).
+//   응시 중으로는 채점을 시작하기 전(점수·답안지 열기·하이라이트 배정이 없을 때)만. DB(guard_exam)도 같은 것을 막는다.
+//   준비 완료 → 점검 중이면 DB가 문항 번역과 개념어 대응표를 지운다 (문항이 바뀔 수 있으니 다시 최종 완료한 뒤 새로 만든다).
 // - 상태는 change_exam_status로만 바꾼다(서버 규칙 8). 지금 상태가 from일 때만 바뀐다: 두 번 누르면 두 번째는 conflict.
 // - 넘어가기 전에 갖춰야 할 것(blockers)을 서버가 다시 센다. 화면이 보여 준 목록을 믿지 않는다.
 // - [응시 닫기]는 아직 끝나지 않은 응시(응시 중·확인 질문 중·번역 확인)를 끝까지 넘긴다. 마감은 학생의 다음 요청이 와야
 //   처리되므로, 노트북을 닫은 학생의 응시가 그대로 남으면 채점할 수 없다(점수는 응시가 완료일 때만).
 //   이미 채점 중인 시험에서 다시 누르면 남은 응시만 마저 끝낸다 (중간에 멈췄을 때).
 import type { AttemptStatus, ExamLanguage, ExamStatus } from "../db-enums";
+import { Constants } from "../supabase/database.types";
 import { missingForSelection, type Missing, type Rulebook, type SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
 import { isForeignLanguage, type ForeignLanguage } from "../languages";
@@ -21,9 +25,22 @@ export const EXAM_ACTIONS = {
   open: { from: "ready", to: "open" },
   close: { from: "open", to: "grading" },
   finish_grading: { from: "grading", to: "graded" },
+  back_to_checking: { from: "ready", to: "checking" },
+  back_to_ready: { from: "open", to: "ready" },
+  back_to_open: { from: "grading", to: "open" },
+  back_to_grading: { from: "graded", to: "grading" },
 } as const satisfies Record<string, { from: ExamStatus; to: ExamStatus }>;
 
 export type ExamAction = keyof typeof EXAM_ACTIONS;
+
+/** DB 열거형 exam_status의 순서 (생성된 타입 파일). guard_exam도 이 순서로 앞·뒤를 가른다. */
+const STATUS_ORDER: readonly ExamStatus[] = Constants.public.Enums.exam_status;
+
+/** 앞 단계로 돌아가는 버튼인가 ([다시 고치기]와 되돌리기). 화면이 회색 버튼으로 그린다. */
+export function isBackStep(action: ExamAction): boolean {
+  const { from, to } = EXAM_ACTIONS[action];
+  return STATUS_ORDER.indexOf(to) < STATUS_ORDER.indexOf(from);
+}
 
 /** 지금 상태에서 누를 수 있는 버튼 (화면 순서). 채점 중의 [응시 닫기]는 남은 응시 마저 끝내기다. */
 export function actionsFor(status: ExamStatus, unfinishedAttempts = 0): ExamAction[] {
@@ -33,13 +50,13 @@ export function actionsFor(status: ExamStatus, unfinishedAttempts = 0): ExamActi
     case "checking":
       return ["reopen", "finalize"];
     case "ready":
-      return ["open"];
+      return ["back_to_checking", "open"];
     case "open":
-      return ["close"];
+      return ["back_to_ready", "close"];
     case "grading":
-      return unfinishedAttempts > 0 ? ["close", "finish_grading"] : ["finish_grading"];
+      return unfinishedAttempts > 0 ? ["back_to_open", "close", "finish_grading"] : ["back_to_open", "finish_grading"];
     case "graded":
-      return [];
+      return ["back_to_grading"];
   }
 }
 
@@ -52,7 +69,14 @@ export type Blocker =
   | { kind: "materials_not_converted" }
   | { kind: "translations_missing"; language: ForeignLanguage; count: number }
   | { kind: "unfinished_attempts"; count: number }
-  | { kind: "unscored_attempts"; count: number };
+  | { kind: "unscored_attempts"; count: number }
+  /** 준비 완료·점검 중으로 되돌리려는데 들어온 학생(응시 줄)이 있다. DB(guard_exam, AX005)도 같은 것을 막는다. */
+  | { kind: "attempt_records" }
+  /** 응시 중으로 되돌리려는데 채점을 시작했다 (점수·답안지 열기·하이라이트 배정). DB(guard_exam, AX006)도 같은 것을 막는다. */
+  | { kind: "grading_started" };
+
+/** 되돌리기를 DB가 막을 때 changeStatus가 돌려주는 값. 그대로 갖출 것 한 줄이 된다. */
+export type BackStepRefusal = "attempt_records" | "grading_started";
 
 export type Readiness = {
   doc: SetupDoc;
@@ -63,7 +87,8 @@ export type Readiness = {
   missingTranslations: Record<ForeignLanguage, number>;
   /** 시험이 내놓는 응시 외국어 (exams.foreign_languages). [응시 열기]는 이 언어의 번역만 요구한다. */
   foreignLanguages: ForeignLanguage[];
-  attempts: { status: AttemptStatus; answers: number; scoredAnswers: number }[];
+  /** gradingOpened = 하이라이트 켬·끔을 배정받았거나(highlights_on) 채점 중에 답안지를 연 채점 기록(work_sessions grading)이 있다. */
+  attempts: { status: AttemptStatus; answers: number; scoredAnswers: number; gradingOpened: boolean }[];
 };
 
 /** 넘어가기 전에 갖춰야 할 것. 빈 배열이면 넘어갈 수 있다. */
@@ -96,6 +121,14 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
       if (unscored > 0) out.push({ kind: "unscored_attempts", count: unscored });
       return out;
     }
+    case "back_to_checking":
+    case "back_to_ready":
+      // 응시 줄은 학생이 학번·이름으로 들어올 때 생긴다(create_attempt, 처음 상태 issued). 한 줄이라도 있으면 들어온 학생이 있다.
+      return r.attempts.length > 0 ? [{ kind: "attempt_records" }] : [];
+    case "back_to_open":
+      // 점수·답안지 열기·배정 중 하나라도 있으면 하이라이트 배정이 다시는 안 된다 (assign_highlights). DB도 같은 셋을 본다.
+      return r.attempts.some((a) => a.scoredAnswers > 0 || a.gradingOpened) ? [{ kind: "grading_started" }] : [];
+    case "back_to_grading":
     case "reopen":
     case "close":
       return [];
@@ -115,7 +148,7 @@ export type StatusRepo = {
    * change_exam_status (actor professor). 지금 상태가 from이 아니면 false.
    * 미리 본 뒤 그사이 글자 없는 자료가 생겼으면(예: [선택 완료]와 새 자료 올리기가 겹침) DB가 막는다: "materials_not_converted".
    */
-  changeStatus(examId: number, from: ExamStatus, to: ExamStatus): Promise<boolean | "materials_not_converted">;
+  changeStatus(examId: number, from: ExamStatus, to: ExamStatus): Promise<boolean | "materials_not_converted" | BackStepRefusal>;
   /** 끝나지 않은 응시 번호. */
   unfinishedAttempts(examId: number): Promise<number[]>;
   /** 응시 하나를 완료까지 넘긴다 (finishAttemptOnClose). */
@@ -147,7 +180,7 @@ export async function changeExamStatusCore(
   if (blockers.length > 0) return { ok: false, reason: "not_ready", blockers };
 
   const changed = await repo.changeStatus(examId, from, to);
-  if (changed === "materials_not_converted") return { ok: false, reason: "not_ready", blockers: [{ kind: "materials_not_converted" }] };
+  if (typeof changed === "string") return { ok: false, reason: "not_ready", blockers: [{ kind: changed }] };
   if (!changed) return { ok: false, reason: "conflict" };
 
   if (action === "select_done" && isPositiveInt(input.setupSessionId) && repo.endSetupSession) {

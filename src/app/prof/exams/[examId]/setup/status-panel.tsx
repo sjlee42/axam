@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 
-import { actionsFor, type Blocker, type ExamAction } from "@/lib/professor/status-core";
+import { actionsFor, isBackStep, type Blocker, type ExamAction } from "@/lib/professor/status-core";
 import type { ExamStatus } from "@/lib/db-enums";
 
 import { changeExamStatusAction } from "../../../actions";
@@ -11,7 +11,7 @@ import { profText } from "../../../text";
 type Outcome = { kind: "error"; message: string } | { kind: "blockers"; blockers: Blocker[] } | { kind: "closed"; done: number; failed: number } | null;
 
 /**
- * 상태 버튼 (status-core). 되돌릴 수 없는 버튼은 한 번 더 묻는다. 넘어가기 전에 갖출 것은 서버가 센 목록을 그대로 보여 준다.
+ * 상태 버튼 (status-core). 잠그거나 지우는 버튼은 한 번 더 묻는다. 되돌리기 버튼은 회색으로 둔다. 넘어가기 전에 갖출 것은 서버가 센 목록을 그대로 보여 준다.
  * 저장하지 않은 고침이 있으면 [선택 완료]를 막는다 (서버는 저장된 내용으로 판단한다).
  */
 export function StatusPanel({
@@ -63,7 +63,7 @@ export function StatusPanel({
                   type="button"
                   disabled={pending || blockedByDirty}
                   onClick={() => run(action)}
-                  className={`btn ${action === "reopen" ? "btn-secondary" : "btn-primary"}`}
+                  className={`btn ${isBackStep(action) ? "btn-secondary" : "btn-primary"}`}
                 >
                   {profText.actions[action].label}
                 </button>
@@ -133,6 +133,10 @@ function Result({ outcome }: { outcome: Outcome }) {
         return B.unfinished_attempts(b.count);
       case "unscored_attempts":
         return B.unscored_attempts(b.count);
+      case "attempt_records":
+        return B.attempt_records;
+      case "grading_started":
+        return B.grading_started;
     }
   };
   return (

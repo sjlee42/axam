@@ -25,6 +25,10 @@ export const isAiAskBusy = (e: DbError) => e.code === "AX002";
 export const isAiTurnLimit = (e: DbError) => e.code === "AX003";
 /** delete_exam: 응시 기록이 있는 시험은 지우지 않는다 (delete_exam). */
 export const isExamHasAttemptRecords = (e: DbError) => e.code === "AX004";
+/** guard_exam: 응시 줄이 있는 시험을 준비 완료 이하로 되돌리려 함 (exam_status_back). */
+export const isExamHasAttempts = (e: DbError) => e.code === "AX005";
+/** guard_exam: 점수·하이라이트 배정이 있는 시험을 응시 중으로 되돌리려 함 (exam_status_back). */
+export const isGradingStarted = (e: DbError) => e.code === "AX006";
 /** delete_exam: 교수의 시험이 아니거나 없는 시험 (delete_exam). */
 export const isExamDeleteNotFound = (e: DbError) => /delete_exam: exam \d+ not found/.test(e.message);
 

@@ -3,7 +3,7 @@ import "server-only";
 import { createSubmitRepo } from "../../student/exam-repo";
 import { splitIntoSentences } from "../../student/submit-core";
 import { createAdminClient } from "../../supabase/admin";
-import { isMaterialsNotConverted, MATERIALS_NOT_CONVERTED } from "../../db-errors";
+import { isExamHasAttempts, isGradingStarted, isMaterialsNotConverted, MATERIALS_NOT_CONVERTED } from "../../db-errors";
 import { isPositiveInt } from "../../ids";
 import { requireProfessor, type Professor } from "../read/auth";
 import { existingTranslationKeys, getExamSetup } from "../read/setup";
@@ -66,7 +66,7 @@ function statusRepo(professor: Professor): StatusRepo {
       if (!setup) throw new Error(`readiness: exam ${examId} not visible`);
       const [have, attemptsResult] = await Promise.all([
         existingTranslationKeys(db, setup.doc),
-        db.from("attempts").select("status, answers (id, scores (id))").eq("exam_id", examId),
+        db.from("attempts").select("status, highlights_on, answers (id, scores (id)), work_sessions (stage)").eq("exam_id", examId),
       ]);
       const attempts = must(attemptsResult);
       // 자리는 번역을 만드는 쪽(translation-core)과 같은 목록이다
@@ -76,13 +76,21 @@ function statusRepo(professor: Professor): StatusRepo {
         materials: setup.materials.map((m) => ({ fileName: m.fileName, pages: m.pages, converted: m.converted })),
         missingTranslations: missingTranslationCounts(setup.doc, have),
         foreignLanguages: setup.exam.foreignLanguages,
-        attempts: attempts.map((a) => ({ status: a.status, answers: a.answers.length, scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length })),
+        attempts: attempts.map((a) => ({
+          status: a.status,
+          answers: a.answers.length,
+          scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length,
+          gradingOpened: a.highlights_on !== null || a.work_sessions.some((ws) => ws.stage === "grading"),
+        })),
       };
     },
     async changeStatus(examId, from, to) {
       const { data, error } = await admin.rpc("change_exam_status", { p_exam_id: examId, p_from: from, p_to: to, p_actor: "professor" });
       // 글자 없는 자료가 있으면 DB가 막는다 (마이그레이션 material_text, 예외 글에 이 낱말이 들어 있다)
       if (error && isMaterialsNotConverted(error)) return MATERIALS_NOT_CONVERTED;
+      // 되돌리기를 미리 본 뒤 그사이 학생이 들어오거나 점수가 들어가면 DB가 막는다 (마이그레이션 exam_status_back)
+      if (error && isExamHasAttempts(error)) return "attempt_records";
+      if (error && isGradingStarted(error)) return "grading_started";
       if (error) throw error;
       return data === true;
     },
