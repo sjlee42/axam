@@ -21,6 +21,7 @@ export function FollowupPreparing({ language }: { language: Lang | null }) {
   const text = t(language);
   const [problem, setProblem] = useState<SessionProblem | null>(null);
   const [slow, setSlow] = useState(false);
+  const [blocked, setBlocked] = useState(false);
 
   usePollPrepare<PrepareResponse>("/exam/followup", undefined, (r): PollStep => {
     if (r?.ok && r.ready) return "refresh";
@@ -29,6 +30,11 @@ export function FollowupPreparing({ language }: { language: Lang | null }) {
       return "done";
     }
     if (r && !r.ok && r.reason === "wrong_stage") return "refresh";
+    // 서버가 이 화면의 요청을 막았다(접속 주소 설정 문제). 다시 불러도 같으므로 멈추고 알린다.
+    if (r && !r.ok && r.reason === "forbidden") {
+      setBlocked(true);
+      return "done";
+    }
     // 아직 못 만든 칸이 있다(AI 장애, 공통 질문 없음) 또는 네트워크 실패: 잠시 뒤 다시
     setSlow(true);
     return "retry";
@@ -38,6 +44,10 @@ export function FollowupPreparing({ language }: { language: Lang | null }) {
     <div className="page max-w-3xl gap-3">
       {problem ? (
         <SessionBanner problem={problem} />
+      ) : blocked ? (
+        <p role="alert" className="notice notice-error">
+          {text.requestBlocked}
+        </p>
       ) : (
         <>
           <p aria-live="polite">{text.followupPreparing}</p>

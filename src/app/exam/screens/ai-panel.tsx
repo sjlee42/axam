@@ -10,12 +10,13 @@ import { reportRefusalAction, type ActionResult } from "../actions";
 import type { AskResponse } from "../ask/route";
 import { citedLabel } from "../cited";
 import { postJson } from "../post-json";
+import type { Forbidden } from "../student-route";
 import { isSessionProblem, type SessionProblem } from "../use-timed-sheet";
 import type { Text } from "./common";
 
 type Turn = StudentExamView["questions"][number]["subquestions"][number]["turns"][number];
 type Materials = StudentExamView["materials"];
-type AskFailure = Extract<AskResult, { ok: false }>["reason"];
+type AskFailure = Extract<AskResult, { ok: false }>["reason"] | Forbidden["reason"];
 
 /** 질문이 받아지지 않은 까닭을 학생 문구로. */
 function askFailureNotice(reason: AskFailure, text: Text): string {
@@ -31,6 +32,8 @@ function askFailureNotice(reason: AskFailure, text: Text): string {
     case "past_deadline":
     case "wrong_stage":
       return text.aiPastDeadline;
+    case "forbidden":
+      return text.requestBlocked;
     case "invalid_input":
       return text.aiQuestionInvalid(MAX_QUESTION_CHARS);
     default:

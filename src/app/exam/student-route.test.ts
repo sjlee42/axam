@@ -4,13 +4,12 @@ import { StudentSessionError } from "@/lib/student/session-core";
 
 import { studentRoute } from "./student-route";
 
-type Body = { ok: true; n: number } | { ok: false; reason: "wrong_stage" | "unavailable" | "no_session" };
+type Body = { ok: true; n: number } | { ok: false; reason: "unavailable" | "no_session" };
 
 const request = (origin: string | null) =>
   new Request("http://exam.test/exam/x", { method: "POST", headers: origin ? { origin, host: "exam.test" } : { host: "exam.test" } });
 
 const opts = (handle: () => Promise<Body | Response>) => ({
-  forbiddenReason: "wrong_stage" as const,
   fallbackReason: "unavailable" as const,
   logLabel: "x failed",
   handle,
@@ -19,12 +18,12 @@ const opts = (handle: () => Promise<Body | Response>) => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe("학생 route 공통 뼈대", () => {
-  it("다른 사이트(또는 Origin 없음) 요청은 403과 정한 이유를 돌려주고 처리하지 않는다", async () => {
+  it("다른 사이트(또는 Origin 없음) 요청은 403과 forbidden을 돌려주고 처리하지 않는다", async () => {
     const handle = vi.fn(async (): Promise<Body> => ({ ok: true, n: 1 }));
     for (const origin of ["http://evil.test", null]) {
       const res = await studentRoute(request(origin), opts(handle));
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({ ok: false, reason: "wrong_stage" });
+      expect(await res.json()).toEqual({ ok: false, reason: "forbidden" });
     }
     expect(handle).not.toHaveBeenCalled();
   });

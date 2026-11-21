@@ -4,16 +4,15 @@
 import { prepareTranslationCheck, type TranslationCheckView } from "@/lib/student/exam";
 import type { SessionProblem } from "@/lib/student/session";
 
-import { studentRoute } from "../student-route";
+import { studentRoute, type Forbidden } from "../student-route";
 
 /** 칸마다 Claude 세 번(각 최대 30초, 실패하면 한 번 더). 그보다 길면 화면이 다시 부른다 (이미 넣은 번역은 다시 하지 않는다). */
 export const maxDuration = 300;
 
-export type TranslationCheckResponse = TranslationCheckView | { ok: false; reason: SessionProblem | "unavailable" };
+export type TranslationCheckResponse = TranslationCheckView | { ok: false; reason: SessionProblem | "unavailable" } | Forbidden;
 
 export async function POST(request: Request): Promise<Response> {
   return studentRoute<TranslationCheckResponse>(request, {
-    forbiddenReason: "wrong_stage",
     fallbackReason: "unavailable",
     logLabel: "translation check prepare failed",
     handle: async () => {

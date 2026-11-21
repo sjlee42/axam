@@ -3,16 +3,15 @@
 import { prepareFollowup, type PrepareResult } from "@/lib/student/exam";
 import type { SessionProblem } from "@/lib/student/session";
 
-import { studentRoute } from "../student-route";
+import { studentRoute, type Forbidden } from "../student-route";
 
 /** Claude 30초 + 문장 나누기·DB 쓰기 여유. */
 export const maxDuration = 60;
 
-export type PrepareResponse = PrepareResult | { ok: false; reason: SessionProblem | "unavailable" };
+export type PrepareResponse = PrepareResult | { ok: false; reason: SessionProblem | "unavailable" } | Forbidden;
 
 export async function POST(request: Request): Promise<Response> {
   return studentRoute<PrepareResponse>(request, {
-    forbiddenReason: "wrong_stage",
     fallbackReason: "unavailable",
     logLabel: "followup prepare failed",
     handle: () => prepareFollowup(),

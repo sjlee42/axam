@@ -5,16 +5,15 @@
 import { askExamAi, type AskResult } from "@/lib/student/exam";
 import type { SessionProblem } from "@/lib/student/session";
 
-import { studentRoute } from "../student-route";
+import { studentRoute, type Forbidden } from "../student-route";
 
 /** Claude 30초 + 자료 읽기·DB 쓰기 여유. */
 export const maxDuration = 60;
 
-export type AskResponse = AskResult | { ok: false; reason: SessionProblem };
+export type AskResponse = AskResult | { ok: false; reason: SessionProblem } | Forbidden;
 
 export async function POST(request: Request): Promise<Response> {
   return studentRoute<AskResponse>(request, {
-    forbiddenReason: "invalid_input",
     fallbackReason: "ai_unavailable",
     logLabel: "exam ai ask failed",
     handle: async () => {

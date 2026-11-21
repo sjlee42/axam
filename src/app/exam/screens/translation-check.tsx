@@ -30,6 +30,7 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
   /** 재시도도 실패해 번역 확인 없이 완료됐다. */
   const [missed, setMissed] = useState(false);
   const [retry, setRetry] = useState(false);
+  const [blocked, setBlocked] = useState(false);
 
   usePollPrepare<TranslationCheckResponse>("/exam/translation", JSON.stringify({ retry }), (r): PollStep => {
     if (r?.ok && r.done) {
@@ -51,6 +52,11 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
       return "done";
     }
     if (r && r.reason === "wrong_stage") return "refresh";
+    // 서버가 이 화면의 요청을 막았다(접속 주소 설정 문제). 다시 불러도 같으므로 멈추고 알린다.
+    if (r && r.reason === "forbidden") {
+      setBlocked(true);
+      return "done";
+    }
     setSlow(true);
     return "retry";
   });
@@ -59,6 +65,15 @@ export function TranslationCheck({ language }: { language: Lang | null }) {
     return (
       <div className="page max-w-3xl gap-3">
         <SessionBanner problem={problem} />
+      </div>
+    );
+  }
+  if (blocked) {
+    return (
+      <div className="page max-w-3xl gap-3">
+        <p role="alert" className="notice notice-error">
+          {text.requestBlocked}
+        </p>
       </div>
     );
   }
