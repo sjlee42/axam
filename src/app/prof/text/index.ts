@@ -1,3 +1,4 @@
+import { deleteExamText } from "./delete-exam";
 import { extensionText } from "./extension";
 import { generalText } from "./general";
 import { gradingText } from "./grading";
@@ -17,6 +18,7 @@ export const profText = {
   ...translationText,
   ...materialsText,
   ...leakCheckText,
+  ...deleteExamText,
 };
 
 export { sampleText };

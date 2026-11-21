@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { listMyExams } from "@/lib/professor/read/exams";
 
+import { DeleteExamButton } from "./delete-exam-button";
 import { ProfBar, ProfLoading, professorOrProblem } from "./parts";
 import { profText } from "./text";
 
@@ -37,14 +38,16 @@ async function ExamList() {
         ) : (
           <ul className="flex flex-col gap-2">
             {exams.map((e) => (
-              <li key={e.id}>
+              <li key={e.id} className="card flex items-center gap-3 py-0 pr-3 pl-0 hover:border-zinc-400">
+                {/* 줄 전체가 링크다. 휴지통은 링크 밖에 둔다 (링크 안에 버튼을 넣을 수 없다). */}
                 <Link
                   href={e.status === "draft" || e.status === "checking" ? `/prof/exams/${e.id}/setup` : `/prof/exams/${e.id}`}
-                  className="card flex items-center justify-between gap-4 py-4 hover:border-zinc-400"
+                  className="flex min-w-0 flex-1 items-center justify-between gap-4 py-4 pl-5"
                 >
-                  <span className="font-medium">{e.title}</span>
+                  <span className="truncate font-medium">{e.title}</span>
                   <span className="badge">{profText.examStatus[e.status]}</span>
                 </Link>
+                <DeleteExamButton examId={e.id} title={e.title} locked={e.hasAttemptRecords} after="refresh" />
               </li>
             ))}
           </ul>

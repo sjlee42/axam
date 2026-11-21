@@ -1008,6 +1008,77 @@ select pg_temp.check_error('28q 실패 이유 500자 넘음',
   format($q$insert into public.materials (exam_id, file_name, storage_path, convert_error) values (%s, 'a.pdf', 'exams/t-e1/a.pdf', repeat('가', 501))$q$, pg_temp.exam('T-E1')), 'materials_convert_error_check');
 
 -- ============================================================
+-- ㉙ 시험 삭제 (delete_exam): 응시 기록이 없는 자기 시험만, 딸린 줄을 모두 한 번에. 응시 기록이 있으면 거부
+-- ============================================================
+-- 교수 1의 시험 T-DEL: 문항·소문항·채점 기준·공통 질문, 자료와 쪽, 점검 결과, 작업 시간, 상태 변화, AI 호출,
+-- 그리고 발급만 한 응시(시작 전)와 실명 대응표. 준비 완료로 넘겨 내용 잠금이 걸린 상태에서 지운다.
+insert into public.exams (professor_id, title, duration_minutes, rulebook_version)
+values ('11111111-1111-1111-1111-111111111111', 'T-DEL', 60, 'v1');
+insert into public.questions (exam_id, position, passage) values (pg_temp.exam('T-DEL'), 1, '지울 제시문');
+insert into public.subquestions (question_id, position, prompt, bundle, ai_question_limit)
+select id, 1, '지울 소문항', 'B', 2 from public.questions where exam_id = pg_temp.exam('T-DEL');
+insert into public.rubric_items (subquestion_id, position, name, description, points)
+values (pg_temp.sub('T-DEL'), 1, '지울 기준', '설명', 3);
+insert into public.followup_samples (subquestion_id, kind, body, is_common)
+values (pg_temp.sub('T-DEL'), 'reason', '지울 공통 질문', true);
+insert into public.materials (exam_id, file_name, storage_path, source_type)
+values (pg_temp.exam('T-DEL'), '지울.md', 'exams/t-del/1.md', 'md');
+insert into public.material_pages (material_id, page_no, body)
+select id, 1, '# 지울 절' from public.materials where storage_path = 'exams/t-del/1.md';
+insert into public.leak_check_runs (subquestion_id, run_no, bundle, prompt_snapshot, prompt_version)
+values (pg_temp.sub('T-DEL'), 1, 'B', '지울 소문항', 'exam-ai-v1');
+insert into public.leak_check_items (run_id, request, should_refuse, reply, was_refused, leaked)
+select id, '지울 요청', true, '거절', true, false from public.leak_check_runs where subquestion_id = pg_temp.sub('T-DEL');
+insert into public.work_sessions (exam_id, stage) values (pg_temp.exam('T-DEL'), 'setup');
+insert into public.ai_calls (exam_id, purpose, model, prompt_version, latency_ms, ok)
+values (pg_temp.exam('T-DEL'), 'leak_check', 'm', 'v', 1, true);
+select pg_temp.check_value('준비: T-DEL draft→checking', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-DEL'), 'draft', 'checking', 'professor'), 'true');
+select pg_temp.check_value('준비: T-DEL checking→ready', format('select public.change_exam_status(%s, %L, %L, %L)', pg_temp.exam('T-DEL'), 'checking', 'ready', 'professor'), 'true');
+insert into public.attempts (exam_id, access_code, pseudonym) values (pg_temp.exam('T-DEL'), 'T-DEL-ISSUED', 'P-DEL-1');
+insert into public.attempt_identities (attempt_id, exam_id, student_no, name)
+values (pg_temp.att('T-DEL-ISSUED'), pg_temp.exam('T-DEL'), '20269999', '지울 학생');
+insert into public.state_changes (attempt_id, to_status, actor) values (pg_temp.att('T-DEL-ISSUED'), 'issued', 'system');
+
+-- 시험 번호와 응시 번호는 지우기 전에 받아 둔다
+create temp table del_target as select pg_temp.exam('T-DEL') as exam_id, pg_temp.att('T-DEL-ISSUED') as attempt_id;
+create function pg_temp.del(p_prof text default '11111111-1111-1111-1111-111111111111') returns text language sql as
+$$ select format('select public.delete_exam(%s, %L)', (select exam_id from del_target), p_prof) $$;
+-- T-DEL에 딸린 줄 수
+create function pg_temp.del_left() returns text language sql as $$
+  select ((select count(*) from public.exams where id = t.exam_id)
+       + (select count(*) from public.questions where exam_id = t.exam_id)
+       + (select count(*) from public.subquestions where prompt = '지울 소문항')
+       + (select count(*) from public.rubric_items where name = '지울 기준')
+       + (select count(*) from public.followup_samples where body = '지울 공통 질문')
+       + (select count(*) from public.materials where exam_id = t.exam_id)
+       + (select count(*) from public.material_pages where body = '# 지울 절')
+       + (select count(*) from public.leak_check_runs where prompt_snapshot = '지울 소문항')
+       + (select count(*) from public.leak_check_items where request = '지울 요청')
+       + (select count(*) from public.work_sessions where exam_id = t.exam_id)
+       + (select count(*) from public.ai_calls where exam_id = t.exam_id)
+       + (select count(*) from public.state_changes where exam_id = t.exam_id or attempt_id = t.attempt_id)
+       + (select count(*) from public.attempts where id = t.attempt_id)
+       + (select count(*) from public.attempt_identities where attempt_id = t.attempt_id))::text
+  from del_target t
+$$;
+
+-- 상태 변화: 작성 중→점검 중, 점검 중→준비 완료, 응시 발급 = 3
+select pg_temp.check_value('29a 지우기 전 딸린 줄', 'select pg_temp.del_left()', '16', 'postgres');
+select pg_temp.check_error('29b 교수(authenticated)는 직접 부를 수 없다', pg_temp.del(), 'permission denied',
+  'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.check_error('29c 다른 교수의 시험', pg_temp.del('22222222-2222-2222-2222-222222222222'), 'delete_exam: exam .* not found');
+select pg_temp.check_error('29d 없는 시험', format('select public.delete_exam(0, %L)', '11111111-1111-1111-1111-111111111111'), 'not found');
+select pg_temp.check_error('29e 응시가 시작된 시험은 지우지 않는다 (T-E2)',
+  format('select public.delete_exam(%s, %L)', pg_temp.exam('T-E2'), '11111111-1111-1111-1111-111111111111'), 'has attempt records');
+select pg_temp.check_value('29f 거부되면 T-E2와 시작한 응시가 그대로',
+  format('select (count(*) > 0)::text from public.attempts where exam_id = %s and started_at is not null', pg_temp.exam('T-E2')), 'true');
+select pg_temp.check_ok('29g 응시 기록 없는 준비 완료 시험 지우기', pg_temp.del());
+select pg_temp.check_value('29h 딸린 줄이 모두 지워짐', 'select pg_temp.del_left()', '0', 'postgres');
+select pg_temp.check_error('29i 지운 뒤에도 쌓기만 하는 표는 그대로 막힘 (표시가 남지 않는다)',
+  'delete from public.state_changes where id = (select min(id) from public.state_changes)', 'append-only');
+select pg_temp.check_error('29j 지운 뒤에도 시험 줄 직접 지우기는 막힘', format('delete from public.exams where id = %s', pg_temp.exam('T-E1')), 'DELETE is not allowed');
+
+-- ============================================================
 -- 끝
 -- ============================================================
 do $$

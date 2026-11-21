@@ -1,5 +1,6 @@
 // 자동 생성 파일 (Supabase MCP generate_typescript_types, axam-dev, 2026-11-21 material_text 적용 뒤).
 // 손으로 고치지 않는다. 마이그레이션을 더하면 다시 생성해 덮어쓴다.
+// 예외: delete_exam(20261121042815) 항목 하나만 생성기와 같은 모양으로 더했다. 다음 생성 때 그대로 덮어쓰면 된다.
 
 export type Json =
   | string
@@ -1304,6 +1305,10 @@ export type Database = {
       }
       assign_highlights: {
         Args: { p_exam_id: number; p_off: number[]; p_on: number[] }
+        Returns: undefined
+      }
+      delete_exam: {
+        Args: { p_exam_id: number; p_professor_id: string }
         Returns: undefined
       }
       begin_ai_ask: {

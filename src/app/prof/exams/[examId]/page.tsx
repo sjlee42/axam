@@ -5,6 +5,9 @@ import { attemptAllowsExtension, examAllowsExtension, formatExtension } from "@/
 import { getExamRoster } from "@/lib/professor/read/exams";
 import { examCodeEditable } from "@/lib/professor/setup-core";
 
+import { attemptHasRecords } from "@/lib/professor/exam-delete-core";
+
+import { DeleteExamButton } from "../../delete-exam-button";
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
 import { HighlightSplit } from "./highlight-split";
@@ -50,7 +53,10 @@ async function Roster({ params }: { params: Promise<{ examId: string }> }) {
         </nav>
         <header className="page-header">
           <h1>{exam.title}</h1>
-          <span className="badge">{profText.examStatus[exam.status]}</span>
+          <div className="flex items-center gap-2">
+            <span className="badge">{profText.examStatus[exam.status]}</span>
+            <DeleteExamButton examId={exam.id} title={exam.title} locked={attempts.some((a) => attemptHasRecords(a.status))} after="list" />
+          </div>
         </header>
         <ExamCode examId={exam.id} examCode={exam.examCode} editable={examCodeEditable(exam.status)} />
         {canSplit && <HighlightSplit examId={exam.id} />}

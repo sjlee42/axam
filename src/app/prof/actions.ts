@@ -22,6 +22,8 @@ import { markDirectAsk, recordConfidence, saveScore, startGrading, writeDirectAs
 import { assignHighlights, excludeHighlights } from "@/lib/professor/write/highlights";
 import { decideLeakRun } from "@/lib/professor/write/leak-check";
 import { deleteMaterial, prepareMaterialUpload, registerMaterial } from "@/lib/professor/write/materials";
+import { deleteExam } from "@/lib/professor/write/exams";
+import type { DeleteExamResult } from "@/lib/professor/exam-delete-core";
 import { changeExamCode, createExam, saveExamSetup, splitRubric } from "@/lib/professor/write/setup";
 import { changeExamStatus, startSetupSession } from "@/lib/professor/write/status";
 import { retranslateSentence, translateAttempt, translateExamContent } from "@/lib/professor/write/translation";
@@ -171,6 +173,14 @@ export async function registerMaterialAction(input: { examId: number; path: stri
 
 export async function deleteMaterialAction(input: { examId: number; materialId: number }) {
   return guarded("deleteMaterialAction", () => deleteMaterial(input), refreshIfOk);
+}
+
+/**
+ * 시험 지우기 (휴지통 버튼 → 확인 창 → 교수 비밀번호). 비밀번호는 서버가 다시 확인한다. 응시 기록이 있으면 거부한다.
+ * 다시 그리기는 화면이 한다 (목록은 새로 그리고, 시험 화면은 목록으로 옮긴다. 여기서 다시 그리면 지운 시험 화면이 잠깐 '찾을 수 없음'이 된다).
+ */
+export async function deleteExamAction(input: { examId: number; password: string }): Promise<DeleteExamResult | Failed> {
+  return guarded("deleteExamAction", () => deleteExam(input));
 }
 
 /** [AI로 나누기]: 채점 기준 문장 → 항목 제안. 저장하지 않으므로 다시 그리지 않는다 (화면이 폼에 넣는다). */

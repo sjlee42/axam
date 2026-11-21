@@ -23,6 +23,10 @@ export const isTimeExtensionRefused = (e: DbError) => e.code === "AX001";
 export const isAiAskBusy = (e: DbError) => e.code === "AX002";
 /** begin_ai_ask: 대화 수 상한 (ai_ask_lease). */
 export const isAiTurnLimit = (e: DbError) => e.code === "AX003";
+/** delete_exam: 응시 기록이 있는 시험은 지우지 않는다 (delete_exam). */
+export const isExamHasAttemptRecords = (e: DbError) => e.code === "AX004";
+/** delete_exam: 교수의 시험이 아니거나 없는 시험 (delete_exam). */
+export const isExamDeleteNotFound = (e: DbError) => /delete_exam: exam \d+ not found/.test(e.message);
 
 // ── 예외 글 ──
 
