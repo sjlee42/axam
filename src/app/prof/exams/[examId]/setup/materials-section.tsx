@@ -9,11 +9,14 @@ import { MATERIALS_BUCKET } from "@/lib/professor/materials-core";
 
 import { deleteMaterialAction, prepareMaterialUploadAction, registerMaterialAction } from "../../../actions";
 import { profText } from "../../../text";
+import { TrashIcon } from "../../../trash-icon";
 
-type SourceType = "pdf" | "md" | "html";
+type SourceType = "pdf" | "md" | "html" | "ipynb";
 /** getExamSetup의 자료 한 줄 (약속_강의자료글자 4절). pages = 쪽(PDF) 또는 절(md·html) 수, converted = 글자가 들어간 쪽 수. */
 type Material = { id: number; fileName: string; sourceType: SourceType; pages: number; converted: number; error: string | null };
-type Message = { ok: boolean; text: string } | null;
+type Message = { ok: boolean; text: string };
+/** 파일 하나를 올린 결과. 여러 개를 올리면 하나씩 차례로 올리고 결과를 모아 보여 준다. */
+type UploadResult = { ok: true; label: string } | { ok: false; reason: string };
 
 /** convert 경로의 응답 (약속 3절). */
 type ConvertResponse =
@@ -23,11 +26,12 @@ type ConvertResponse =
 type Progress = { running: boolean; done: number; total: number; failedPages: number[]; error: string | null };
 
 // 확장자 → 형식과 Storage에 붙일 형식 이름. 진짜 형식 검사는 서버가 내용으로 한다(bad_format·not_utf8).
-// md·html은 text/plain으로 올린다: 서명 URL이 새어 나가도 브라우저가 html로 열지 않게.
+// md·html·ipynb는 text/plain으로 올린다: 서명 URL이 새어 나가도 브라우저가 html로 열지 않게.
 const FORMATS: Record<SourceType, { ext: RegExp; contentType: string }> = {
   pdf: { ext: /\.pdf$/i, contentType: "application/pdf" },
   md: { ext: /\.md$/i, contentType: "text/plain; charset=utf-8" },
   html: { ext: /\.html$/i, contentType: "text/plain; charset=utf-8" },
+  ipynb: { ext: /\.ipynb$/i, contentType: "text/plain; charset=utf-8" },
 };
 const sourceTypeOf = (name: string): SourceType | null =>
   (Object.keys(FORMATS) as SourceType[]).find((t) => FORMATS[t].ext.test(name)) ?? null;
@@ -52,17 +56,20 @@ async function callConvert(examId: number, materialId: number): Promise<ConvertR
 
 /**
  * 강의자료 (materials-core). ① 서버가 올릴 자리와 서명을 주면 ② 브라우저가 Storage로 바로 올리고 ③ 서버가 확인해 등록한다.
- * PDF는 등록한 뒤 ④ convert 경로를 끝날 때까지 이어 불러 쪽마다 글자로 옮긴다. md·html은 ③에서 절로 나뉘어 끝난다.
+ * PDF는 등록한 뒤 ④ convert 경로를 끝날 때까지 이어 불러 쪽마다 글자로 옮긴다. md·html·ipynb는 ③에서 절로 나뉘어 끝난다.
  * 브라우저의 공개 열쇠는 서명된 자리에 올리는 데만 쓰인다 (버킷은 비공개, 정책 없음).
  */
 export function MaterialsSection({ examId, materials, editable }: { examId: number; materials: Material[]; editable: boolean }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [message, setMessage] = useState<Message>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [pending, startTransition] = useTransition();
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState<keyof typeof profText.uploadStages | null>(null);
+  const [fileStep, setFileStep] = useState<{ index: number; count: number } | null>(null);
   const [progress, setProgress] = useState<Record<number, Progress>>({});
+  // 지우기를 누른 자료는 서버 답을 기다리지 않고 바로 목록에서 뺀다. 실패하면 되돌리고 이유를 보여 준다.
+  const [removed, setRemoved] = useState<ReadonlySet<number>>(new Set());
   const running = useRef(new Set<number>());
   // 이 화면에서 멈춘 자료(오류·진행 없음). 다시 그려도 자동으로 이어 부르지 않고 [이어서 변환]을 기다린다.
   const stopped = useRef(new Set<number>());
@@ -75,7 +82,8 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
     };
   }, []);
 
-  const fail = (reason: string) => setMessage({ ok: false, text: profText.materialErrors[reason] ?? profText.materialErrors.error });
+  const reasonText = (reason: string) => profText.materialErrors[reason] ?? profText.materialErrors.error;
+  const fail = (reason: string) => setMessages([{ ok: false, text: reasonText(reason) }]);
 
   /**
    * ④ 다 옮기거나, 옮기지 못한 쪽이 나오거나, 오류가 날 때까지 convert를 이어 부른다. 다른 탭이 옮기는 중(busy)이면 기다렸다 다시.
@@ -143,52 +151,72 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
     }
   }, [editable, materials, convert]);
 
-  // 끌어다 놓은 파일은 파일 선택칸에 넣는다. 그다음은 [올리기]로 고른 파일과 똑같이 처리된다.
+
+  /** 파일 하나: ① 자리 받기 ② Storage로 올리기 ③ 등록. PDF면 등록 뒤 글자 옮기기를 시작한다. */
+  const uploadOne = async (file: File): Promise<UploadResult> => {
+    const type = sourceTypeOf(file.name);
+    if (!type) return { ok: false, reason: "invalid" };
+    setStage("sending");
+    const prepared = await prepareMaterialUploadAction({ examId, fileName: file.name, size: file.size });
+    if (!prepared.ok) return { ok: false, reason: prepared.reason };
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (!url || !key) return { ok: false, reason: "error" };
+    const storage = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).storage;
+    const { error } = await storage.from(MATERIALS_BUCKET).uploadToSignedUrl(prepared.path, prepared.token, file, { contentType: FORMATS[type].contentType });
+    if (error) return { ok: false, reason: "upload_failed" };
+    setStage("checking");
+    const registered = await registerMaterialAction({ examId, path: prepared.path, fileName: file.name, kind: "lecture" });
+    if (!registered.ok) return { ok: false, reason: registered.reason };
+    if (type === "pdf") void convert(registered.materialId, 0);
+    return { ok: true, label: `${file.name} ${profText.unitCount[unitOf(type)](registered.pages)}` };
+  };
+
+  // 파일을 하나씩 차례로 올린다. 하나가 실패해도 나머지는 계속 올리고, 끝나면 올린 것·못 올린 것을 따로 보여 준다.
+  // notes = 결과 앞에 붙일 안내 (끌어다 놓을 때 뺀 파일).
+  const uploadFiles = (files: File[], notes: Message[] = []) => {
+    if (files.length === 0) return fail("invalid");
+    setMessages(notes);
+    startTransition(async () => {
+      const results: { name: string; result: UploadResult }[] = [];
+      for (const [i, file] of files.entries()) {
+        setFileStep({ index: i + 1, count: files.length });
+        results.push({ name: file.name, result: await uploadOne(file) });
+      }
+      setFileStep(null);
+      const done = results.flatMap(({ result: r }) => (r.ok ? [r.label] : []));
+      const failed = results.flatMap(({ name, result: r }) => (r.ok ? [] : [profText.uploadFailedFile(name, reasonText(r.reason))]));
+      setMessages([
+        ...notes,
+        ...(done.length > 0 ? [{ ok: true, text: profText.uploadedFiles(done) }] : []),
+        ...failed.map((text) => ({ ok: false, text })),
+      ]);
+      if (fileRef.current) fileRef.current.value = "";
+    });
+  };
+
+  // [올리기]: 선택칸에서 고른 파일을 올린다.
+  const upload = () => uploadFiles(Array.from(fileRef.current?.files ?? []));
+
+  // 끌어다 놓으면 바로 올린다. PDF·MD·HTML이 아닌 파일은 빼고 안내한다.
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    if (pending || !fileRef.current) return;
-    const file = e.dataTransfer.files[0];
-    if (!file || !sourceTypeOf(file.name)) return fail("invalid");
-    const picked = new DataTransfer();
-    picked.items.add(file);
-    fileRef.current.files = picked.files;
-    setMessage(null);
+    if (pending) return;
+    const dropped = Array.from(e.dataTransfer.files);
+    const files = dropped.filter((f) => sourceTypeOf(f.name));
+    uploadFiles(files, files.length < dropped.length ? [{ ok: false, text: profText.droppedSkipped }] : []);
   };
 
-  const upload = () => {
-    const file = fileRef.current?.files?.[0];
-    const type = file ? sourceTypeOf(file.name) : null;
-    if (!file || !type) return fail("invalid");
-    setMessage(null);
-    setStage("sending");
-    startTransition(async () => {
-      const prepared = await prepareMaterialUploadAction({ examId, fileName: file.name, size: file.size });
-      if (!prepared.ok) return fail(prepared.reason);
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-      if (!url || !key) return fail("error");
-      const storage = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).storage;
-      const { error } = await storage.from(MATERIALS_BUCKET).uploadToSignedUrl(prepared.path, prepared.token, file, { contentType: FORMATS[type].contentType });
-      if (error) return fail("upload_failed");
-      setStage("checking");
-      const registered = await registerMaterialAction({ examId, path: prepared.path, fileName: file.name, kind: "lecture" });
-      if (!registered.ok) return fail(registered.reason);
-      setMessage({ ok: true, text: profText.uploaded(profText.unitCount[unitOf(type)](registered.pages)) });
-      if (fileRef.current) fileRef.current.value = "";
-      if (type === "pdf") void convert(registered.materialId, 0);
-    });
+  const remove = async (m: Material) => {
+    setMessages([]);
+    setRemoved((all) => new Set(all).add(m.id));
+    const r = await deleteMaterialAction({ examId, materialId: m.id });
+    if (r.ok) return;
+    setRemoved((all) => new Set([...all].filter((id) => id !== m.id)));
+    fail(r.reason);
   };
-
-  const remove = (m: Material) => {
-    if (!window.confirm(profText.deleteMaterialConfirm(m.fileName))) return;
-    setMessage(null);
-    setStage(null);
-    startTransition(async () => {
-      const r = await deleteMaterialAction({ examId, materialId: m.id });
-      if (!r.ok) fail(r.reason);
-    });
-  };
+  const shown = materials.filter((m) => !removed.has(m.id));
 
   return (
     <section className="flex flex-col gap-3 card">
@@ -197,11 +225,11 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
       <p className="text-xs text-zinc-500">
         {profText.materialsLimits} {profText.materialsImageNote}
       </p>
-      {materials.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="text-sm text-zinc-500">{profText.noMaterials}</p>
       ) : (
         <ul className="flex flex-col gap-1 text-sm">
-          {materials.map((m) => (
+          {shown.map((m) => (
             <li key={m.id} className="flex flex-col gap-2 rounded-md border border-zinc-200 px-3 py-2">
               <div className="flex items-center justify-between gap-3">
                 <span className="truncate">
@@ -213,8 +241,15 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
                     {profText.viewText}
                   </Link>
                   {editable && (
-                    <button type="button" disabled={pending || progress[m.id]?.running} onClick={() => remove(m)} className="btn btn-danger btn-sm">
-                      {profText.deleteMaterial}
+                    <button
+                      type="button"
+                      disabled={progress[m.id]?.running}
+                      onClick={() => void remove(m)}
+                      title={profText.deleteMaterial}
+                      aria-label={profText.deleteMaterialLabel(m.fileName)}
+                      className="btn btn-danger btn-sm"
+                    >
+                      <TrashIcon />
                     </button>
                   )}
                 </span>
@@ -241,18 +276,19 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
           <p className="w-full text-zinc-500">{dragging ? profText.dropActive : profText.dropHint}</p>
           <label className="flex flex-col gap-1">
             <span className="label">{profText.chooseFile}</span>
-            <input ref={fileRef} type="file" accept=".pdf,.md,.html,application/pdf,text/markdown,text/html" disabled={pending} className="text-sm" />
+            <input ref={fileRef} type="file" multiple accept=".pdf,.md,.html,.ipynb,application/pdf,text/markdown,text/html,application/x-ipynb+json" disabled={pending} className="text-sm" />
           </label>
           <button type="button" disabled={pending} onClick={upload} className="btn btn-primary">
-            {pending ? (stage ? profText.uploadStages[stage] : profText.uploading) : profText.upload}
+            {pending ? `${fileStep && fileStep.count > 1 ? profText.uploadFileStep(fileStep.index, fileStep.count) : ""}${stage ? profText.uploadStages[stage] : profText.uploading}` : profText.upload}
           </button>
         </div>
       )}
-      {message && (
-        <p role={message.ok ? "status" : "alert"} className={`text-sm ${message.ok ? "text-emerald-700" : "text-red-700"}`}>
-          {message.text}
+      {editable && <p className="text-xs text-amber-700">{profText.materialsNotebookNote}</p>}
+      {messages.map((m, i) => (
+        <p key={i} role={m.ok ? "status" : "alert"} className={`text-sm ${m.ok ? "text-emerald-700" : "text-red-700"}`}>
+          {m.text}
         </p>
-      )}
+      ))}
     </section>
   );
 }

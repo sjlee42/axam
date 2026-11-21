@@ -1004,6 +1004,8 @@ select pg_temp.check_error('28o 준비 완료 뒤 쪽 글자 고치기 막힘',
 -- 칸 검사 (작성 중 시험 T-E1)
 select pg_temp.check_error('28p 받지 않는 형식 (pptx)',
   format($q$insert into public.materials (exam_id, file_name, storage_path, source_type) values (%s, 'a.pptx', 'exams/t-e1/a.pptx', 'pptx')$q$, pg_temp.exam('T-E1')), 'materials_source_type_check');
+select pg_temp.check_ok('28p2 주피터 노트북(ipynb)은 받는다',
+  format($q$insert into public.materials (exam_id, file_name, storage_path, source_type) values (%s, 'a.ipynb', 'exams/t-e1/a.ipynb', 'ipynb')$q$, pg_temp.exam('T-E1')));
 select pg_temp.check_error('28q 실패 이유 500자 넘음',
   format($q$insert into public.materials (exam_id, file_name, storage_path, convert_error) values (%s, 'a.pdf', 'exams/t-e1/a.pdf', repeat('가', 501))$q$, pg_temp.exam('T-E1')), 'materials_convert_error_check');
 

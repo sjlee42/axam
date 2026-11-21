@@ -27,7 +27,7 @@ import { must } from "../../supabase/must";
 // 근거 자료(강의자료) 올리기·지우기·글자로 옮기기 (materials-core·material-convert-core). 쓰기 순서는 shared.ts 머리말.
 
 /** Storage 목록 한 번에 읽는 줄 수 (시험 합계 300쪽·자료 수 상한보다 넉넉하다). */
-const STORAGE_LIST_LIMIT = 1000;
+export const STORAGE_LIST_LIMIT = 1000;
 
 /** 근거 자료 ① 올릴 자리와 한 번 쓰는 서명. */
 export async function prepareMaterialUpload(input: { examId: unknown; fileName: unknown; size: unknown }): Promise<PrepareResult> {
@@ -180,8 +180,9 @@ function materialsRepo(professor: Professor): MaterialsRepo {
       }
       return material.id;
     },
-    async deleteMaterial(materialId) {
-      must(await admin.from("materials").delete().eq("id", materialId));
+    async deleteMaterial(examId, materialId) {
+      const rows = must(await admin.from("materials").delete().eq("id", materialId).eq("exam_id", examId).select("id"));
+      return rows.length > 0;
     },
   };
 }

@@ -4,7 +4,7 @@
 
 import { guardTags } from "./common";
 
-/** pdf → "page"(쪽), md·html → "section"(절). */
+/** pdf → "page"(쪽), md·html·ipynb → "section"(절). */
 export type MaterialUnit = "page" | "section";
 
 /**

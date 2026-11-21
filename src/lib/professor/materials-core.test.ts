@@ -14,6 +14,7 @@ import {
   type MaterialsRepo,
   type NewMaterial,
 } from "./materials-core";
+import { NOTEBOOK_MARKDOWN_VERSION } from "./notebook-markdown";
 
 const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -44,8 +45,10 @@ function fakeRepo(init: { status?: "draft" | "checking" | null; materials?: Mate
       calls.push(`insert ${row.fileName} ${row.sourceType} ${row.bodies.length}`);
       return 42;
     },
-    async deleteMaterial(id) {
-      calls.push(`delete ${id}`);
+    async deleteMaterial(examId, id) {
+      const found = (init.materials ?? []).some((m) => m.id === id);
+      if (found) calls.push(`delete ${examId} ${id}`);
+      return found;
     },
   };
   return { repo, calls, inserted };
@@ -55,7 +58,7 @@ const row = (m: Partial<MaterialRow>): MaterialRow => ({ id: 1, fileName: "x.pdf
 
 describe("paths and names", () => {
   it("자리는 시험 번호 + 난수 + 형식 확장자, 다른 시험·다른 형식·다른 모양은 아니다", () => {
-    for (const t of ["pdf", "md", "html"] as const) {
+    for (const t of ["pdf", "md", "html", "ipynb"] as const) {
       const p = materialPath(7, UUID, t);
       expect(isMaterialPathOf(7, p, t)).toBe(true);
       expect(isMaterialPathOf(8, p, t)).toBe(false);
@@ -71,6 +74,7 @@ describe("paths and names", () => {
     expect(parseFileName("C:\\자료\\03-동기부여.PDF")).toEqual({ fileName: "03-동기부여.PDF", sourceType: "pdf" });
     expect(parseFileName("notes/1주차.md")).toEqual({ fileName: "1주차.md", sourceType: "md" });
     expect(parseFileName("강의.HTML")).toEqual({ fileName: "강의.HTML", sourceType: "html" });
+    expect(parseFileName("practice/BS-05-700__resample.ipynb")).toEqual({ fileName: "BS-05-700__resample.ipynb", sourceType: "ipynb" });
     expect(parseFileName("slides.pptx")).toBeNull();
     expect(parseFileName("page.htm")).toBeNull();
     expect(parseFileName("")).toBeNull();
@@ -114,6 +118,10 @@ describe("prepareUploadCore", () => {
     expect(await prep("b.html", 11, texts)).toEqual({ ok: false, reason: "too_large" });
     expect((await prep("b.html", 10, texts)).ok).toBe(true);
     expect((await prep("b.html", 10, [row({ sourceType: "pdf", bytes: 40 * 1024 * 1024 })])).ok).toBe(true);
+    // ipynb도 md·html과 같은 글자 한도·합계를 쓴다
+    expect(await prep("a.ipynb", MATERIAL_LIMITS.textBytes + 1)).toEqual({ ok: false, reason: "too_large" });
+    expect(await prep("b.ipynb", 11, texts)).toEqual({ ok: false, reason: "too_large" });
+    expect(await prep("c.md", 11, [...texts.slice(0, 2), row({ sourceType: "ipynb", bytes: MATERIAL_LIMITS.textBytes - 10 })])).toEqual({ ok: false, reason: "too_large" });
   });
 });
 
@@ -131,6 +139,32 @@ describe("registerMaterialCore", () => {
     const { repo, inserted } = fakeRepo({ file: enc("머리말\n# 가\n하나\n# 나\n둘") });
     expect(await registerMaterialCore(md, repo, async () => null)).toEqual({ ok: true, materialId: 42, sourceType: "md", pages: 3 });
     expect(inserted[0]).toMatchObject({ sourceType: "md", bodies: ["머리말", "# 가\n하나", "# 나\n둘"], convertedBy: HEADING_SPLIT_VERSION });
+  });
+
+  it("ipynb는 마크다운으로 바꾼 뒤 md처럼 절로 나눈다", async () => {
+    const nb = { ...input, path: materialPath(7, UUID, "ipynb"), fileName: "실습.ipynb" };
+    const cells = [
+      { cell_type: "markdown", metadata: {}, source: ["# 실습\n", "설명"] },
+      { cell_type: "code", metadata: {}, source: "# 주석\nx = 1", outputs: [{ output_type: "stream", name: "stdout", text: "1\n" }] },
+      { cell_type: "markdown", metadata: {}, source: "# 정리" },
+      { cell_type: "markdown", metadata: {}, source: "끝" },
+    ];
+    const { repo, inserted } = fakeRepo({ file: enc(JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells })) });
+    expect(await registerMaterialCore(nb, repo, async () => null)).toEqual({ ok: true, materialId: 42, sourceType: "ipynb", pages: 2 });
+    expect(inserted[0]).toMatchObject({
+      sourceType: "ipynb",
+      bodies: ["# 실습\n설명\n\n```python\n# 주석\nx = 1\n```\n\n```text\n1\n```", "# 정리\n\n끝"],
+      convertedBy: `${NOTEBOOK_MARKDOWN_VERSION}+${HEADING_SPLIT_VERSION}`,
+    });
+  });
+
+  it("ipynb가 노트북 JSON이 아니거나 nbformat 4가 아니거나 글자가 없으면 bad_format", async () => {
+    const nb = { ...input, path: materialPath(7, UUID, "ipynb"), fileName: "a.ipynb" };
+    const reg = (text: string) => registerMaterialCore(nb, fakeRepo({ file: enc(text) }).repo, async () => null);
+    expect(await reg("# 그냥 md")).toEqual({ ok: false, reason: "bad_format" });
+    expect(await reg(JSON.stringify({ nbformat: 3, worksheets: [] }))).toEqual({ ok: false, reason: "bad_format" });
+    expect(await reg(JSON.stringify({ nbformat: 4, metadata: {} }))).toEqual({ ok: false, reason: "bad_format" });
+    expect(await reg(JSON.stringify({ nbformat: 4, metadata: {}, cells: [] }))).toEqual({ ok: false, reason: "bad_format" });
   });
 
   it("다른 시험의 자리, 이름과 자리의 형식이 다름, 없는 종류는 invalid", async () => {
@@ -168,7 +202,7 @@ describe("deleteMaterialCore", () => {
     const materials = [row({ id: 5 })];
     const ok = fakeRepo({ materials });
     expect(await deleteMaterialCore({ examId: 7, materialId: 5 }, ok.repo)).toEqual({ ok: true });
-    expect(ok.calls).toEqual(["delete 5"]);
+    expect(ok.calls).toEqual(["delete 7 5"]);
     expect(await deleteMaterialCore({ examId: 7, materialId: 6 }, fakeRepo({ materials }).repo)).toEqual({ ok: false, reason: "not_found" });
     expect(await deleteMaterialCore({ examId: 7, materialId: 5 }, fakeRepo({ materials, status: "checking" }).repo)).toEqual({ ok: false, reason: "locked" });
   });
