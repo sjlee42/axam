@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Suspense } from "react";
 
 import { decidableRun, type LeakRunView, type LeakSubView } from "@/lib/professor/leak-check-core";
@@ -6,10 +5,14 @@ import type { FollowupSampleRow } from "@/lib/professor/followup-samples-core";
 import { getFollowupSamples } from "@/lib/professor/read/followup-samples";
 import { getLeakCheckResults } from "@/lib/professor/read/leak-check";
 
+import { ExamHeader } from "../../../exam-header";
+import { SimpleOutline, type OutlineItem } from "../../../outline";
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";
 import { LeakDecision } from "./decision";
 import { FollowupSamples } from "./samples";
+import { SETUP_ANCHORS } from "../setup/setup-anchors";
+import { StatusPanel } from "../setup/status-panel";
 
 const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const at = (iso: string) => time.format(new Date(iso));
@@ -44,45 +47,66 @@ async function LeakCheck({ params }: { params: Promise<{ examId: string }> }) {
   return (
     <>
       <ProfBar name={professor.name} />
+      <ExamHeader examId={exam.id} title={exam.title} status={exam.status} viewing="checking" />
       <div className="page">
-        <nav className="subnav">
-          <Link href="/prof">{profText.backToExams}</Link>
-          <Link href={`/prof/exams/${exam.id}/setup`}>{profText.setupLink}</Link>
-          <Link href={`/prof/exams/${exam.id}`}>{profText.rosterLink}</Link>
-        </nav>
-        <header className="flex flex-col gap-1">
-          <div className="page-header">
-            <h1>{profText.leakTitle}</h1>
-            <span className="badge">{profText.examStatus[exam.status]}</span>
+        <div className="grid items-start gap-8 lg:grid-cols-[12.5rem_minmax(0,1fr)]">
+          <SimpleOutline items={outlineItems(subquestions)} />
+          <div className="flex min-w-0 flex-col gap-6">
+            <StatusPanel examId={exam.id} status={exam.status} unfinishedAttempts={0} dirty={false} />
+            <div id={LEAK_ANCHORS.note} className="card flex flex-col gap-2">
+              <p className="text-sm text-zinc-700">{profText.leakNote}</p>
+              <p className="text-xs text-zinc-500">{profText.leakReadOnly}</p>
+              {exam.status === "checking" && subquestions.every((s) => s.latest === null) && <p className="notice notice-info mt-2 text-sm">{profText.leakNotYet}</p>}
+            </div>
+            {subquestions.length === 0 ? (
+              <p className="card text-zinc-500">{profText.leakNoSubquestions}</p>
+            ) : (
+              <>
+                <Summary subs={subquestions} />
+                {subquestions.map((s) => (
+                  <SubSection
+                    key={s.subquestionId}
+                    sub={s}
+                    examId={exam.id}
+                    examStatus={exam.status}
+                    samples={samples.filter((f) => f.subquestionId === s.subquestionId)}
+                  />
+                ))}
+              </>
+            )}
           </div>
-          <p className="text-zinc-600">{exam.title}</p>
-        </header>
-        <div className="card flex flex-col gap-2">
-          <p className="text-sm text-zinc-700">{profText.leakNote}</p>
-          <p className="text-xs text-zinc-500">{profText.leakReadOnly}</p>
         </div>
-        {subquestions.length === 0 ? (
-          <p className="card text-zinc-500">{profText.leakNoSubquestions}</p>
-        ) : (
-          <>
-            <Summary subs={subquestions} />
-            {subquestions.map((s) => (
-              <SubSection
-                key={s.subquestionId}
-                sub={s}
-                examId={exam.id}
-                examStatus={exam.status}
-                samples={samples.filter((f) => f.subquestionId === s.subquestionId)}
-              />
-            ))}
-          </>
-        )}
       </div>
     </>
   );
 }
 
 const subLabel = (s: LeakSubView) => profText.leakSubLabel(s.questionPosition, s.position);
+
+/** 이 화면의 칸 id (목차가 건너뛴다). 소문항 칸은 sub-<소문항 id>. */
+const LEAK_ANCHORS = { note: "leak-note", summary: "leak-summary" } as const;
+const subAnchor = (s: LeakSubView) => `sub-${s.subquestionId}`;
+
+
+/** 목차: 시험 상태 · 점검 안내 · 한눈에 · 소문항마다 (샌 응답 수, 묶음 글자). */
+function outlineItems(subs: LeakSubView[]): OutlineItem[] {
+  return [
+    { id: SETUP_ANCHORS.status, label: profText.statusTitle },
+    { id: LEAK_ANCHORS.note, label: profText.leakOutlineNote },
+    ...(subs.length > 0 ? [{ id: LEAK_ANCHORS.summary, label: profText.leakSummaryTitle }] : []),
+    ...subs.map((s) => ({
+      id: subAnchor(s),
+      indent: true,
+      label: (
+        <>
+          <span className="flex-1">{subLabel(s)}</span>
+          {s.latest && s.latest.counts.leaked > 0 && <span className="text-xs font-semibold text-red-700 tabular-nums">{s.latest.counts.leaked}</span>}
+          <span className="text-xs text-zinc-400">{s.bundle ?? "–"}</span>
+        </>
+      ),
+    })),
+  ];
+}
 const bundleName = (b: LeakSubView["bundle"]) => (b ? profText.bundleNames[b] : profText.bundleNone);
 
 /** 점검이 없는 소문항의 안내 한 줄. */
@@ -91,7 +115,7 @@ const noRunNote = (s: LeakSubView) => (s.bundle === null ? profText.leakNoBundle
 function Summary({ subs }: { subs: LeakSubView[] }) {
   const anyHistory = subs.some((s) => s.runs.length > 1);
   return (
-    <section className="flex flex-col gap-2">
+    <section id={LEAK_ANCHORS.summary} className="flex flex-col gap-2">
       <h2>{profText.leakSummaryTitle}</h2>
       <div className="table-wrap">
         <table className="table">
@@ -108,7 +132,7 @@ function Summary({ subs }: { subs: LeakSubView[] }) {
             {subs.map((s) => (
               <tr key={s.subquestionId}>
                 <td>
-                  <a href={`#sub-${s.subquestionId}`} className="link">
+                  <a href={`#${subAnchor(s)}`} className="link">
                     {subLabel(s)}
                   </a>
                 </td>
@@ -144,7 +168,7 @@ function SubSection({
   const decidable = decidableRun(examStatus, sub);
   const earlier = sub.runs.slice(0, -1).reverse();
   return (
-    <section id={`sub-${sub.subquestionId}`} className="flex flex-col gap-4 card">
+    <section id={subAnchor(sub)} className="flex flex-col gap-4 card">
       <header className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between gap-4">
           <h2>{subLabel(sub)}</h2>

@@ -11,6 +11,7 @@ import { emptyFollowup, emptyRubric, intOk, pointsOk, pointsTotal, type SubF } f
 
 /** 소문항 하나: 질문·분량·질문 횟수·묶음·채점 기준·공통 확인 질문. */
 export function Subquestion({
+  anchorId,
   examId,
   passage,
   label,
@@ -24,6 +25,7 @@ export function Subquestion({
   onMove,
   onRemove,
 }: {
+  anchorId: string;
   examId: number;
   passage: string;
   label: string;
@@ -41,7 +43,7 @@ export function Subquestion({
   const allowedKinds = s.bundle ? rules[s.bundle].followup_kinds : FOLLOWUP_KINDS;
 
   return (
-    <div className="flex flex-col gap-4 rounded-md border border-zinc-200 bg-zinc-50 p-4">
+    <div id={anchorId} className="card-inset flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <h3>{label}</h3>
         {canEditAll && (

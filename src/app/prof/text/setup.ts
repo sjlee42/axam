@@ -24,6 +24,10 @@ export const setupText = {
   setupLink: "문항 설정",
   rosterLink: "학생 목록",
   setupTitle: "문항 설정",
+  // 문항 설정 목차 (setup-outline.tsx)
+  outlineLabel: "목차",
+  outlineBasics: "제목·시간",
+  outlineTranslations: "문항 번역",
   passageLabel: "제시문 (사례·자료)",
   passagePlaceholder: "제시문이 없으면 비워 두세요.",
   passageCodeButton: "코드 넣기",

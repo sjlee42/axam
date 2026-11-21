@@ -61,23 +61,33 @@ export function AnswerWithSignals({
 }: {
   segments: { text: string; position: number | null }[] | null;
   sentences: SentenceSignal[];
-  state: "made" | "not_made" | "hidden";
+  state: "made" | "not_made";
   clues: SheetClues;
   materials: Materials;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  // 하이라이트는 늘 켠 채로 연다. 교수가 끄면 칠하지 않은 원문만 보인다 (화면에서만, 기록하지 않는다).
+  const [shown, setShown] = useState(true);
+  const showMarks = state === "made" && shown;
   const byPosition = new Map(sentences.map((s) => [s.position, s]));
   const parts = segments ?? sentences.flatMap((s, i) => [...(i > 0 ? [{ text: " ", position: null }] : []), { text: s.body, position: s.position }]);
-  const current = selected === null ? undefined : byPosition.get(selected);
+  const current = !showMarks || selected === null ? undefined : byPosition.get(selected);
 
   return (
     <div className="flex flex-col gap-2">
-      {state === "made" && <Legend />}
+      {state === "made" && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {shown ? <Legend /> : <span className="text-xs text-zinc-500">{profText.hlOffNote}</span>}
+          <button type="button" onClick={() => setShown(!shown)} aria-pressed={!shown} className="btn btn-secondary btn-sm">
+            {shown ? profText.hlHide : profText.hlShow}
+          </button>
+        </div>
+      )}
       {state === "not_made" && <p className="text-xs text-zinc-500">{profText.hlNotMade}</p>}
       <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 leading-relaxed">
         {parts.map((p, i) => {
           const s = p.position === null ? undefined : byPosition.get(p.position);
-          if (!s || !marked(s)) return <span key={i}>{p.text}</span>;
+          if (!showMarks || !s || !marked(s)) return <span key={i}>{p.text}</span>;
           const toggle = () => setSelected(selected === s.position ? null : s.position);
           // 버튼(inline-block)은 줄을 넘기지 못해 긴 문장이 덩어리로 떨어진다. 글 줄을 그대로 두려고 span에 버튼 역할을 준다.
           return (
@@ -101,7 +111,7 @@ export function AnswerWithSignals({
           );
         })}
       </p>
-      {state === "made" && <p className="text-xs text-zinc-500">{profText.hlNote}</p>}
+      {showMarks && <p className="text-xs text-zinc-500">{profText.hlNote}</p>}
       {current && <Evidence sentence={current} clues={clues} materials={materials} onClose={() => setSelected(null)} />}
     </div>
   );

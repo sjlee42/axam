@@ -9,6 +9,7 @@ import { MATERIALS_BUCKET } from "@/lib/professor/materials-core";
 
 import { deleteMaterialAction, prepareMaterialUploadAction, registerMaterialAction } from "../../../actions";
 import { profText } from "../../../text";
+import { SETUP_ANCHORS } from "./setup-anchors";
 import { TrashIcon } from "../../../trash-icon";
 
 type SourceType = "pdf" | "md" | "html" | "ipynb";
@@ -219,7 +220,7 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
   const shown = materials.filter((m) => !removed.has(m.id));
 
   return (
-    <section className="flex flex-col gap-3 card">
+    <section id={SETUP_ANCHORS.materials} className="flex flex-col gap-3 card">
       <h2>{profText.materialsTitle}</h2>
       <p className="text-sm text-zinc-500">{profText.materialsNote}</p>
       <p className="text-xs text-zinc-500">
@@ -270,7 +271,7 @@ export function MaterialsSection({ examId, materials, editable }: { examId: numb
           }}
           onDrop={onDrop}
           className={`flex flex-wrap items-end gap-3 rounded-md border-2 border-dashed p-4 text-sm transition-colors ${
-            dragging ? "border-blue-500 bg-blue-50" : "border-zinc-300"
+            dragging ? "border-brand-500 bg-brand-50" : "border-zinc-300"
           }`}
         >
           <p className="w-full text-zinc-500">{dragging ? profText.dropActive : profText.dropHint}</p>
@@ -300,8 +301,8 @@ function ConvertStatus({ material: m, progress: p, editable, onResume }: { mater
   const done = p && p.total > 0 ? Math.max(p.done, p.running ? m.converted : 0) : m.converted;
   if (p?.running) {
     return (
-      <div role="status" className="flex items-center gap-3 text-xs text-blue-700">
-        <progress value={done} max={total} className="h-1.5 w-40 accent-blue-600" />
+      <div role="status" className="flex items-center gap-3 text-xs text-brand-700">
+        <progress value={done} max={total} className="h-1.5 w-40 accent-brand-600" />
         <span>{profText.converting(done, total)}</span>
       </div>
     );

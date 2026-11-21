@@ -60,7 +60,7 @@ async function MaterialText({ params }: { params: Promise<{ examId: string; mate
             <ul className="flex flex-wrap gap-x-3 gap-y-1">
               {flagged.map((pg) => (
                 <li key={pg.page}>
-                  <a href={`#u${pg.page}`} className="text-blue-700 hover:underline">
+                  <a href={`#u${pg.page}`} className="text-brand-700 hover:underline">
                     {at(pg.page)} · {profText.materialTextFlags[pg.flag!]}
                   </a>
                 </li>

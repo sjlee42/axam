@@ -9,7 +9,6 @@ import {
   isExamCodeFixed,
   isExamCodeTaken,
   isFollowupQuestionRefused,
-  isHighlightAssignConflict,
   isMaterialsNotConverted,
   isPastDeadline,
   isPseudonymTaken,
@@ -52,12 +51,5 @@ describe("db-errors", () => {
     expect(isExamCodeFixed(msg("exams: exam_code is fixed after status ready"))).toBe(true);
     expect(isContentLocked(msg("exam content is locked: UPDATE on public.questions (exam status ready)"))).toBe(true);
     expect(isMaterialsNotConverted(msg("materials_not_converted: exam 4 has material pages without text"))).toBe(true);
-  });
-
-  it("assign_highlights의 네 가지 충돌", () => {
-    for (const m of ["grading has started", "already assigned", "exam is open, not grading", "attempts do not match the completed attempts of exam 1"]) {
-      expect(isHighlightAssignConflict(msg(`assign_highlights: ${m}`))).toBe(true);
-    }
-    expect(isHighlightAssignConflict(msg("connection reset"))).toBe(false);
   });
 });

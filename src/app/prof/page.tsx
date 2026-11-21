@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { listMyExams } from "@/lib/professor/read/exams";
 
 import { DeleteExamButton } from "./delete-exam-button";
-import { ProfBar, ProfLoading, professorOrProblem } from "./parts";
+import { ProfBar, ProfLoading, professorOrProblem, StatusBadge } from "./parts";
 import { profText } from "./text";
 
 // 교수 첫 화면: 내 시험 목록. 로그인 쿠키를 읽으므로 Suspense 안에서 그린다 (cacheComponents).
@@ -45,7 +45,7 @@ async function ExamList() {
                   className="flex min-w-0 flex-1 items-center justify-between gap-4 py-4 pl-5"
                 >
                   <span className="truncate font-medium">{e.title}</span>
-                  <span className="badge">{profText.examStatus[e.status]}</span>
+                  <StatusBadge status={e.status} />
                 </Link>
                 <DeleteExamButton examId={e.id} title={e.title} locked={e.hasAttemptRecords} after="refresh" />
               </li>

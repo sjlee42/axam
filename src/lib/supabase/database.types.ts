@@ -285,7 +285,6 @@ export type Database = {
           exam_id: number
           followup_started_at: string | null
           highlights_excluded_at: string | null
-          highlights_on: boolean | null
           id: number
           language: Database["public"]["Enums"]["exam_language"] | null
           pseudonym: string
@@ -300,7 +299,6 @@ export type Database = {
           exam_id: number
           followup_started_at?: string | null
           highlights_excluded_at?: string | null
-          highlights_on?: boolean | null
           id?: never
           language?: Database["public"]["Enums"]["exam_language"] | null
           pseudonym: string
@@ -315,7 +313,6 @@ export type Database = {
           exam_id?: number
           followup_started_at?: string | null
           highlights_excluded_at?: string | null
-          highlights_on?: boolean | null
           id?: never
           language?: Database["public"]["Enums"]["exam_language"] | null
           pseudonym?: string
@@ -1234,8 +1231,6 @@ export type Database = {
       work_sessions: {
         Row: {
           attempt_id: number | null
-          confidence_after: number | null
-          confidence_before: number | null
           ended_at: string | null
           exam_id: number | null
           id: number
@@ -1244,8 +1239,6 @@ export type Database = {
         }
         Insert: {
           attempt_id?: number | null
-          confidence_after?: number | null
-          confidence_before?: number | null
           ended_at?: string | null
           exam_id?: number | null
           id?: never
@@ -1254,8 +1247,6 @@ export type Database = {
         }
         Update: {
           attempt_id?: number | null
-          confidence_after?: number | null
-          confidence_before?: number | null
           ended_at?: string | null
           exam_id?: number | null
           id?: never
@@ -1305,10 +1296,6 @@ export type Database = {
           p_to: Database["public"]["Enums"]["exam_status"]
         }
         Returns: boolean
-      }
-      assign_highlights: {
-        Args: { p_exam_id: number; p_off: number[]; p_on: number[] }
-        Returns: undefined
       }
       delete_exam: {
         Args: { p_exam_id: number; p_professor_id: string }

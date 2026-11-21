@@ -7,11 +7,12 @@ import type { ExamStatus } from "@/lib/db-enums";
 
 import { changeExamStatusAction } from "../../../actions";
 import { profText } from "../../../text";
+import { SETUP_ANCHORS } from "./setup-anchors";
 
 type Outcome = { kind: "error"; message: string } | { kind: "blockers"; blockers: Blocker[] } | { kind: "closed"; done: number; failed: number } | null;
 
 /**
- * 상태 버튼 (status-core). 잠그거나 지우는 버튼은 한 번 더 묻는다. 되돌리기 버튼은 회색으로 둔다. 넘어가기 전에 갖출 것은 서버가 센 목록을 그대로 보여 준다.
+ * 상태 버튼 (status-core). 단계 줄은 화면 맨 위(exam-header.tsx)에 있다. 문항 설정·누수 점검·학생 목록이 모두 이 칸을 맨 위에 둔다. 잠그거나 지우는 버튼은 한 번 더 묻는다. 되돌리기 버튼은 회색으로 둔다. 넘어가기 전에 갖출 것은 서버가 센 목록을 그대로 보여 준다.
  * 저장하지 않은 고침이 있으면 [선택 완료]를 막는다 (서버는 저장된 내용으로 판단한다).
  */
 export function StatusPanel({
@@ -25,7 +26,8 @@ export function StatusPanel({
   status: ExamStatus;
   unfinishedAttempts: number;
   dirty: boolean;
-  setupSessionId: () => number | null;
+  /** 문항 설정 화면만 넘긴다 ([선택 완료]에 작업 시간 기록을 붙인다). 다른 화면은 서버 컴포넌트라 함수를 넘길 수 없다. */
+  setupSessionId?: () => number | null;
 }) {
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [pending, startTransition] = useTransition();
@@ -37,7 +39,7 @@ export function StatusPanel({
     if (text.confirm && !closeAgain && !window.confirm(text.confirm)) return;
     setOutcome(null);
     startTransition(async () => {
-      const sessionId = action === "select_done" ? setupSessionId() : null;
+      const sessionId = action === "select_done" ? (setupSessionId?.() ?? null) : null;
       const r = await changeExamStatusAction({ examId, action, ...(sessionId ? { setupSessionId: sessionId } : {}) });
       if (r.ok) {
         if (r.finished) setOutcome({ kind: "closed", ...r.finished });
@@ -49,9 +51,8 @@ export function StatusPanel({
   };
 
   return (
-    <section className="flex flex-col gap-3 card">
+    <section id={SETUP_ANCHORS.status} className="flex flex-col gap-4 card">
       <h2>{profText.statusTitle}</h2>
-      <Steps status={status} />
       {actions.length > 0 && (
         <div className="flex flex-wrap gap-3">
           {actions.map((action) => {
@@ -77,34 +78,6 @@ export function StatusPanel({
       )}
       <Result outcome={outcome} />
     </section>
-  );
-}
-
-// 1 작성 중 → 2 점검 중 → 3 준비 완료 → 4 응시 중 → 5 채점. 5단계는 채점 중(grading)과 채점 완료(graded)를 함께 나타낸다.
-const STEPS = ["draft", "checking", "ready", "open", "grading"] as const satisfies readonly ExamStatus[];
-
-function Steps({ status }: { status: ExamStatus }) {
-  const current = status === "graded" ? STEPS.length - 1 : STEPS.indexOf(status as (typeof STEPS)[number]);
-  return (
-    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-      {STEPS.map((step, i) => {
-        const label = step === "grading" ? (status === "graded" ? `${profText.stepGrading} ${profText.stepDone}` : profText.stepGrading) : profText.examStatus[step];
-        const state = i < current ? "past" : i === current ? "current" : "future";
-        return (
-          <li key={step} aria-current={state === "current" ? "step" : undefined} className="flex items-center gap-2">
-            {i > 0 && <span className={state === "future" ? "text-zinc-300" : "text-zinc-400"}>→</span>}
-            <span
-              className={`flex size-6 items-center justify-center rounded-full text-xs font-semibold ${
-                state === "current" ? "bg-blue-600 text-white" : state === "past" ? "bg-blue-100 text-blue-700" : "border border-zinc-300 text-zinc-400"
-              }`}
-            >
-              {i + 1}
-            </span>
-            <span className={state === "current" ? "font-semibold text-zinc-900" : state === "past" ? "text-zinc-600" : "text-zinc-400"}>{label}</span>
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 

@@ -66,7 +66,7 @@ function statusRepo(professor: Professor): StatusRepo {
       if (!setup) throw new Error(`readiness: exam ${examId} not visible`);
       const [have, attemptsResult] = await Promise.all([
         existingTranslationKeys(db, setup.doc),
-        db.from("attempts").select("status, highlights_on, answers (id, scores (id)), work_sessions (stage)").eq("exam_id", examId),
+        db.from("attempts").select("status, answers (id, scores (id)), work_sessions (stage)").eq("exam_id", examId),
       ]);
       const attempts = must(attemptsResult);
       // 자리는 번역을 만드는 쪽(translation-core)과 같은 목록이다
@@ -80,7 +80,7 @@ function statusRepo(professor: Professor): StatusRepo {
           status: a.status,
           answers: a.answers.length,
           scoredAnswers: a.answers.filter((w) => w.scores.length > 0).length,
-          gradingOpened: a.highlights_on !== null || a.work_sessions.some((ws) => ws.stage === "grading"),
+          gradingOpened: a.work_sessions.some((ws) => ws.stage === "grading"),
         })),
       };
     },

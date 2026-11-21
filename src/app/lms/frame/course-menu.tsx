@@ -3,6 +3,7 @@ import "../lms.css";
 import type { DemoCourse } from "@/lib/lms/courses";
 
 import { lmsText } from "../text";
+import { MenuFold } from "./menu-fold";
 import { MenuLink } from "./menu-link";
 
 // LMS 틀의 왼쪽 과목 메뉴. 학교 LMS처럼 강의정보·성적·학습활동이 있지만, 시연에서 눌리는 것은 학습활동의 '시험' 하나다.
@@ -15,11 +16,11 @@ export const courseBase = (course: DemoCourse): string => `/lms/courses/${course
 /** 그 과목의 시험 목록 주소. */
 export const courseExamHref = (course: DemoCourse): string => `${courseBase(course)}/exam`;
 
-/** examCurrent: 주소가 /prof여도 '시험'을 지금 보고 있는 메뉴로 칠한다. */
+/** examCurrent: 주소가 /prof여도 '시험'을 지금 보고 있는 메뉴로 칠하고, 시험 화면처럼 메뉴를 접어 둔다 (menu-fold.tsx). */
 export function CourseMenu({ course, examCurrent }: { course: DemoCourse; examCurrent?: boolean }) {
   return (
-    <aside className="lms hidden w-64 shrink-0 border-r border-(--lms-line) bg-(--lms-menu) text-[0.9375rem] text-(--lms-ink) lg:block">
-      <MenuLink href={courseBase(course)} exact className="block truncate border-b border-(--lms-line) px-6 py-4 font-bold">
+    <MenuFold examScreen={examCurrent}>
+      <MenuLink href={courseBase(course)} exact className="block truncate border-b border-(--lms-line) py-4 pr-10 pl-6 font-bold">
         {course.name} ({course.code})
       </MenuLink>
       <Dead bold>{m.info}</Dead>
@@ -54,7 +55,7 @@ export function CourseMenu({ course, examCurrent }: { course: DemoCourse; examCu
         </li>
       </ul>
       <p className="mt-4 px-6 pb-6 text-sm font-semibold text-(--lms-sub)">{m.advanced}</p>
-    </aside>
+    </MenuFold>
   );
 }
 

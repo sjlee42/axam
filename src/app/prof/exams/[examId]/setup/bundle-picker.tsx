@@ -12,8 +12,8 @@ export function BundlePicker({ bundle, rules, disabled, onChange }: { bundle: Bu
         {BUNDLES.map((b) => (
           <label
             key={b}
-            className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-600/30 ${
-              bundle === b ? "border-blue-600 bg-blue-600 text-white" : "border-zinc-300 bg-white hover:bg-zinc-50"
+            className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600/30 ${
+              bundle === b ? "border-brand-600 bg-brand-600 text-white" : "border-zinc-300 bg-white hover:bg-zinc-50"
             } ${disabled ? "cursor-default opacity-60" : ""}`}
           >
             <input type="radio" className="sr-only" checked={bundle === b} disabled={disabled} onChange={() => onChange(b)} />

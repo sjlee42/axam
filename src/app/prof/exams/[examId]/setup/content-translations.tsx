@@ -11,6 +11,7 @@ import { profText } from "../../../text";
 import { useAction } from "../../../use-action";
 import { LanguageSwitch } from "./language-switch";
 import { canTranslate, chosenLanguages, effectiveToggles, type LanguageToggles } from "./translation-toggles";
+import { SETUP_ANCHORS } from "./setup-anchors";
 
 /**
  * 문항 번역 만들기 (translation-core). 준비 완료이고 응시 외국어를 하나 이상 켰을 때만 보인다. 빠진 것만 만들고, 번역과 개념어 대응표가 다 있으면 버튼을 감춘다.
@@ -44,7 +45,7 @@ export function ContentTranslations({
     });
 
   return (
-    <section className="flex flex-col gap-3 card text-sm">
+    <section id={SETUP_ANCHORS.translations} className="flex flex-col gap-3 card text-sm">
       <h2>{profText.translationsTitle}</h2>
       <p className="text-zinc-600">{profText.translationsNote}</p>
       <p className={missingTotal > 0 ? "text-amber-800" : "text-emerald-700"}>

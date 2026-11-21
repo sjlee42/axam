@@ -4,7 +4,6 @@ import type { AttemptStatus } from "../../db-enums";
 import { isPositiveInt } from "../../ids";
 import { latestById } from "../../latest";
 import { must } from "../../supabase/must";
-import { confidenceFromSessions } from "../confidence-core";
 import type { ExportSource } from "../export-core";
 import type { Professor } from "./auth";
 
@@ -26,7 +25,7 @@ export async function getScoresExport(
     db.from("questions").select("id, position, subquestions (id, position)").eq("exam_id", examId),
     db
       .from("attempts")
-      .select("id, pseudonym, status, highlights_on, answers (subquestion_id, scores (id, points)), work_sessions (stage, confidence_before, confidence_after)")
+      .select("id, pseudonym, status, answers (subquestion_id, scores (id, points))")
       .eq("exam_id", examId)
       .order("pseudonym"),
   ]);
@@ -45,8 +44,6 @@ export async function getScoresExport(
         pseudonym: a.pseudonym,
         status: a.status,
         statusLabel: statusLabel(a.status),
-        highlightsOn: a.highlights_on,
-        confidence: confidenceFromSessions(a.work_sessions),
         scores: new Map(
           a.answers.flatMap((w) => {
             const latest = latestById(w.scores);

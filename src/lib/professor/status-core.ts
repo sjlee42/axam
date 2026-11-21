@@ -5,7 +5,7 @@
 //
 // - 되돌리기(11.21)는 실수로 누른 버튼을 되돌리는 용도다.
 //   준비 완료·점검 중으로는 들어온 학생이 한 명도 없을 때만 (문항 잠금이 풀리면 그 응시의 조건이 남지 않는다).
-//   응시 중으로는 채점을 시작하기 전(점수·답안지 열기·하이라이트 배정이 없을 때)만. DB(guard_exam)도 같은 것을 막는다.
+//   응시 중으로는 채점을 시작하기 전(점수·답안지 열기가 없을 때)만. DB(guard_exam)도 같은 것을 막는다.
 //   준비 완료 → 점검 중이면 DB가 문항 번역과 개념어 대응표를 지운다 (문항이 바뀔 수 있으니 다시 최종 완료한 뒤 새로 만든다).
 // - 상태는 change_exam_status로만 바꾼다(서버 규칙 8). 지금 상태가 from일 때만 바뀐다: 두 번 누르면 두 번째는 conflict.
 // - 넘어가기 전에 갖춰야 할 것(blockers)을 서버가 다시 센다. 화면이 보여 준 목록을 믿지 않는다.
@@ -72,7 +72,7 @@ export type Blocker =
   | { kind: "unscored_attempts"; count: number }
   /** 준비 완료·점검 중으로 되돌리려는데 들어온 학생(응시 줄)이 있다. DB(guard_exam, AX005)도 같은 것을 막는다. */
   | { kind: "attempt_records" }
-  /** 응시 중으로 되돌리려는데 채점을 시작했다 (점수·답안지 열기·하이라이트 배정). DB(guard_exam, AX006)도 같은 것을 막는다. */
+  /** 응시 중으로 되돌리려는데 채점을 시작했다 (점수·답안지 열기). DB(guard_exam, AX006)도 같은 것을 막는다. */
   | { kind: "grading_started" };
 
 /** 되돌리기를 DB가 막을 때 changeStatus가 돌려주는 값. 그대로 갖출 것 한 줄이 된다. */
@@ -87,7 +87,7 @@ export type Readiness = {
   missingTranslations: Record<ForeignLanguage, number>;
   /** 시험이 내놓는 응시 외국어 (exams.foreign_languages). [응시 열기]는 이 언어의 번역만 요구한다. */
   foreignLanguages: ForeignLanguage[];
-  /** gradingOpened = 하이라이트 켬·끔을 배정받았거나(highlights_on) 채점 중에 답안지를 연 채점 기록(work_sessions grading)이 있다. */
+  /** gradingOpened = 채점 중에 답안지를 연 채점 기록(work_sessions grading)이 있다. */
   attempts: { status: AttemptStatus; answers: number; scoredAnswers: number; gradingOpened: boolean }[];
 };
 
@@ -126,7 +126,7 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
       // 응시 줄은 학생이 학번·이름으로 들어올 때 생긴다(create_attempt, 처음 상태 issued). 한 줄이라도 있으면 들어온 학생이 있다.
       return r.attempts.length > 0 ? [{ kind: "attempt_records" }] : [];
     case "back_to_open":
-      // 점수·답안지 열기·배정 중 하나라도 있으면 하이라이트 배정이 다시는 안 된다 (assign_highlights). DB도 같은 셋을 본다.
+      // 점수나 답안지 열기(채점 기록)가 있으면 채점을 시작한 것이다. 채점 시간이 섞이지 않게 막는다. DB도 같은 둘을 본다.
       return r.attempts.some((a) => a.scoredAnswers > 0 || a.gradingOpened) ? [{ kind: "grading_started" }] : [];
     case "back_to_grading":
     case "reopen":

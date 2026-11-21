@@ -46,6 +46,8 @@ export const lmsText = {
     advanced: "고급 설정",
   },
   welcome: (name: string, code: string) => `${name} (${code})에 오신 것을 환영합니다.`,
+  menuOpen: "과목 메뉴 펼치기",
+  menuClose: "과목 메뉴 접기",
   overviewTitle: "강좌 개요",
   overviewTiles: ["과목공지", "질의응답", "강의자료"],
   // 시험 (교수)
@@ -53,6 +55,7 @@ export const lmsText = {
   examColTitle: "제목",
   examColCode: "응시 코드",
   examColAction: "지금 할 일",
+  examColDelete: "삭제",
   noExams: "이 과목에 만든 시험이 없습니다. 아래에서 새 시험을 만드세요.",
   newExamTitle: "새 시험 만들기",
   newExamHint: "제목에 과목 이름이 들어 있어야 이 과목의 시험으로 보입니다.",

@@ -3,7 +3,6 @@ import { Suspense } from "react";
 
 import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import { PassageMarkdown } from "@/app/passage-markdown";
-import { nextPhase } from "@/lib/professor/confidence-core";
 import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
 import { getAnswerSheet } from "@/lib/professor/read/answer-sheet";
@@ -12,7 +11,6 @@ import { segmentAnswer } from "@/lib/professor/signals-core";
 
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
-import { ConfidencePanel } from "./confidence-panel";
 import { ExcludeHighlights } from "./exclude-highlights";
 import { GradingSession, ScoreForm } from "./score-form";
 import { AnswerWithSignals, DirectAskPanel } from "./signals";
@@ -21,63 +19,32 @@ import { SentencePairs, TranslateAttemptButton } from "./translation";
 /** [번역 만들기]가 답안 칸마다 번역을 기다린다 (Claude 30초, 실패하면 한 번 더). */
 export const maxDuration = 120;
 
-// S5 답안지: 문항·채점 기준, 제출한 원문, 점수 넣기, 확신 전·후와 단서. 외국어 응시는 원문 옆에 AI 번역을 문장마다 보인다.
+// S5 답안지: 문항·채점 기준, 제출한 원문, 점수 넣기, 단서. 외국어 응시는 원문 옆에 AI 번역을 문장마다 보인다.
 // 확인 답 일치와 하이라이트 3종·근거는 signals-core가 계산하고 단서와 같이 연다. 직접 물어볼 학생도 여기서 체크한다.
-// 단서(AI 대화·확인 질문과 답변·확인 답 일치·하이라이트)는 채점할 수 있는 답안지에서 "전" 확신을 적은 뒤에만 서버가 보낸다 (confidence-core).
+// 단서(AI 대화·확인 질문과 답변·확인 답 일치·하이라이트)는 바로 보인다. 하이라이트는 늘 켜고, 답안 칸마다 화면에서 잠깐 끌 수 있다 (signals.tsx).
 // AI가 점수를 제안하거나 미리 채우지 않는다 (FRD 9절).
-// 그 시험의 하이라이트가 다 준비되기 전에는 원문만 읽기로 보이고 채점 기록·확신·점수 칸을 열지 않는다 (grading-core, 보안 점검 중요 7).
-export default function AnswerSheetPage({ params, searchParams }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
+// 그 시험의 하이라이트가 다 준비되기 전에는 원문만 읽기로 보이고 채점 기록·점수 칸을 열지 않는다 (grading-core, 보안 점검 중요 7).
+export default function AnswerSheetPage({ params }: PageProps<"/prof/exams/[examId]/attempts/[attemptId]">) {
   return (
     <main className="flex flex-1 flex-col">
       <Suspense fallback={<ProfLoading />}>
-        <Sheet params={params} searchParams={searchParams} />
+        <Sheet params={params} />
       </Suspense>
     </main>
   );
 }
 
-async function Sheet({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ examId: string; attemptId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: string }> }) {
   const { professor, problem } = await professorOrProblem();
   if (!professor) return problem;
   const p = await params;
   const sheet = await getAnswerSheet(professor, Number(p.examId), Number(p.attemptId));
   if (!sheet) return <NotFound name={professor.name} />;
-  const { exam, attempt, highlightsGate, questions, confidence, clues, translation, verdictTally, directAsks, materials } = sheet;
+  const { exam, attempt, highlightsGate, questions, clues, translation, verdictTally, directAsks, materials } = sheet;
   const gradable = canGrade(exam.status, attempt.status);
   const notReady = gradable && highlightsGate.pending > 0;
   const grading = gradable && !notReady;
-  const phase = notReady ? null : nextPhase(exam.status, attempt.status, confidence);
   const retranslate = attempt.status === "completed" ? { examId: exam.id, attemptId: attempt.attemptId } : undefined;
-
-  // 아직 나눌 수 있으면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 이 시험은 더 나눌 수 없다, highlights-core).
-  // 나눠 채점 비교는 시범의 측정이라 막지 않고 고르게 한다.
-  if (grading && sheet.splitOpen && (await searchParams).nosplit !== "1") {
-    return (
-      <>
-        <ProfBar name={professor.name} />
-        <div className="page max-w-2xl py-12">
-          <div className="card flex flex-col gap-4">
-            <h1 className="text-xl">{profText.splitGateTitle}</h1>
-            <p className="text-sm text-zinc-600">{profText.splitGateNote}</p>
-            <div className="flex flex-wrap gap-3">
-              <Link href={`/prof/exams/${exam.id}`} className="btn btn-primary">
-                {profText.splitGateGo}
-              </Link>
-              <Link href={`/prof/exams/${exam.id}/attempts/${attempt.attemptId}?nosplit=1`} className="btn btn-secondary">
-                {profText.splitGateSkip}
-              </Link>
-            </div>
-          </div>
-        </div>
-      </>
-    );
-  }
 
   return (
     <>
@@ -112,13 +79,11 @@ async function Sheet({
             {verdictTally.unjudged > 0 && ` · ${profText.verdictUnjudged(verdictTally.unjudged)}`}
           </p>
         )}
-        {attempt.highlightsOn === false && <p className="notice notice-info">{profText.highlightsOffNote}</p>}
         {attempt.translationCheckMissed && <p className="notice notice-warn">{profText.translationCheckMissedNote}</p>}
         {translation && translation.missing > 0 && attempt.status === "completed" && (
           <TranslateAttemptButton examId={exam.id} attemptId={attempt.attemptId} missing={translation.missing} />
         )}
         <GradingSession attemptId={attempt.attemptId} enabled={grading}>
-          {phase === "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
           {questions.map((q) => (
             <section key={q.position} className="flex flex-col gap-4">
               {questions.length > 1 && <h2>{profText.question(q.position)}</h2>}
@@ -180,11 +145,7 @@ async function Sheet({
                       retranslate={retranslate}
                     />
                   )}
-                  {clues ? (
-                    <Clues clues={clues.get(s.subquestionId)} materials={materials} />
-                  ) : (
-                    !notReady && <p className="notice notice-info">{profText.cluesLocked}</p>
-                  )}
+                  {clues && <Clues clues={clues.get(s.subquestionId)} materials={materials} />}
                   {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
                     <SentencePairs
                       title={profText.sheetFollowupTranslation}
@@ -206,7 +167,6 @@ async function Sheet({
               ))}
             </section>
           ))}
-          {phase !== "before" && <ConfidencePanel attemptId={attempt.attemptId} phase={phase} confidence={confidence} />}
         </GradingSession>
         <DirectAskPanel attemptId={attempt.attemptId} reasons={directAskReasons(attempt.language)} asks={directAsks} enabled={attempt.status === "completed"} />
       </div>

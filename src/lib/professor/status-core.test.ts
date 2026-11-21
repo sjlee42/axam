@@ -139,12 +139,12 @@ describe("blockersFor", () => {
     expect(blockersFor("back_to_checking", ready({ attempts: justEntered }))).toEqual([{ kind: "attempt_records" }]);
   });
 
-  it("응시 중으로 되돌리기: 채점을 시작했으면(점수·답안지 열기·하이라이트 배정) 막는다. 아니면 완료된 응시가 있어도 된다", () => {
+  it("응시 중으로 되돌리기: 채점을 시작했으면(점수·답안지 열기) 막는다. 아니면 완료된 응시가 있어도 된다", () => {
     const untouched: Readiness["attempts"] = [{ status: "completed", answers: 2, scoredAnswers: 0, gradingOpened: false }];
     expect(blockersFor("back_to_open", ready({ attempts: untouched }))).toEqual([]);
     const scored: Readiness["attempts"] = [{ status: "completed", answers: 2, scoredAnswers: 1, gradingOpened: false }];
     expect(blockersFor("back_to_open", ready({ attempts: scored }))).toEqual([{ kind: "grading_started" }]);
-    // 답안지를 열면 채점 기록이 생겨 하이라이트 배정이 영영 막힌다: 되돌렸다 다시 닫아도 배정을 못 한다
+    // 답안지를 열면 채점 기록이 생긴다: 되돌리면 채점 시간이 섞인다
     const opened: Readiness["attempts"] = [{ status: "completed", answers: 2, scoredAnswers: 0, gradingOpened: true }];
     expect(blockersFor("back_to_open", ready({ attempts: opened }))).toEqual([{ kind: "grading_started" }]);
   });

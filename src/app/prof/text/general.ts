@@ -2,7 +2,8 @@ import type { AttemptStatus, ExamLanguage, ExamStatus } from "@/lib/db-enums";
 
 /** 로그인·시험 목록·학생 목록 같이 여러 화면이 쓰는 글. */
 export const generalText = {
-  appName: "AXAM 교수",
+  appName: "AXAM",
+  roleName: "교수",
   loginTitle: "교수 로그인",
   email: "이메일",
   password: "비밀번호",
@@ -16,6 +17,16 @@ export const generalText = {
   notFound: "찾을 수 없습니다.",
   backToExams: "← 내 시험",
   backToRoster: "← 학생 목록",
+  // 시험 화면 머리의 탭 (exam-header.tsx). 시험 흐름 순서대로.
+  examTabsLabel: "시험 단계",
+  /** 단계 줄에서 단계에 마우스를 올리면 보이는, 그 단계를 누르면 가는 화면. */
+  stepGoesTo: {
+    draft: "문항 설정: 강의자료·문항·채점 기준",
+    checking: "누수 점검: 소문항별 점검 결과·확인 질문 샘플",
+    ready: "문항 설정: 응시 언어·문항 번역·[응시 열기]",
+    open: "학생 목록: 응시 코드·시간 연장",
+    grading: "학생 목록: 답안지·점수",
+  },
   examsTitle: "내 시험",
   noExams: "아직 만든 시험이 없습니다.",
   examStatus: {

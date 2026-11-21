@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import type { ExamStatus } from "@/lib/db-enums";
 import { ProfessorAuthError, requireProfessor, type Professor } from "@/lib/professor/read/auth";
 
 import { logoutAction } from "./actions";
@@ -25,7 +26,11 @@ export function ProfBar({ name }: { name?: string }) {
     <header className="topbar">
       <div className="topbar-inner">
         <Link href="/prof" className="topbar-title">
-          {profText.appName}
+          <span className="brand-mark" aria-hidden>
+            AX
+          </span>
+          <span>{profText.appName}</span>
+          <span className="role-chip">{profText.roleName}</span>
         </Link>
         {name !== undefined && (
           <div className="flex items-center gap-3 text-sm text-zinc-600">
@@ -36,6 +41,11 @@ export function ProfBar({ name }: { name?: string }) {
       </div>
     </header>
   );
+}
+
+/** 시험 상태 배지. 상태마다 색이 다르다 (globals.css .status-*). */
+export function StatusBadge({ status }: { status: ExamStatus }) {
+  return <span className={`badge status status-${status}`}>{profText.examStatus[status]}</span>;
 }
 
 /** 교수 화면을 불러오는 동안 (Suspense fallback). */

@@ -7,10 +7,8 @@ import { isForeignLanguage } from "../../languages";
 import { materialTitle, materialUnit } from "../../student/common";
 import type { ProfessorClient } from "../../supabase/professor";
 import { must } from "../../supabase/must";
-import { cluesOpen, confidenceFromSessions, type Confidence } from "../confidence-core";
 import type { DirectAsk, DirectAskReason } from "../direct-ask-core";
 import { attemptReady, pendingCount, readyRow } from "../grading-core";
-import { splitAvailable, splitRow } from "../highlights-core";
 import { buildSheetQuestions, type SheetQuestion, type SheetSource } from "../sheet-core";
 import type { VerdictTally } from "../signals-core";
 import { loadClues, pageRefs, type RubricRef, type SheetClues } from "./answer-sheet-clues";
@@ -21,13 +19,12 @@ import type { Professor } from "./auth";
 
 export type AnswerSheet = {
   exam: { id: number; title: string; status: ExamStatus };
-  /** translationCheckMissed: 외국어 학생이 번역 확인을 (일부라도) 못 받았다 (attempts.translation_check_missed_at). highlightsExcluded: 측정에서 뺀 응시. */
+  /** translationCheckMissed: 외국어 학생이 번역 확인을 (일부라도) 못 받았다 (attempts.translation_check_missed_at). highlightsExcluded: 하이라이트 없이 채점하기로 뺀 응시. */
   attempt: {
     attemptId: number;
     pseudonym: string;
     status: AttemptStatus;
     language: ExamLanguage | null;
-    highlightsOn: boolean | null;
     translationCheckMissed: boolean;
     highlightsExcluded: boolean;
   };
@@ -37,11 +34,7 @@ export type AnswerSheet = {
    */
   highlightsGate: HighlightsGate;
   questions: SheetQuestion[];
-  /** 하이라이트 켬·끔을 아직 나눌 수 있는지 (그 시험 전체). 그렇다면 답안지를 열기 전에 고르게 한다 (열면 채점 기록이 생겨 못 나눈다). */
-  splitOpen: boolean;
-  /** 확신 전·후 (응시마다 한 쌍). */
-  confidence: Confidence;
-  /** 소문항 번호 → 단서. 채점할 수 있는 답안지에서 "전"을 적기 전에는 null (읽지도 보내지도 않는다, confidence-core). */
+  /** 소문항 번호 → 단서 (AI 대화·확인 질문과 답변·확인 답 일치·하이라이트). 채점 중에 그 시험의 하이라이트가 다 준비되기 전에는 null. */
   clues: Map<number, SheetClues> | null;
   /** 외국어 응시의 원문·한국어 번역. 한국어 응시면 null. */
   translation: SheetTranslation | null;
@@ -56,7 +49,7 @@ export type AnswerSheet = {
 type HighlightsGate = { pending: number; mineReady: boolean };
 
 const SHEET_ATTEMPT_SELECT =
-  "id, pseudonym, status, language, highlights_on, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status), work_sessions (stage, confidence_before, confidence_after), direct_asks (reason, result, result_at)" as const;
+  "id, pseudonym, status, language, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status), direct_asks (reason, result, result_at)" as const;
 
 /** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
 export async function getAnswerSheet(professor: Professor, examId: number, attemptId: number): Promise<AnswerSheet | null> {
@@ -67,11 +60,10 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
 
   const { questionRows, answerRows, materialRows } = await readSheetRows(db, examId, attemptId);
   const bodies = await readSubmittedBodies(db, answerRows);
-  const confidence = confidenceFromSessions(attempt.work_sessions);
-  const { splitOpen, highlightsGate } = await readHighlightsGate(db, examId, attemptId, attempt.exams.status);
+  const highlightsGate = await readHighlightsGate(db, examId, attemptId, attempt.exams.status);
   // 하이라이트가 다 준비되기 전에는 단서를 보내지 않는다 (원문만 읽기로, grading-core).
-  const open = cluesOpen(attempt.exams.status, attempt.status, confidence) && highlightsGate.pending === 0;
-  const clues = open ? await loadClues(db, answerRows, rubricBySubquestion(questionRows), attempt.highlights_on) : null;
+  const open = highlightsGate.pending === 0;
+  const clues = open ? await loadClues(db, answerRows, rubricBySubquestion(questionRows)) : null;
 
   return {
     exam: attempt.exams,
@@ -80,14 +72,11 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
       pseudonym: attempt.pseudonym,
       status: attempt.status,
       language: attempt.language,
-      highlightsOn: attempt.highlights_on,
       translationCheckMissed: attempt.translation_check_missed_at !== null,
       highlightsExcluded: attempt.highlights_excluded_at !== null,
     },
     highlightsGate,
     questions: buildSheetQuestions(sheetSource(questionRows, answerRows, bodies)),
-    splitOpen,
-    confidence,
     clues: clues?.bySubquestion ?? null,
     translation: isForeignLanguage(attempt.language) ? await loadTranslation(db, answerRows, open) : null,
     verdictTally: clues?.tally ?? null,
@@ -135,25 +124,12 @@ async function readSubmittedBodies(db: ProfessorClient, answers: readonly { id: 
   );
 }
 
-/** 나눠 채점을 고를 수 있는지와 하이라이트 준비. 채점 중일 때만 그 시험의 응시를 다 읽는다. */
-async function readHighlightsGate(
-  db: ProfessorClient,
-  examId: number,
-  attemptId: number,
-  examStatus: ExamStatus,
-): Promise<{ splitOpen: boolean; highlightsGate: HighlightsGate }> {
-  if (examStatus !== "grading") return { splitOpen: false, highlightsGate: { pending: 0, mineReady: true } };
-  const all = must(
-    await db
-      .from("attempts")
-      .select("id, status, highlights_on, highlights_excluded_at, answers (scores (id), highlight_runs (answer_id)), work_sessions (stage)")
-      .eq("exam_id", examId),
-  );
+/** 하이라이트 준비 (grading-core). 채점 중일 때만 그 시험의 응시를 다 읽는다. */
+async function readHighlightsGate(db: ProfessorClient, examId: number, attemptId: number, examStatus: ExamStatus): Promise<HighlightsGate> {
+  if (examStatus !== "grading") return { pending: 0, mineReady: true };
+  const all = must(await db.from("attempts").select("id, status, highlights_excluded_at, answers (highlight_runs (answer_id))").eq("exam_id", examId));
   const mine = all.find((a) => a.id === attemptId);
-  return {
-    splitOpen: splitAvailable(examStatus, all.map(splitRow)),
-    highlightsGate: { pending: pendingCount(all.map(readyRow)), mineReady: mine ? attemptReady(readyRow(mine)) : true },
-  };
+  return { pending: pendingCount(all.map(readyRow)), mineReady: mine ? attemptReady(readyRow(mine)) : true };
 }
 
 function sheetSource(questions: readonly QuestionRow[], answers: readonly AnswerRow[], bodies: readonly string[]): SheetSource {

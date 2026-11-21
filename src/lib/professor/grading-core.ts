@@ -7,8 +7,8 @@
 // - 채점 시간은 응시 한 장마다: 답안지를 열면 시작, 그 응시의 소문항에 점수가 다 들어간 순간 끝. 다시 열면 새 기록이 생긴다
 //   (점수가 이미 다 찬 답안지는 열지 않는다).
 // - 채점(채점 기록 열기·점수 넣기)은 그 시험의 완료된 응시가 모두 "하이라이트 준비됨"일 때만 한다 (보안 점검 중요 7).
-//   준비됨 = 응시의 답안 칸마다 highlight_runs가 있거나, 교수가 "하이라이트 없이 채점 (측정에서 제외)"로 뺀 응시.
-//   답안지를 먼저 열면 채점 기록이 생겨 하이라이트 쓰기(save_answer_highlights)와 켬·끔 배정(assign_highlights)이 영영 막힌다.
+//   준비됨 = 응시의 답안 칸마다 highlight_runs가 있거나, 교수가 "하이라이트 없이 채점"으로 뺀 응시.
+//   답안지를 먼저 열면 채점 기록이 생겨 하이라이트 쓰기(save_answer_highlights)가 영영 막힌다.
 //   다 준비되기 전 답안지는 원문만 읽기로 보인다 (FRD 8절: 원문은 바로 보여 준다).
 import type { AttemptStatus, ExamStatus } from "../db-enums";
 import { isPositiveInt } from "../ids";
@@ -32,7 +32,7 @@ export function parseScoreInput(input: { points: number; memo: string }, maxPoin
   return { points: Math.round(points * 10) / 10, memo: m === "" ? null : m };
 }
 
-/** 하이라이트 준비 한 줄: 완료인지, 측정에서 뺐는지, 답안 칸마다 highlight_runs가 있는지. */
+/** 하이라이트 준비 한 줄: 완료인지, 하이라이트 없이 채점으로 뺐는지, 답안 칸마다 highlight_runs가 있는지. */
 export type ReadyRow = { completed: boolean; excluded: boolean; made: boolean };
 
 /** 응시 줄(DB 모양)에서 ReadyRow. 답안지(read)와 채점(write)이 같이 쓴다. */
@@ -111,7 +111,7 @@ export async function startGradingCore(
   const attempt = await repo.findAttempt(input.attemptId);
   if (!attempt) return { ok: false, reason: "not_found" };
   if (!canGrade(attempt.examStatus, attempt.attemptStatus)) return { ok: false, reason: "conflict" };
-  // 하이라이트가 다 준비되기 전에는 채점 기록을 열지 않는다 (열면 하이라이트 쓰기와 켬·끔 배정이 막힌다).
+  // 하이라이트가 다 준비되기 전에는 채점 기록을 열지 않는다 (열면 하이라이트 쓰기가 막힌다).
   if (pendingCount(await repo.listReady(attempt.examId)) > 0) return { ok: false, reason: "highlights_pending" };
   // 점수가 다 찬 답안지는 보기만 해도 열면 끝나지 않는 기록이 쌓인다 (지울 수 없는 표). 다 찼으면 열지 않는다.
   if (await repo.allScored(input.attemptId)) return { ok: false, reason: "conflict" };

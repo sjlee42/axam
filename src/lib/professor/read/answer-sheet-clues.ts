@@ -48,7 +48,6 @@ export async function loadClues(
   db: ProfessorClient,
   answers: { id: number; subquestion_id: number }[],
   rubricBySub: Map<number, RubricRef[]>,
-  highlightsOn: boolean | null,
 ): Promise<{ bySubquestion: Map<number, SheetClues>; tally: VerdictTally }> {
   const ids = answers.map((a) => a.id);
   if (ids.length === 0) return { bySubquestion: new Map(), tally: tallyAttempt([]) };
@@ -75,17 +74,14 @@ export async function loadClues(
         citedPages: pageRefs(t.cited_pages),
       })),
       followup: f ? { kind: f.kind, question: f.body, quoted: quoted?.body ?? null, answer: lastAnswer.get(a.id)?.body ?? null } : null,
-      signals: buildAnswerSignals(
-        {
-          sentences: mySentences.map((x) => ({ id: x.id, position: x.position, body: x.body, isHumanPart: x.is_human_part })),
-          highlights: mySentences.flatMap((x) => x.highlights.map((h) => ({ sentenceId: x.id, rubricItemId: h.rubric_item_id, aiTurnId: h.ai_turn_id }))),
-          highlightsMade: made.has(a.id),
-          rubric: rubricBySub.get(a.subquestion_id) ?? [],
-          aiTurnIds: myTurns.map((t) => t.id),
-          followup: f ? { quotedSentenceId: f.sentence_id, verdicts } : null,
-        },
-        highlightsOn,
-      ),
+      signals: buildAnswerSignals({
+        sentences: mySentences.map((x) => ({ id: x.id, position: x.position, body: x.body, isHumanPart: x.is_human_part })),
+        highlights: mySentences.flatMap((x) => x.highlights.map((h) => ({ sentenceId: x.id, rubricItemId: h.rubric_item_id, aiTurnId: h.ai_turn_id }))),
+        highlightsMade: made.has(a.id),
+        rubric: rubricBySub.get(a.subquestion_id) ?? [],
+        aiTurnIds: myTurns.map((t) => t.id),
+        followup: f ? { quotedSentenceId: f.sentence_id, verdicts } : null,
+      }),
     });
   }
   return { bySubquestion, tally: tallyAttempt(verdictSets) };

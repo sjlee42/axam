@@ -8,8 +8,7 @@ import { parseLoginForm } from "@/lib/professor/auth-core";
 import { ProfessorAuthError, requireProfessor } from "@/lib/professor/read/auth";
 import { getExamSetup } from "@/lib/professor/read/setup";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
-import type { AssignResult, ExcludeResult } from "@/lib/professor/highlights-core";
-import type { ConfidenceResult } from "@/lib/professor/confidence-core";
+import type { ExcludeResult } from "@/lib/professor/highlights-core";
 import type { DirectAskResult } from "@/lib/professor/direct-ask-core";
 import type { ExtensionResult } from "@/lib/professor/extension-core";
 import type { LeakDecideResult } from "@/lib/professor/leak-check-core";
@@ -21,8 +20,10 @@ import type { SetExamLanguagesResult } from "@/lib/professor/exam-languages-core
 import { setExamLanguages } from "@/lib/professor/write/exam-languages";
 import { addTimeExtensions } from "@/lib/professor/write/extension";
 import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write/followup-samples";
-import { markDirectAsk, recordConfidence, saveScore, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
-import { assignHighlights, excludeHighlights } from "@/lib/professor/write/highlights";
+import { markDirectAsk, saveScore, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
+import { excludeHighlights } from "@/lib/professor/write/highlights";
+import type { AfterExamRunResult } from "@/lib/professor/after-exam-run-core";
+import { runAfterExam } from "@/lib/professor/write/after-exam";
 import { decideLeakRun } from "@/lib/professor/write/leak-check";
 import { deleteMaterial, prepareMaterialUpload, registerMaterial } from "@/lib/professor/write/materials";
 import { deleteExam } from "@/lib/professor/write/exams";
@@ -80,9 +81,8 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   const supabase = await createProfessorClient();
   const { error } = await supabase.auth.signInWithPassword(input);
   if (error) return { error: "failed", email };
-  // 만든 시험이 없으면 바로 새 시험 만들기로. 방금 로그인한 정보로 읽는다 (RLS가 자기 시험만 센다). 세지 못하면 목록으로.
-  const { count, error: countError } = await supabase.from("exams").select("id", { count: "exact", head: true });
-  redirect(!countError && count === 0 ? "/prof/exams/new" : "/prof"); // try 밖에서 (redirect는 예외로 동작한다)
+  // 로그인하면 시연용 LMS의 개설 과목 목록으로 간다 (과목 → 학습활동 '시험'에서 시험을 만들거나 관리한다).
+  redirect("/lms"); // try 밖에서 (redirect는 예외로 동작한다)
 }
 
 export async function logoutAction(): Promise<void> {
@@ -202,17 +202,12 @@ export async function startSetupSessionAction(input: { examId: number }): Promis
   );
 }
 
-/** 확신 전·후 적기. 적으면 답안지를 다시 그린다 (전을 적으면 서버가 단서를 보내기 시작한다). */
-export async function recordConfidenceAction(input: { attemptId: number; phase: "before" | "after"; value: number }): Promise<ConfidenceResult | Failed> {
-  return guarded("recordConfidenceAction", () => recordConfidence(input), refreshIfOk);
+/** 학생 목록의 [하이라이트 만들기]: 끝난 응시마다 채점 기준에 맞춘 하이라이트와 확인 답 일치. 만든 게 있으면 다시 그린다. */
+export async function runAfterExamAction(input: { examId: number }): Promise<AfterExamRunResult | Failed> {
+  return guarded("runAfterExamAction", () => runAfterExam(input), refreshIfOk);
 }
 
-/** 하이라이트 켬·끔 나누기 (나눠 채점 비교). */
-export async function assignHighlightsAction(input: { examId: number }): Promise<AssignResult | Failed> {
-  return guarded("assignHighlightsAction", () => assignHighlights(input), refreshIfOk);
-}
-
-/** [하이라이트 없이 채점 (측정에서 제외)]: 하이라이트 만들기가 계속 실패하는 응시를 뺀다. 되돌릴 수 없다. */
+/** [하이라이트 없이 채점]: 하이라이트 만들기가 계속 실패하는 응시를 뺀다. 되돌릴 수 없다. */
 export async function excludeHighlightsAction(input: { attemptId: number }): Promise<ExcludeResult | Failed> {
   return guarded("excludeHighlightsAction", () => excludeHighlights(input), refreshIfOk);
 }

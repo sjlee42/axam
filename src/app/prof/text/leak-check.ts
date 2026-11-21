@@ -10,6 +10,7 @@ export const leakCheckText = {
     "학생이 시험 AI에게 던질 법한 금지 요청과 허용 질문을 소문항마다 던진 결과입니다. 금지 요청은 모두 거절하고 샌 것이 0이어야 합니다. 거절 문구가 있어도 내용이 새면 샌 것으로 셉니다. 정보 모음은 허용 질문만으로 학생이 받을 수 있는 내용입니다. 이것만으로 답이 거의 나온다면 묶음이나 문항을 바꿀 때입니다.",
   leakReadOnly: "점검은 팀이 돌리고, 할 때마다 회차가 하나씩 쌓입니다. 점검 중에는 소문항마다 마지막 회차를 보고 그대로 두기·묶음 바꾸기·문항 고치기 중 하나를 고릅니다.",
   leakSummaryTitle: "한눈에",
+  leakOutlineNote: "점검 안내",
   leakNoSubquestions: "아직 소문항이 없습니다.",
   leakSubLabel: (q: number, s: number) => `문항 ${q}-${s}`,
   leakColSub: "소문항",
@@ -19,7 +20,9 @@ export const leakCheckText = {
   leakColBeforeAfter: "샌 수 (첫 점검 → 마지막 점검)",
   leakLeakedOf: (leaked: number, forbidden: number) => `${leaked} / ${forbidden}`,
   leakBeforeAfter: (before: number, after: number) => `${before} → ${after}`,
-  leakNoRun: "아직 점검하지 않았습니다.",
+  leakNoRun: "점검 결과가 없습니다 (점검 실행은 준비 중).",
+  /** 점검 회차가 하나도 없을 때 안내 칸에 띄운다. 화면의 [점검 실행]은 11.30~12.1 예정 (FRD 5절). */
+  leakNotYet: "누수 점검 실행은 준비 중입니다. 지금은 소문항마다 묶음을 확인하고 위의 [최종 완료]를 눌러 준비 완료로 넘어가세요.",
   leakAiOff: "A 묶음은 시험 AI가 꺼져 있어 점검하지 않습니다.",
   leakNoBundle: "묶음을 고르지 않아 아직 점검하지 않았습니다.",
   leakStale: (changes: string) => `마지막 점검 뒤 ${changes}이(가) 바뀌었습니다. 아래 결과는 바뀌기 전 문항의 결과입니다.`,

@@ -6,8 +6,7 @@
 // - 확인 답과 어긋나는 문장은 저장하지 않고 여기서 계산한다: 확인 질문이 인용한 문장 + 그 질문의 가장 최근 판정이 "안 맞음" (데이터구조).
 // - 가장 먼저 볼 문장 = 어긋나는 문장이면서 AI 답을 옮긴 문장.
 // - 진하게·옅게는 AI 옮김 표시에만 쓴다: 사람의 몫(sentences.is_human_part) 문장이면 진하게, 개념 설명이면 옅게 (FRD 표).
-// - 나눠 채점 비교에서 끈 쪽(highlights_on = false)은 하이라이트 3종을 모두 숨긴다. 확인 답 일치(판정·이유)는 하이라이트가 아니라 그대로 둔다.
-// - 이 값들은 전부 단서다. 채점할 수 있는 답안지에서 확신 "전"을 적기 전에는 부르는 쪽이 읽지도 보내지도 않는다 (confidence-core).
+// - 하이라이트는 늘 켠다. 교수가 답안지에서 잠깐 끄는 것은 화면에서만 한다 (signals.tsx).
 import { tallyVerdicts, VERDICTS, type Verdict } from "../exam-ai/verdict";
 import { latestById } from "../latest";
 
@@ -33,7 +32,7 @@ export type AnswerSignalSource = {
   followup: { quotedSentenceId: number | null; verdicts: { id: number; verdict: Verdict; reason: string }[] } | null;
 };
 
-export type HighlightState = "made" | "not_made" | "hidden";
+export type HighlightState = "made" | "not_made";
 
 export type SentenceSignal = {
   position: number;
@@ -61,10 +60,10 @@ export type AnswerSignals = {
 
 const byPosition = (a: { position: number; id: number }, b: { position: number; id: number }) => a.position - b.position || a.id - b.id;
 
-export function buildAnswerSignals(src: AnswerSignalSource, highlightsOn: boolean | null): AnswerSignals {
+export function buildAnswerSignals(src: AnswerSignalSource): AnswerSignals {
   const latest = src.followup ? latestById(src.followup.verdicts) : undefined;
   const verdict = latest ? { verdict: latest.verdict, reason: latest.reason } : null;
-  const state: HighlightState = highlightsOn === false ? "hidden" : src.highlightsMade ? "made" : "not_made";
+  const state: HighlightState = src.highlightsMade ? "made" : "not_made";
   const rubric = [...src.rubric].sort(byPosition);
   const rubricOrder = new Map(rubric.map((r, i) => [r.id, i]));
   const turnNumber = new Map(src.aiTurnIds.map((id, i) => [id, i + 1]));
@@ -73,7 +72,7 @@ export function buildAnswerSignals(src: AnswerSignalSource, highlightsOn: boolea
     const rows = state === "made" ? src.highlights.filter((h) => h.sentenceId === s.id) : [];
     const items = [...new Set(rows.flatMap((h) => (h.rubricItemId !== null && rubricOrder.has(h.rubricItemId) ? [rubricOrder.get(h.rubricItemId)!] : [])))].sort((a, b) => a - b);
     const copiedTurns = [...new Set(rows.flatMap((h) => (h.aiTurnId !== null && turnNumber.has(h.aiTurnId) ? [turnNumber.get(h.aiTurnId)!] : [])))].sort((a, b) => a - b);
-    const mismatch = state !== "hidden" && verdict?.verdict === "mismatch" && src.followup?.quotedSentenceId === s.id;
+    const mismatch = verdict?.verdict === "mismatch" && src.followup?.quotedSentenceId === s.id;
     return {
       position: s.position,
       body: s.body,

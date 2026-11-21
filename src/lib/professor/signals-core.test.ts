@@ -37,7 +37,7 @@ describe("latestById", () => {
 
 describe("buildAnswerSignals", () => {
   it("문장 순서대로 기준 항목·AI 대화 번호·어긋남·가장 먼저 볼 문장을 낸다", () => {
-    const s = buildAnswerSignals(base(), true);
+    const s = buildAnswerSignals(base());
     expect(s.highlights).toBe("made");
     expect(s.verdict).toEqual({ verdict: "mismatch", reason: "어긋남" });
     expect(s.sentences.map((x) => x.position)).toEqual([1, 2]);
@@ -57,34 +57,27 @@ describe("buildAnswerSignals", () => {
         ],
       },
     });
-    const s = buildAnswerSignals(later, null);
+    const s = buildAnswerSignals(later);
     expect(s.verdict?.verdict).toBe("match");
     expect(s.sentences.some((x) => x.mismatch)).toBe(false);
   });
 
   it("공통 질문(인용 없음)의 안 맞음은 문장에 붙지 않는다", () => {
-    const s = buildAnswerSignals(base({ followup: { quotedSentenceId: null, verdicts: [{ id: 1, verdict: "mismatch", reason: "x" }] } }), true);
+    const s = buildAnswerSignals(base({ followup: { quotedSentenceId: null, verdicts: [{ id: 1, verdict: "mismatch", reason: "x" }] } }));
     expect(s.verdict?.verdict).toBe("mismatch");
     expect(s.sentences.some((x) => x.mismatch)).toBe(false);
   });
 
   it("하이라이트를 아직 만들지 않은 칸: 기준·옮김은 비고 어긋남은 판정에서 나온다", () => {
-    const s = buildAnswerSignals(base({ highlightsMade: false }), true);
+    const s = buildAnswerSignals(base({ highlightsMade: false }));
     expect(s.highlights).toBe("not_made");
     expect(s.sentences.every((x) => x.rubric.length === 0 && x.copiedTurns.length === 0)).toBe(true);
     expect(s.sentences[1]).toMatchObject({ mismatch: true, firstLook: false });
   });
 
-  it("끈 쪽(highlights_on = false)은 하이라이트 3종을 모두 숨기고 판정은 둔다", () => {
-    const s = buildAnswerSignals(base(), false);
-    expect(s.highlights).toBe("hidden");
-    expect(s.sentences.every((x) => x.rubric.length === 0 && x.copiedTurns.length === 0 && !x.mismatch && !x.firstLook)).toBe(true);
-    expect(s.verdict?.verdict).toBe("mismatch");
-  });
-
   it("확인 질문이 없거나 판정이 없으면 verdict는 null", () => {
-    expect(buildAnswerSignals(base({ followup: null }), true)).toMatchObject({ verdict: null, hasFollowup: false });
-    expect(buildAnswerSignals(base({ followup: { quotedSentenceId: 11, verdicts: [] } }), true)).toMatchObject({ verdict: null, hasFollowup: true });
+    expect(buildAnswerSignals(base({ followup: null }))).toMatchObject({ verdict: null, hasFollowup: false });
+    expect(buildAnswerSignals(base({ followup: { quotedSentenceId: 11, verdicts: [] } }))).toMatchObject({ verdict: null, hasFollowup: true });
   });
 });
 

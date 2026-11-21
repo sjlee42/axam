@@ -116,7 +116,7 @@ function FollowupField(props: { item: FollowupItem; field: Field; sheet: Sheet; 
         {text.subquestion(item.position)}. <span className="font-normal text-zinc-600">{item.prompt}</span>
       </h2>
       {item.quote !== null && (
-        <blockquote className="rounded-md border-l-4 border-blue-300 bg-white p-3 leading-7">
+        <blockquote className="rounded-md border-l-4 border-brand-300 bg-white p-3 leading-7">
           <p className="mb-1 text-xs font-semibold text-zinc-500">{text.followupQuoteLabel}</p>
           {item.quote}
         </blockquote>

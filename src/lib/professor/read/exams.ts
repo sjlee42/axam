@@ -4,9 +4,8 @@ import type { AttemptStatus, ExamLanguage, ExamStatus } from "../../db-enums";
 import { isPositiveInt } from "../../ids";
 import { extensionTotalSeconds } from "../../rules";
 import { must } from "../../supabase/must";
-import { cluesOpen, confidenceFromSessions } from "../confidence-core";
 import type { DirectAskReason } from "../direct-ask-core";
-import { splitAvailable, splitRow } from "../highlights-core";
+import { afterExamPending } from "../after-exam-run-core";
 import { rosterSignals, verdictRows, type RosterSignals } from "../signals-core";
 import type { Professor } from "./auth";
 
@@ -44,10 +43,8 @@ export type RosterRow = {
   language: ExamLanguage | null;
   scored: number;
   answers: number;
-  /** 나눠 채점 비교 배정. null이면 배정 안 함 (화면은 하이라이트 켬). */
-  highlightsOn: boolean | null;
-  /** 신호 개수 (확인 답 일치 네 칸·거절·신고). 채점할 수 있는 응시에서 확신 "전"을 적기 전에는 null (단서라서 보내지 않는다, confidence-core). */
-  signals: RosterSignals | null;
+  /** 신호 개수 (확인 답 일치 네 칸·거절·신고). */
+  signals: RosterSignals;
   /** 직접 물어볼 학생으로 체크한 이유. */
   directAsks: DirectAskReason[];
   /** 시간 연장 합(초)과 넣은 줄 (넣은 순서). 바로잡은 음수 줄도 들어 있다. */
@@ -55,10 +52,11 @@ export type RosterRow = {
   extensions: { seconds: number; reason: string }[];
 };
 
-export type ExamRoster = { exam: { id: number; title: string; status: ExamStatus; examCode: string }; attempts: RosterRow[]; canSplit: boolean };
+/** afterExamPending: 하이라이트나 확인 답 일치가 아직 빠진 끝난 응시 수 ([하이라이트 만들기], after-exam-run-core). */
+export type ExamRoster = { exam: { id: number; title: string; status: ExamStatus; examCode: string }; attempts: RosterRow[]; afterExamPending: number };
 
 const ROSTER_SELECT =
-  "id, pseudonym, status, language, highlights_on, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), work_sessions (stage, confidence_before, confidence_after), answers (id, scores (id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))" as const;
+  "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))" as const;
 
 /**
  * 시험 하나의 응시자 목록 (가명, FRD 9절 "학생 목록"). 신호로는 정렬하지 않는다. 가명 순으로 둔다: 가명은 난수라서,
@@ -73,8 +71,8 @@ export async function getExamRoster(professor: Professor, examId: number): Promi
   const attempts = must(await db.from("attempts").select(ROSTER_SELECT).eq("exam_id", examId).order("pseudonym"));
   return {
     exam,
-    canSplit: splitAvailable(exam.status, attempts.map(splitRow)),
-    attempts: attempts.map((a) => toRosterRow(exam.status, a)),
+    afterExamPending: afterExamPending(attempts.map(pendingRow)),
+    attempts: attempts.map(toRosterRow),
   };
 }
 
@@ -83,18 +81,32 @@ type RosterAttempt = {
   pseudonym: string;
   status: AttemptStatus;
   language: ExamLanguage | null;
-  highlights_on: boolean | null;
+  highlights_excluded_at: string | null;
   direct_asks: { reason: string }[];
   time_extensions: { id: number; seconds: number; reason: string }[];
-  work_sessions: Parameters<typeof confidenceFromSessions>[0];
   answers: {
     scores: unknown[];
+    highlight_runs: unknown;
     ai_turns: { outcome: string; ai_refusal_reports: unknown }[];
     followup_questions: { followup_verdicts: { id: number; verdict: string }[] } | null;
   }[];
 };
 
-function toRosterRow(examStatus: ExamStatus, a: RosterAttempt): RosterRow {
+/** 하이라이트는 답안 칸과 1:1이라 줄 하나 또는 null로 온다 (grading-core readyRow와 같은 판단). */
+const made = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined);
+
+function pendingRow(a: RosterAttempt) {
+  return {
+    completed: a.status === "completed",
+    excluded: a.highlights_excluded_at !== null,
+    answers: a.answers.map((w) => ({
+      highlighted: made(w.highlight_runs),
+      unjudgedQuestion: w.followup_questions !== null && w.followup_questions.followup_verdicts.length === 0,
+    })),
+  };
+}
+
+function toRosterRow(a: RosterAttempt): RosterRow {
   return {
     attemptId: a.id,
     pseudonym: a.pseudonym,
@@ -102,13 +114,10 @@ function toRosterRow(examStatus: ExamStatus, a: RosterAttempt): RosterRow {
     language: a.language,
     answers: a.answers.length,
     scored: a.answers.filter((x) => x.scores.length > 0).length,
-    highlightsOn: a.highlights_on,
-    signals: cluesOpen(examStatus, a.status, confidenceFromSessions(a.work_sessions))
-      ? rosterSignals({
-          followups: a.answers.flatMap((w) => (w.followup_questions ? [{ verdicts: verdictRows(w.followup_questions.followup_verdicts) }] : [])),
-          turns: a.answers.flatMap((w) => w.ai_turns.map((t) => ({ outcome: t.outcome, reported: t.ai_refusal_reports !== null }))),
-        })
-      : null,
+    signals: rosterSignals({
+      followups: a.answers.flatMap((w) => (w.followup_questions ? [{ verdicts: verdictRows(w.followup_questions.followup_verdicts) }] : [])),
+      turns: a.answers.flatMap((w) => w.ai_turns.map((t) => ({ outcome: t.outcome, reported: t.ai_refusal_reports !== null }))),
+    }),
     directAsks: a.direct_asks.map((d) => d.reason as DirectAskReason),
     extensionTotal: extensionTotalSeconds(a.time_extensions.map((x) => x.seconds)),
     extensions: [...a.time_extensions].sort((x, y) => x.id - y.id).map((x) => ({ seconds: x.seconds, reason: x.reason })),

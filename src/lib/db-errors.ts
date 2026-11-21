@@ -50,8 +50,6 @@ export const isExamCodeFixed = (e: DbError) => e.message.includes("exam_code is 
 export const isForeignLanguagesFixed = (e: DbError) => e.message.includes("foreign_languages is fixed");
 /** lock_exam_content: 준비 완료 뒤 시험 내용 쓰기 (init_schema). */
 export const isContentLocked = (e: DbError) => e.message.includes("exam content is locked");
-/** assign_highlights: 채점 시작·이미 배정·채점 중 아님·응시 목록 어긋남 (highlights_excluded). */
-export const isHighlightAssignConflict = (e: DbError) => /grading has started|already assigned|not grading|do not match/.test(e.message);
 
 /** change_exam_status가 글자 없는 자료 때문에 막을 때 예외 글에 넣는 낱말 (material_text). */
 export const MATERIALS_NOT_CONVERTED = "materials_not_converted";

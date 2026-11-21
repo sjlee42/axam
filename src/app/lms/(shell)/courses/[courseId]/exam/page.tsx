@@ -3,16 +3,18 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { examsInCourse, findCourse, newExamTitle, type DemoCourse } from "@/lib/lms/courses";
+import { examHomeHref } from "@/lib/professor/exam-steps-core";
 import { requireLmsViewer } from "@/lib/lms/viewer";
 import { requireProfessor } from "@/lib/professor/read/auth";
 import { listMyExams } from "@/lib/professor/read/exams";
 
+import { DeleteExamButton } from "../../../../../prof/delete-exam-button";
 import { NewExamForm } from "../../../../../prof/exams/new/new-exam-form";
 import { PathBar } from "../../../../frame/path-bar";
 import { lmsText } from "../../../../text";
 import { CodeEnterForm } from "./code-enter-form";
 
-// 학습활동의 '시험'. 교수는 이 과목의 시험 목록(줄마다 지금 할 일 버튼 하나)과 새 시험 만들기, 학생은 응시 코드 입력.
+// 학습활동의 '시험'. 교수는 이 과목의 시험 목록(줄마다 지금 할 일 버튼과 지우기 버튼)과 새 시험 만들기, 학생은 응시 코드 입력.
 export default function CourseExamPage({ params }: { params: Promise<{ courseId: string }> }) {
   return (
     <Suspense fallback={<p className="p-10 text-(--lms-sub)">…</p>}>
@@ -36,11 +38,6 @@ async function ExamActivity({ params }: { params: Promise<{ courseId: string }> 
   );
 }
 
-/** 교수 시험 화면으로 가는 주소: 작성 중·점검 중은 설정 화면, 그 뒤는 학생 목록(응시·채점). */
-function examHref(e: { id: number; status: string }): string {
-  return e.status === "draft" || e.status === "checking" ? `/prof/exams/${e.id}/setup` : `/prof/exams/${e.id}`;
-}
-
 async function ProfessorExams({ course }: { course: DemoCourse }) {
   const exams = examsInCourse(course, await listMyExams(await requireProfessor()));
   return (
@@ -55,21 +52,25 @@ async function ProfessorExams({ course }: { course: DemoCourse }) {
                 <th className="px-4 py-3 font-semibold">{lmsText.examColTitle}</th>
                 <th className="px-4 py-3 font-semibold">{lmsText.examColCode}</th>
                 <th className="px-4 py-3 text-right font-semibold">{lmsText.examColAction}</th>
+                <th className="w-px px-4 py-3 text-center font-semibold whitespace-nowrap">{lmsText.examColDelete}</th>
               </tr>
             </thead>
             <tbody>
               {exams.map((e) => (
                 <tr key={e.id} className="border-b border-(--lms-line)">
                   <td className="px-4 py-3">
-                    <Link href={examHref(e)} className="font-medium hover:text-(--lms-accent) hover:underline">
+                    <Link href={examHomeHref(e)} className="font-medium hover:text-(--lms-accent) hover:underline">
                       {e.title}
                     </Link>
                   </td>
                   <td className="px-4 py-3 font-mono">{e.examCode}</td>
                   <td className="px-4 py-3 text-right">
-                    <Link href={examHref(e)} className="inline-flex rounded-md bg-(--lms-accent) px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white hover:brightness-110">
+                    <Link href={examHomeHref(e)} className="inline-flex rounded-md bg-(--lms-accent) px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white hover:brightness-110">
                       {lmsText.actions[e.status]} →
                     </Link>
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    <DeleteExamButton examId={e.id} title={e.title} locked={e.hasAttemptRecords} after="refresh" />
                   </td>
                 </tr>
               ))}

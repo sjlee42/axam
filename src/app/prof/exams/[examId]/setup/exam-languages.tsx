@@ -7,6 +7,7 @@ import { examLanguagesEditable } from "@/lib/professor/exam-languages-core";
 import { setExamLanguagesAction } from "../../../actions";
 import { MessageLine } from "../../../message-line";
 import { profText } from "../../../text";
+import { SETUP_ANCHORS } from "./setup-anchors";
 import { reasonText, useAction } from "../../../use-action";
 import { LanguageSwitch } from "./language-switch";
 
@@ -26,7 +27,7 @@ export function ExamLanguages({ examId, status, offered }: { examId: number; sta
   };
 
   return (
-    <section className="flex flex-col gap-3 card text-sm">
+    <section id={SETUP_ANCHORS.languages} className="flex flex-col gap-3 card text-sm">
       <h2>{profText.examLanguagesTitle}</h2>
       <p className="text-zinc-600">{profText.examLanguagesNote}</p>
       <div className="flex flex-col gap-2">

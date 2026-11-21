@@ -5,7 +5,7 @@ import { MessageLine } from "../../../../message-line";
 import { profText } from "../../../../text";
 import { reasonText, useAction } from "../../../../use-action";
 
-/** [하이라이트 없이 채점 (측정에서 제외)] (highlights-core). 뺄 수 있는지는 서버가 다시 본다. 되돌릴 수 없다. */
+/** [하이라이트 없이 채점] (highlights-core). 뺄 수 있는지는 서버가 다시 본다. 되돌릴 수 없다. */
 export function ExcludeHighlights({ attemptId }: { attemptId: number }) {
   const { pending, message, run } = useAction();
 

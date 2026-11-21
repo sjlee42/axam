@@ -4,10 +4,10 @@
 -- 시드 시험(seed.sql)의 문항·소문항·채점 기준(관련 쪽 포함)을 복사한다. 다른 시험은 건드리지 않는다. 상태는 상태 함수로만 바꾼다. 되돌릴 수 없다.
 -- 다시 돌리면: 같은 제목의 시험이 있으면 아무것도 하지 않는다.
 --
--- 응시 (모두 완료, 답안지를 아직 열지 않음 → 채점 중이라 확신 "전"을 적어야 단서가 열린다)
+-- 응시 (모두 완료, 답안지를 아직 열지 않음)
 --   S-01 한국어. 소문항 1: 기준 관련 + AI 옮김(사람의 몫 문장·개념 설명 문장) + 인용 문장이 "안 맞음" → 가장 먼저 볼 문장.
 --        판정은 두 줄 쌓아 가장 최근 줄(안 맞음)만 쓰는지 본다. 소문항 2: 하이라이트를 만들지 않음("아직 만들어지지 않음"), 판정 "일부 맞음".
---   S-02 한국어. 하이라이트 끔(highlights_on = false). 하이라이트 줄은 있어도 숨겨져야 한다. 판정 "답 없음".
+--   S-02 한국어. 판정 "답 없음".
 --   S-03 중국어. 번역문에도 같은 하이라이트. 판정 없음("아직 판정 없음").
 
 do $$
@@ -175,7 +175,6 @@ begin
         jsonb_build_array(jsonb_build_object('sentence_id', v_s1, 'ai_turn_id', v_t1),
                           jsonb_build_object('sentence_id', v_s3, 'ai_turn_id', v_t1)));
     elsif a.pseudonym = 'S-02' then
-      update public.attempts set highlights_on = false where id = v_attempt;
       insert into public.followup_verdicts (followup_question_id, verdict, reason) values
         (v_f1, 'no_answer', '확인 답변이 비어 있다.'),
         (v_f2, 'no_answer', '확인 답변이 비어 있다.');
@@ -198,7 +197,7 @@ begin
 end;
 $$;
 
-select e.id, e.title, e.status, a.id as attempt_id, a.pseudonym, a.status as attempt_status, a.language, a.highlights_on
+select e.id, e.title, e.status, a.id as attempt_id, a.pseudonym, a.status as attempt_status, a.language
 from public.exams e join public.attempts a on a.exam_id = e.id
 where e.title = '[개발] 답안지 신호 확인용 (대체 문항: 페이브릿지)'
 order by a.pseudonym;
