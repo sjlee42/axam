@@ -1,0 +1,16 @@
+/*
+ * 시연용 LMS(사이버캠퍼스와 비슷한 환경)의 색. 학교 사이트와 똑같지 않게, 비슷한 계열의 색만 쓴다.
+ * 화면은 bg-(--lms-top) 같은 Tailwind 유틸리티로 이 값을 쓴다. .lms 안에서만 쓴다.
+ */
+.lms {
+  --lms-top: #17457a;
+  --lms-top-ink: #ffffff;
+  --lms-rail: #3e4a5b;
+  --lms-menu: #f3f4f6;
+  --lms-line: #e2e4e8;
+  --lms-ink: #23272c;
+  --lms-sub: #555c64;
+  --lms-accent: #1d5fae;
+  --lms-accent-soft: #e8f0fa;
+  --lms-banner: #dbe8f7;
+}

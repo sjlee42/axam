@@ -8,10 +8,11 @@ import { DEFAULT_DURATION_MINUTES, SETUP_LIMITS } from "@/lib/professor/setup-co
 import { createExamAction, type CreateExamState } from "../../actions";
 import { profText } from "../../text";
 
-export function NewExamForm() {
+/** defaultTitle: 제목 칸에 미리 넣는 글 (LMS 과목 화면에서 만들 때 과목 이름). */
+export function NewExamForm({ defaultTitle = "" }: { defaultTitle?: string }) {
   const [state, formAction, pending] = useActionState<CreateExamState, FormData>(createExamAction, {
     error: null,
-    title: "",
+    title: defaultTitle,
     durationMinutes: String(DEFAULT_DURATION_MINUTES),
     examCode: "",
   });

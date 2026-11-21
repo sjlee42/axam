@@ -13,21 +13,28 @@ import type { Professor } from "./auth";
 // 시험 목록과 시험 하나의 응시자 목록 (교수의 로그인 정보로 읽는다, auth.ts 머리말).
 
 /** hasAttemptRecords: 시작한 응시가 있음 (지울 수 없다, exam-delete-core). */
-export type ExamSummary = { id: number; title: string; status: ExamStatus; createdAt: string; hasAttemptRecords: boolean };
+export type ExamSummary = { id: number; title: string; status: ExamStatus; examCode: string; createdAt: string; hasAttemptRecords: boolean };
 
 /** 자기 시험 목록 (새 시험이 위). RLS가 자기 시험만 보여 주지만, 교수 번호로도 거른다. 시작한 응시는 시험마다 하나만 본다. */
 export async function listMyExams(professor: Professor): Promise<ExamSummary[]> {
   const data = must(
     await professor.client
       .from("exams")
-      .select("id, title, status, created_at, attempts (started_at)")
+      .select("id, title, status, exam_code, created_at, attempts (started_at)")
       .eq("professor_id", professor.professorId)
       .not("attempts.started_at", "is", null)
       .limit(1, { referencedTable: "attempts" })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false }),
   );
-  return data.map((e) => ({ id: e.id, title: e.title, status: e.status, createdAt: e.created_at, hasAttemptRecords: e.attempts.length > 0 }));
+  return data.map((e) => ({
+    id: e.id,
+    title: e.title,
+    status: e.status,
+    examCode: e.exam_code,
+    createdAt: e.created_at,
+    hasAttemptRecords: e.attempts.length > 0,
+  }));
 }
 
 export type RosterRow = {
