@@ -5,7 +5,8 @@ import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import { nextPhase } from "@/lib/professor/confidence-core";
 import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
-import { getAnswerSheet, type SheetClues } from "@/lib/professor/read";
+import { getAnswerSheet } from "@/lib/professor/read/answer-sheet";
+import type { SheetClues } from "@/lib/professor/read/answer-sheet-clues";
 import { segmentAnswer } from "@/lib/professor/signals-core";
 
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../../parts";

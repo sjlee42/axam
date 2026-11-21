@@ -4,10 +4,12 @@ import { createSubmitRepo } from "../../student/exam-repo";
 import { splitIntoSentences } from "../../student/submit-core";
 import { createAdminClient } from "../../supabase/admin";
 import { isPositiveInt } from "../../ids";
-import { existingTranslationKeys, getExamSetup, requireProfessor, type Professor } from "../read";
+import { requireProfessor, type Professor } from "../read/auth";
+import { existingTranslationKeys, getExamSetup } from "../read/setup";
 import { changeExamStatusCore, finishAttemptOnClose, UNFINISHED, type StatusRepo, type StatusResult } from "../status-core";
 import { missingTranslationCounts } from "../translation-core";
-import { endedAtNotBefore, findVisibleExam, MATERIALS_NOT_CONVERTED, must } from "./shared";
+import { endedAtNotBefore, findVisibleExam, MATERIALS_NOT_CONVERTED } from "./shared";
+import { must } from "../../supabase/must";
 
 // 시험 상태 버튼과 S1 작업 시간 (status-core). 쓰기 순서는 shared.ts 머리말.
 

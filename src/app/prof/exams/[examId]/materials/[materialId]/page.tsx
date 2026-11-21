@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { getMaterialText } from "@/lib/professor/read";
+import { getMaterialText } from "@/lib/professor/read/setup";
 
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";

@@ -11,11 +11,8 @@
 // - 측정에서 뺀 응시(attempts.highlights_excluded_at)는 나누지 않는다 (켬·끔 없음, highlights_on은 null).
 //   하이라이트 만들기가 계속 실패하는 응시를 교수가 "하이라이트 없이 채점"으로 뺀다 (보안 점검 중요 7, grading-core의 준비됨).
 //   시험이 채점 중이고, 응시가 완료이고, 그 답안지를 연 적(채점 기록)이 없을 때만 뺀다. 한 번 빼면 되돌릴 수 없다.
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamStatus } from "../db-enums";
 import { isPositiveInt } from "../ids";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 
 export type HighlightTarget = { attemptId: number; length: number };
 

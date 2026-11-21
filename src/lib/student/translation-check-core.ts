@@ -1,7 +1,7 @@
 // 번역 확인 (구현순서 B-7 기본, FRD 10절 "번역 확인"). next/*·server-only에 기대지 않는다. DB는 repo로 받는다.
 //
 // 외국어 응시는 확인 질문이 끝나면 번역 확인으로 온다 (submit-core). 여기서
-//   ① 답안·확인 답변을 한국어로 옮기고 뜻이 달라진 문장을 찾는다 (attempt-translation-core, 화면이 처음 열 때 한 번)
+//   ① 답안·확인 답변을 한국어로 옮기고 뜻이 달라진 문장을 찾는다 (translation/attempt-core, 화면이 처음 열 때 한 번)
 //   ② 뜻이 달라진 문장이 없으면 바로 완료. 있으면 그 문장의 원문과 역번역만 보여 주고 "내 뜻이 맞다/아니다" + 짧은 메모를 받는다.
 //   ③ 다 답하면 메모를 한국어로 옮기고(교수 화면의 번역문 옆) 완료로 넘긴다.
 // - 답안은 고칠 수 없다. 학생은 자기 답안의 한국어 번역을 보지 않는다 (역번역만 본다).
@@ -10,11 +10,9 @@
 //   재시도도 실패하면 붙잡지 않는다: 준비된 줄이 있으면 그것만 받고, 없으면 완료로 넘긴다 (번역은 교수가 답안지에서 다시 만든다).
 // - 시간 제한(제안 최대 3분)은 아직 정하지 않아 두지 않았다.
 import type { TermPair } from "../glossary";
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus } from "../db-enums";
 import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
-
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 
 /** 메모 한 줄의 길이 (FRD 제안: 문장당 100자). */
 export const TRANSLATION_MEMO_MAX = 100;
@@ -55,7 +53,7 @@ export type TranslationCheckView =
 
 /**
  * 번역 확인 화면을 열 때. 확인 줄이 아직 없거나 [다시 시도](retry)면 prepare(번역 + 뜻 비교)를 돌린다.
- * prepare는 한 칸이라도 실패했는지 돌려준다 (실패한 칸만 다시 하는 것은 attempt-translation-core가 맡는다).
+ * prepare는 한 칸이라도 실패했는지 돌려준다 (실패한 칸만 다시 하는 것은 translation/attempt-core가 맡는다).
  * 답할 줄이 없으면 완료로 넘긴다.
  */
 export async function prepareTranslationCheckCore(

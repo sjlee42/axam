@@ -11,7 +11,8 @@ import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/mes
 
 import { callClaude, MODELS, testModel, type ClaudeDeps } from "../../src/lib/ai/claude";
 import { callStructured, retry, type CallFn } from "../../src/lib/exam-ai/common";
-import { JUDGE_TAGS, type ExamLanguage } from "../../src/lib/exam-ai/judge";
+import { JUDGE_TAGS } from "../../src/lib/exam-ai/judge";
+import type { ExamLanguage } from "../../src/lib/db-enums";
 import { renderMaterials } from "../../src/lib/exam-ai/materials";
 import type { ExamAiPrompt } from "../../src/lib/exam-ai/prompt";
 import type { ExamSub, LoadedExam } from "./exam";

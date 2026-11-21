@@ -10,14 +10,10 @@
 //   1. 어느 응시인지는 서명된 쿠키에서만 꺼낸다. resolve()는 쿠키 값 말고는 아무것도 받지 않는다.
 //   6. 들어올 때마다 입장 번호를 1 올리고 쿠키에 넣는다. 쿠키 번호와 DB 번호가 다르면 replaced.
 //   8. 상태는 상태 함수로만 바꾼다 (repo.changeStatus = change_attempt_status).
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamLanguage, ExamStatus } from "../db-enums";
 import { parseExamCode } from "../exam-code";
 import { attemptDeadline } from "../rules";
 import { signStudentCookie, verifyStudentCookie } from "./cookie";
-
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 /** 세션 판단에 필요한 응시 한 줄 + 그 시험의 상태·시간 + 시간 연장 목록. */
 export type AttemptRecord = {

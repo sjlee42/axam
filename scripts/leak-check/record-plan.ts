@@ -8,7 +8,8 @@
 //   * 이미 넣었는지: 그 소문항의 기존 점검 중 요청·응답·거절 여부가 모두 같은 것이 있으면 같은 결과로 본다 (샜는지는 보지 않는다.
 //     같은 결과를 다시 판정해 넣는 것도 막는다). 시험 AI 응답은 부를 때마다 달라 다른 점검과 우연히 같을 일은 없다.
 //     DB 함수(record_leak_check)도 같은 것을 다시 본다.
-import type { Bundle, JudgeResult } from "../../src/lib/exam-ai/judge";
+import type { JudgeResult } from "../../src/lib/exam-ai/judge";
+import type { Bundle } from "../../src/lib/db-enums";
 import { Constants } from "../../src/lib/supabase/database.types";
 import type { LeakRequest } from "./generate";
 

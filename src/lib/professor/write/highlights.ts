@@ -12,8 +12,9 @@ import {
   type ExcludeResult,
   type HighlightsRepo,
 } from "../highlights-core";
-import { requireProfessor, type Professor } from "../read";
-import { findVisibleExam, must } from "./shared";
+import { requireProfessor, type Professor } from "../read/auth";
+import { findVisibleExam } from "./shared";
+import { must } from "../../supabase/must";
 
 // 하이라이트 켬·끔 배정과 측정 제외 (highlights-core). 쓰기 순서는 shared.ts 머리말.
 

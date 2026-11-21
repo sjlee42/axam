@@ -1,4 +1,4 @@
-// 번역 지시문 견본 실행 (구현순서 B-6·B-7). 앱이 쓸 번역 함수(src/lib/exam-ai/translate.ts)를 그대로 부른다.
+// 번역 지시문 견본 실행 (구현순서 B-6·B-7). 앱이 쓸 번역 함수(src/lib/exam-ai/translate-*.ts)를 그대로 부른다.
 // 실행: pnpm exec tsx --env-file=.env.local scripts/translate_eval.ts [--steps content,answers,tamper,retranslate,memo] [--glossary <json>] [--out <폴더>]
 //
 //   glossary     근거 자료(쪽 글자)에서 개념어 대응표를 뽑는다 (자료 전체가 들어가는 큰 호출 한 번). 적어야만 돈다.
@@ -19,19 +19,10 @@ import { parseArgs } from "node:util";
 
 import { DEFAULT_MODEL, type ClaudeRequest, type ClaudeResult } from "../src/lib/ai/claude";
 import { bindClaudeCall } from "../src/lib/ai/client";
-import {
-  backTranslate,
-  checkMeaning,
-  composeScopeGuide,
-  extractGlossary,
-  scopeGuideItems,
-  translateContent,
-  translateSentences,
-  type ContentItem,
-  type ForeignLanguage,
-  type GlossaryRow,
-} from "../src/lib/exam-ai/translate";
-import { FOREIGN_LANGUAGES } from "../src/lib/languages";
+import { backTranslate, checkMeaning, translateSentences } from "../src/lib/exam-ai/translate-answer";
+import { composeScopeGuide, scopeGuideItems, translateContent, type ContentItem } from "../src/lib/exam-ai/translate-content";
+import { extractGlossary, type GlossaryRow } from "../src/lib/exam-ai/translate-glossary";
+import { FOREIGN_LANGUAGES, type ForeignLanguage } from "../src/lib/languages";
 import { ANSWER_TRANSLATION_PROMPT, BACK_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT, MEANING_CHECK_PROMPT } from "../src/lib/exam-ai/translate-prompt";
 import { GLOSSARY_TIMEOUT_MS } from "../src/lib/rules";
 import { splitSentences } from "../src/lib/sentences";

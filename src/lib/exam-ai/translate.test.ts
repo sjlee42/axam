@@ -1,20 +1,14 @@
-// 번역 함수의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지.
+// 번역 함수(translate-content·translate-answer·translate-glossary.ts)의 틀: 요청을 어떻게 짜는지, 답을 어떻게 검사하는지.
 // 지시문이 잘 옮기는지는 여기서 재지 않는다 (scripts/translate_eval.ts와 03_검증/번역_실행결과의 몫).
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ClaudeRequest, ClaudeResult } from "../ai/claude";
 import type { ExamAiPrompt } from "./prompt";
-import {
-  backTranslate,
-  checkMeaning,
-  composeScopeGuide,
-  extractGlossary,
-  scopeGuideItems,
-  translateContent,
-  translateSentences,
-  type GlossaryTerm,
-} from "./translate";
+import { backTranslate, checkMeaning, translateSentences } from "./translate-answer";
+import { composeScopeGuide, scopeGuideItems, translateContent } from "./translate-content";
+import { extractGlossary } from "./translate-glossary";
+import type { GlossaryTerm } from "./translate-shared";
 
 const PROMPT: ExamAiPrompt = { version: "tr-1", text: "번역 지시문", effort: "low", maxTokens: 900 };
 const SCOPE = { purpose: "translation" as const, examId: 1, attemptId: 3 };

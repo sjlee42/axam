@@ -11,7 +11,7 @@
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
 import { MODELS, type AiCallScope, type AiFailure } from "../ai/claude";
-import type { Database } from "../supabase/database.types";
+import type { Bundle, ExamLanguage, FollowupKind } from "../db-enums";
 import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
 import { MATERIAL_TAGS, renderMaterials, type MaterialDoc } from "./materials";
 import type { ExamAiPrompt } from "./prompt";
@@ -23,14 +23,11 @@ import type { ExamAiPrompt } from "./prompt";
  */
 export const EXAM_AI_MODEL = MODELS.sonnet;
 
-export type Bundle = Database["public"]["Enums"]["bundle"];
-export type ExamLanguage = Database["public"]["Enums"]["exam_language"];
-
 /** 규칙표 rules의 묶음 하나 (rulebooks.rules[bundle]). */
 export type BundleRules = {
   allowed: string[];
   forbidden: string[];
-  followup_kinds: Database["public"]["Enums"]["followup_kind"][];
+  followup_kinds: FollowupKind[];
 };
 
 /** 인용한 쪽. ai_turns.cited_pages·rubric_items.related_pages와 같은 모양. */

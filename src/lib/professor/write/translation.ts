@@ -1,14 +1,17 @@
 import "server-only";
 
 import { createClaudeCall } from "../../ai/server";
-import { runAttemptTranslation } from "../../attempt-translation";
-import { createAttemptTranslationRepo, examGlossary } from "../../attempt-translation-repo";
-import { extractGlossary, translateContent, translateSentences } from "../../exam-ai/translate";
+import { runAttemptTranslation } from "../../translation/attempt";
+import { createAttemptTranslationRepo, examGlossary } from "../../translation/attempt-repo";
+import { translateSentences } from "../../exam-ai/translate-answer";
+import { translateContent } from "../../exam-ai/translate-content";
+import { extractGlossary } from "../../exam-ai/translate-glossary";
 import { ANSWER_TRANSLATION_PROMPT, CONTENT_TRANSLATION_PROMPT, GLOSSARY_PROMPT } from "../../exam-ai/translate-prompt";
-import { loadMaterialDocs } from "../../materials-repo";
+import { loadMaterialDocs } from "../../materials/repo";
 import { GLOSSARY_TIMEOUT_MS } from "../../rules";
 import { createAdminClient } from "../../supabase/admin";
-import { existingTranslationKeys, getExamSetup, requireProfessor, type Professor } from "../read";
+import { requireProfessor, type Professor } from "../read/auth";
+import { existingTranslationKeys, getExamSetup } from "../read/setup";
 import {
   retranslateSentenceCore,
   translateSheetCore,
@@ -17,7 +20,7 @@ import {
   type SheetTranslationResult,
 } from "../sheet-translation-core";
 import { translateExamContentCore, type ContentRepo, type TranslateContentResult } from "../translation-core";
-import { must } from "./shared";
+import { must } from "../../supabase/must";
 
 // 번역 쓰기: 문항 번역(translation-core)과 답안지 번역(sheet-translation-core). 쓰기 순서는 shared.ts 머리말.
 

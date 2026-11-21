@@ -5,12 +5,9 @@
 // - direct_asks는 한 번 적으면 고정이다 (DB fill_once): 체크는 풀 수 없고, 결과는 한 번만 적는다. 화면이 적기 전에 한 번 더 묻는다.
 // - 끝난(완료) 응시에만 받는다. 아직 쓰는 중인 답안을 두고 물어볼 학생을 정하지 않는다.
 // - 번역이 의심스러움은 외국어 응시에만 받는다 (한국어 응시에는 번역이 없다).
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamLanguage } from "../db-enums";
 import { isPositiveInt } from "../ids";
 import { isForeignLanguage } from "../languages";
-
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export const DIRECT_ASK_REASONS = ["followup_mismatch", "translation_doubt"] as const;
 export type DirectAskReason = (typeof DIRECT_ASK_REASONS)[number];

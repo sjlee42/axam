@@ -3,12 +3,10 @@
 import { useState, useTransition } from "react";
 
 import { actionsFor, type Blocker, type ExamAction } from "@/lib/professor/status-core";
-import type { Database } from "@/lib/supabase/database.types";
+import type { ExamStatus } from "@/lib/db-enums";
 
 import { changeExamStatusAction } from "../../../actions";
 import { profText } from "../../../text";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
 type Outcome = { kind: "error"; message: string } | { kind: "blockers"; blockers: Blocker[] } | { kind: "closed"; done: number; failed: number } | null;
 

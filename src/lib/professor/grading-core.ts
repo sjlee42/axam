@@ -10,11 +10,8 @@
 //   준비됨 = 응시의 답안 칸마다 highlight_runs가 있거나, 교수가 "하이라이트 없이 채점 (측정에서 제외)"로 뺀 응시.
 //   답안지를 먼저 열면 채점 기록이 생겨 하이라이트 쓰기(save_answer_highlights)와 켬·끔 배정(assign_highlights)이 영영 막힌다.
 //   다 준비되기 전 답안지는 원문만 읽기로 보인다 (FRD 8절: 원문은 바로 보여 준다).
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamStatus } from "../db-enums";
 import { isPositiveInt } from "../ids";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 
 export type GradingWriteResult = { ok: true } | { ok: false; reason: "not_found" | "conflict" | "invalid" | "highlights_pending" };
 

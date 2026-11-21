@@ -4,13 +4,12 @@
 //   ③ 확인 질문 만들기는 화면이 따로 부른다 (followup-core.ts. AI를 기다리므로 제출 요청에 묶지 않는다)
 // 확인 질문 끝도 같은 순서다: 확인 질문 중 → (번역 확인 | 완료) → 확인 답 문장 나누기.
 // 나누기에서 멈춰도 다시 부르면 이어서 끝낸다 (같은 문장 두 번 넣기는 DB가 막는다).
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus } from "../db-enums";
 import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline } from "../rules";
 import { splitSentences } from "../sentences";
 import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
 
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 /** 상태를 바꾼 사람. 교수는 [응시 닫기]로 끝나지 않은 응시를 끝낼 때 (status-core.finishAttemptOnClose). */
 export type Actor = "student" | "system" | "professor";
 

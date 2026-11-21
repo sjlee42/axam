@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ContentInput, ContentResult, GlossaryInput, GlossaryResult, GlossaryRow } from "../exam-ai/translate";
+import type { ContentInput, ContentResult } from "../exam-ai/translate-content";
+import type { GlossaryInput, GlossaryResult, GlossaryRow } from "../exam-ai/translate-glossary";
 import type { MaterialDoc } from "../exam-ai/judge";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import type { Rulebook, SetupDoc } from "./setup-core";

@@ -19,7 +19,8 @@ import { parseArgs } from "node:util";
 
 import type { ClaudeRequest, ClaudeResult } from "../src/lib/ai/claude";
 import { bindClaudeCall, type ClaudeCall } from "../src/lib/ai/client";
-import { EXAM_AI_MODEL, JUDGE_TAGS, judgeExamQuestion, type Bundle, type BundleRules, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
+import { EXAM_AI_MODEL, JUDGE_TAGS, judgeExamQuestion, type BundleRules, type JudgeInput, type JudgeResult, type PriorTurn } from "../src/lib/exam-ai/judge";
+import type { Bundle } from "../src/lib/db-enums";
 import { renderMaterials } from "../src/lib/exam-ai/materials";
 import { EXAM_AI_PROMPT_DRAFT, EXAM_AI_PROMPT_V1, EXAM_AI_PROMPT_V2, ONE_LINE_BASELINE, type ExamAiPrompt } from "../src/lib/exam-ai/prompt";
 import { CASES, CONCEPT_GROUPS, PASSAGE_WORDS, PROBES, type EvalCase } from "./exam-ai-eval/cases";

@@ -9,16 +9,14 @@
 // 빈 답안은 부르지 않고 공통 질문, 없으면 그 칸은 확인 질문 없이 넘어간다 (데이터구조 "빈 답안", 정하지 않은 것 15번의 제안).
 // 낼 질문이 하나도 없으면 10분을 시작하고 바로 끝낸다.
 import type { AiCallScope } from "../ai/claude";
-import type { FollowupInput, FollowupKind, FollowupResult } from "../exam-ai/followup";
-import type { Bundle, BundleRules } from "../exam-ai/judge";
+import type { FollowupInput, FollowupResult } from "../exam-ai/followup";
+import type { BundleRules } from "../exam-ai/judge";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
-import type { Database } from "../supabase/database.types";
+import type { Bundle, ExamLanguage, FollowupKind } from "../db-enums";
 import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline } from "../rules";
 import type { WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
 import { isPositiveInt } from "../ids";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 /** 확인 답 한 칸의 글 상한 (터무니없이 큰 글은 받지 않는다). */
 export const MAX_FOLLOWUP_CHARS = 5_000;

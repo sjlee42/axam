@@ -1,5 +1,5 @@
 // S2 확인 질문 샘플 검토 (FRD 5절 "확인 질문 샘플 검토", 8절 "확인 질문 생성 실패"). next/*·server-only에 기대지 않는다.
-// DB는 SamplesRepo, AI는 deps로 받는다. 읽기는 read.ts, 쓰기는 write/followup-samples.ts.
+// DB는 SamplesRepo, AI는 deps로 받는다. 읽기는 read/followup-samples.ts, 쓰기는 write/followup-samples.ts.
 //
 // [샘플 만들기] (소문항마다 버튼 한 번에 한 묶음)
 //   ① 마지막 점검 회차의 정보 모음(허용 질문만으로 받을 수 있는 답)으로 예시 답안을 최대 3개 만든다 (Claude 한 번, purpose leak_check).
@@ -15,17 +15,14 @@
 //   - 작성 중·점검 중에만 (DB 잠금과 같다). 소문항마다 공통 질문은 S1 한도(SETUP_LIMITS.followupsPerSubquestion)까지.
 import type { AiCallScope } from "../ai/claude";
 import type { ExampleAnswerInput, ExampleAnswerResult } from "../exam-ai/example-answer";
-import type { FollowupInput, FollowupKind, FollowupResult } from "../exam-ai/followup";
+import type { FollowupInput, FollowupResult } from "../exam-ai/followup";
 import type { BundleRules } from "../exam-ai/judge";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import { isPositiveInt } from "../ids";
 import { splitSentences } from "../sentences";
-import type { Database } from "../supabase/database.types";
+import type { Bundle, ExamStatus, FollowupKind } from "../db-enums";
 import { buildLeakCheckView, type LeakSubSource } from "./leak-check-core";
 import { SETUP_LIMITS as L } from "./setup-core";
-
-type Bundle = Database["public"]["Enums"]["bundle"];
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
 export type FollowupSampleRow = { id: number; subquestionId: number; kind: FollowupKind; body: string; isCommon: boolean };
 

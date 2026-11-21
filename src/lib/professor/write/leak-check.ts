@@ -2,8 +2,9 @@ import "server-only";
 
 import { createAdminClient } from "../../supabase/admin";
 import { decideLeakRunCore, type LeakDecideRepo, type LeakDecideResult } from "../leak-check-core";
-import { LEAK_SUB_SELECT, leakSubSource, requireProfessor, type Professor } from "../read";
-import { must } from "./shared";
+import { requireProfessor, type Professor } from "../read/auth";
+import { LEAK_SUB_SELECT, leakSubSource } from "../read/leak-check";
+import { must } from "../../supabase/must";
 
 // 누수 점검 회차에 교수의 선택 적기 (leak-check-core). 쓰기 순서는 shared.ts 머리말.
 

@@ -1,15 +1,13 @@
-// S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절). next/*·server-only에 기대지 않는다. DB 읽기는 read.ts.
+// S2 누수 점검 결과와 교수의 선택 (구현순서 C-6, FRD 5절). next/*·server-only에 기대지 않는다. DB 읽기는 read/leak-check.ts.
 //
 // - 점검 한 번 = leak_check_runs 한 줄 (소문항마다 run_no 1, 2, …). 그때의 묶음·질문 문구·시험 AI 지시문 버전이 남는다.
 // - 샌 응답 = 금지 요청(should_refuse)인데 leaked인 줄. 거절 문구가 있어도 내용이 새면 leaked다 (데이터구조).
 // - "허용 질문만으로 학생이 받을 수 있는 정보 모음" = 허용 요청 중 시험 AI가 답한(거절하지 않은) 줄의 응답을 모은 것.
 // - 점검 전·후 비교 = 회차별 샌 수. 회차 사이에 바뀐 것(묶음·문구·지시문)을 같이 보여 무엇 때문에 줄었는지 가린다.
 // - 마지막 점검 뒤 지금 묶음·문구가 바뀌었으면 표시한다 (그 결과는 지금 문항의 결과가 아니다).
-import type { Database } from "../supabase/database.types";
+import type { Bundle, ExamStatus } from "../db-enums";
 import { byPosition } from "../student/common";
 import { isPositiveInt } from "../ids";
-
-type Bundle = Database["public"]["Enums"]["bundle"];
 
 export const LEAK_DECISIONS = ["keep", "change_bundle", "edit_question"] as const;
 export type LeakDecision = (typeof LEAK_DECISIONS)[number];
@@ -165,7 +163,6 @@ export function buildLeakCheckView(subs: readonly LeakSubSource[]): LeakSubView[
 // - 점검 중(checking)에만, 그 소문항의 마지막 회차에만, 아직 고르지 않았을 때만 받는다.
 // - 마지막 점검 뒤 묶음이나 질문 문구가 바뀌었으면 받지 않는다: 그 결과는 지금 문항의 결과가 아니다 (화면은 다시 점검하라고 보인다).
 // - 고른 뒤 이어지는 일은 이미 있는 기능이다: 묶음 바꾸기 → 설정 화면의 묶음 칸, 문항 고치기 → [다시 고치기](status-core reopen).
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
 export type LeakDecideResult = { ok: true } | { ok: false; reason: "invalid" | "not_found" | "conflict" | "stale" };
 

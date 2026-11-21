@@ -6,26 +6,24 @@ import { createClaudeCall } from "../../ai/server";
 import { TRANSCRIBE_BATCH_PAGES, transcribeBatch } from "../../exam-ai/transcribe";
 import { CONVERT_LEASE_SECONDS } from "../../rules";
 import { createAdminClient } from "../../supabase/admin";
+import { convertMaterialCore, MaterialLockedError, type ConvertRepo, type ConvertResult } from "../material-convert-core";
 import {
-  convertMaterialCore,
   deleteMaterialCore,
-  MaterialLockedError,
   MATERIALS_BUCKET,
   parseSourceType,
   prepareUploadCore,
   registerMaterialCore,
-  type ConvertRepo,
-  type ConvertResult,
   type MaterialKind,
   type MaterialsRepo,
   type PrepareResult,
   type RegisterResult,
 } from "../materials-core";
 import { countPdfPages, openPdf } from "../pdf-pages";
-import { requireProfessor, type Professor } from "../read";
-import { findVisibleExam, isContentLocked, must } from "./shared";
+import { requireProfessor, type Professor } from "../read/auth";
+import { findVisibleExam, isContentLocked } from "./shared";
+import { must } from "../../supabase/must";
 
-// 근거 자료(강의자료) 올리기·지우기·글자로 옮기기 (materials-core). 쓰기 순서는 shared.ts 머리말.
+// 근거 자료(강의자료) 올리기·지우기·글자로 옮기기 (materials-core·material-convert-core). 쓰기 순서는 shared.ts 머리말.
 
 /** Storage 목록 한 번에 읽는 줄 수 (시험 합계 300쪽·자료 수 상한보다 넉넉하다). */
 const STORAGE_LIST_LIMIT = 1000;

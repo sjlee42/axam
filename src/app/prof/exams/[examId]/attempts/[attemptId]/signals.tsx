@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import type { DirectAsk, DirectAskReason } from "@/lib/professor/direct-ask-core";
-import type { SheetClues } from "@/lib/professor/read";
+import type { SheetClues } from "@/lib/professor/read/answer-sheet-clues";
 import type { PageRef, SentenceSignal } from "@/lib/professor/signals-core";
 
 import { markDirectAskAction, writeDirectAskResultAction } from "../../../../actions";

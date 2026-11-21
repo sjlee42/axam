@@ -1,18 +1,18 @@
 import "server-only";
 
 import { createClaudeCall } from "../ai/server";
-import { runAttemptTranslation } from "../attempt-translation";
-import { examGlossary } from "../attempt-translation-repo";
+import { runAttemptTranslation } from "../translation/attempt";
+import { examGlossary } from "../translation/attempt-repo";
 import { generateFollowupQuestion } from "../exam-ai/followup";
 import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
 import type { MaterialDoc } from "../exam-ai/materials";
 import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
-import { translateSentences } from "../exam-ai/translate";
+import { translateSentences } from "../exam-ai/translate-answer";
 import { ANSWER_TRANSLATION_PROMPT } from "../exam-ai/translate-prompt";
 import { isForeignLanguage } from "../languages";
 import { createAdminClient } from "../supabase/admin";
-import type { Database } from "../supabase/database.types";
+import type { ExamLanguage } from "../db-enums";
 import {
   buildExamView,
   chooseLanguageCore,
@@ -45,8 +45,6 @@ import { createTranslationCheckRepo } from "./translation-repo";
 // 학생 화면이 읽는 표는 데이터구조 "서버 코드가 꼭 지킬 규칙" 2번의 목록뿐이다
 // (판정·하이라이트·점수·번역문·sentences.is_human_part는 읽지 않는다).
 // 상태는 change_attempt_status로만 바꾼다 (서버 규칙 8).
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export type { StudentExamView, WriteResult } from "./exam-core";
 

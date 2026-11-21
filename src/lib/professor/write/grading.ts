@@ -5,9 +5,10 @@ import { isPositiveInt } from "../../ids";
 import { confidenceRow, recordConfidenceCore, type ConfidenceRepo, type ConfidenceResult } from "../confidence-core";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "../direct-ask-core";
 import { readyRow, saveScoreCore, startGradingCore, type GradingRepo, type GradingWriteResult } from "../grading-core";
-import { requireProfessor, type Professor } from "../read";
+import { requireProfessor, type Professor } from "../read/auth";
 import { sumPoints } from "../sheet-core";
-import { endedAtNotBefore, must, UNIQUE_VIOLATION } from "./shared";
+import { endedAtNotBefore, UNIQUE_VIOLATION } from "./shared";
+import { must } from "../../supabase/must";
 
 // 답안지 채점: 점수·채점 시간(grading-core), 확신 전·후(confidence-core), 직접 물어보기(direct-ask-core), 점수 CSV의 실명.
 // 쓰기 순서는 shared.ts 머리말.

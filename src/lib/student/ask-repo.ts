@@ -3,8 +3,9 @@
 // 이것은 시험 AI에게 보내려고 읽고, 학생 화면(브라우저)으로는 나가지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Bundle, BundleRules, PriorTurn } from "../exam-ai/judge";
-import { listMaterialHeads, loadMaterialPages } from "../materials-repo";
+import type { BundleRules, PriorTurn } from "../exam-ai/judge";
+import type { Bundle } from "../db-enums";
+import { listMaterialHeads, loadMaterialPages } from "../materials/repo";
 import { attemptDeadline } from "../rules";
 import type { Database } from "../supabase/database.types";
 import type { AskRepo, RefusalRepo } from "./ask-core";

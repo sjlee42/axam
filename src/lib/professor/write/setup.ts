@@ -6,7 +6,8 @@ import { CURRENT_RUBRIC_SPLIT_PROMPT } from "../../exam-ai/rubric-split-prompt";
 import { parseExamCode } from "../../exam-code";
 import { isPositiveInt } from "../../ids";
 import { createAdminClient } from "../../supabase/admin";
-import { loadSetupDoc, requireProfessor, type Professor } from "../read";
+import { requireProfessor, type Professor } from "../read/auth";
+import { loadSetupDoc } from "../read/setup";
 import { splitRubricCore, type RubricSplitResult } from "../rubric-split-core";
 import {
   classifySetupError,
@@ -19,7 +20,8 @@ import {
   type SetupRepo,
   type SetupSaveResult,
 } from "../setup-core";
-import { findVisibleExam, isExamCodeTaken, must } from "./shared";
+import { findVisibleExam, isExamCodeTaken } from "./shared";
+import { must } from "../../supabase/must";
 
 // 시험 만들기·시험ID·S1 설정 저장·[AI로 나누기] (setup-core, rubric-split-core). 쓰기 순서는 shared.ts 머리말.
 

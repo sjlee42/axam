@@ -1,18 +1,16 @@
 // 답안지의 [번역 만들기]와 [다시 번역] (구현순서 C-5-5·C-5-7). next/*·server-only에 기대지 않는다. DB 확인은 repo, 번역은 translate로 받는다.
 //
 // - 끝난(완료) 외국어 응시에서 번역이 빠진 문장만 옮긴다 (번역 확인 단계에서 AI가 실패했거나 마감으로 건너뛴 응시).
-// - 번역 확인(학생에게 묻기)은 하지 않는다. 옮기는 일은 학생 번역 확인과 같은 조립(lib/attempt-translation.ts)이 한다.
+// - 번역 확인(학생에게 묻기)은 하지 않는다. 옮기는 일은 학생 번역 확인과 같은 조립(lib/translation/attempt.ts)이 한다.
 // - 응시가 교수에게 보이는지(그 시험의 응시인지) 먼저 확인한다. 안 보이면 없는 응시와 같이 not_found.
 // - 한국어 응시는 할 일이 없어 0건으로 돌려준다.
 import type { AiCallScope } from "../ai/claude";
-import type { AttemptTranslationRepo, AttemptTranslationResult } from "../attempt-translation-core";
+import type { AttemptTranslationRepo, AttemptTranslationResult } from "../translation/attempt-core";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
-import type { SentencesInput, SentencesResult } from "../exam-ai/translate";
+import type { SentencesInput, SentencesResult } from "../exam-ai/translate-answer";
 import { isPositiveInt } from "../ids";
 import { isForeignLanguage } from "../languages";
-import type { Database } from "../supabase/database.types";
-
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
+import type { AttemptStatus } from "../db-enums";
 
 export type SheetTranslationRepo = {
   /** 교수의 로그인 정보로 보이는, 그 시험의 응시 상태. 안 보이면 null. */

@@ -9,15 +9,13 @@
 import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
 import { servedModel, type AiCallScope, type AiFailure, type ClaudeRequest, type ClaudeResult } from "../ai/claude";
-import type { Database } from "../supabase/database.types";
+import type { ExamLanguage } from "../db-enums";
 import type { ExamAiPrompt } from "./prompt";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 /** 보통 (req) => callClaude(req, { client, log }). 테스트는 가짜를 넣는다. */
 export type CallFn = (req: ClaudeRequest) => Promise<ClaudeResult>;
 
-/** 지시문에 "학생 응시 언어: …"로 적는 이름. 번역 함수는 옮길 글자(간체)까지 정해야 해서 따로 둔다 (translate.ts). */
+/** 지시문에 "학생 응시 언어: …"로 적는 이름. 번역 함수는 옮길 글자(간체)까지 정해야 해서 따로 둔다 (translate-shared.ts). */
 export const LANGUAGE_NAME: Record<ExamLanguage, string> = { ko: "한국어", en: "English", zh: "中文" };
 
 // ── 지시문 표시 막기 ─────────────────────────────────────────────────────────

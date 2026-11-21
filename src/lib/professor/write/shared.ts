@@ -1,27 +1,15 @@
 import "server-only";
 
-import type { Database } from "../../supabase/database.types";
-import type { Professor } from "../read";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
+import type { ExamStatus } from "../../db-enums";
+import { must } from "../../supabase/must";
+import type { Professor } from "../read/auth";
 
 // 교수 쓰기 (서버 열쇠를 쓰는 두 곳 중 하나, 서버 규칙 5). 기능마다 write/<기능>.ts 한 파일, 짝이 되는 판단은 ../<기능>-core.ts.
 // 순서는 늘 같다 (서버 규칙 4): requireProfessor() → 대상 줄이 교수의 로그인 정보로 보이는지 확인 → 보이면 서버 열쇠로 쓴다.
 // 보이지 않으면 'not_found'로 돌려준다 (다른 교수의 시험인지 없는 줄인지 구분해 알려 주지 않는다).
 // 상태는 change_exam_status·change_attempt_status로만 바꾼다 (서버 규칙 8).
 //
-// 이 파일은 write/*가 같이 쓰는 작은 도우미다: DB 응답 풀기, 시험 상태 읽기, DB 예외 판별.
-
-/** Supabase 응답 (성공이면 error가 null, 실패면 data가 null). Storage 응답도 같은 꼴이다. */
-type DbResult = { data: unknown; error: { message: string } | null };
-/** 성공 쪽의 data 타입 (maybeSingle이면 null을 포함한다). */
-type OkData<R> = R extends { error: null; data: infer T } ? T : never;
-
-/** 실패면 예외를 그대로 던지고(toError를 주면 바꿔서), 성공이면 data를 돌려준다. */
-export function must<R extends DbResult>(result: R, toError?: (error: { message: string }) => Error): OkData<R> {
-  if (result.error) throw toError ? toError(result.error) : result.error;
-  return result.data as OkData<R>;
-}
+// 이 파일은 write/*가 같이 쓰는 작은 도우미다: 시험 상태 읽기, DB 예외 판별. DB 응답 풀기(must)는 supabase/must.ts.
 
 /** 시험 상태. 교수의 로그인 정보로 읽으므로 RLS가 자기 시험만 보여 준다 (남의 시험·없는 시험이면 null). */
 export async function findVisibleExam(db: Professor["client"], examId: number): Promise<{ status: ExamStatus } | null> {

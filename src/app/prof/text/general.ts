@@ -1,4 +1,4 @@
-import type { Database } from "@/lib/supabase/database.types";
+import type { AttemptStatus, ExamLanguage, ExamStatus } from "@/lib/db-enums";
 
 /** 로그인·시험 목록·학생 목록 같이 여러 화면이 쓰는 글. */
 export const generalText = {
@@ -25,7 +25,7 @@ export const generalText = {
     open: "응시 중",
     grading: "채점 중",
     graded: "채점 완료",
-  } satisfies Record<Database["public"]["Enums"]["exam_status"], string>,
+  } satisfies Record<ExamStatus, string>,
 
   rosterTitle: "학생 목록",
   noAttempts: "아직 들어온 학생이 없습니다.",
@@ -40,8 +40,8 @@ export const generalText = {
     followup: "확인 질문 중",
     translation_check: "번역 확인 중",
     completed: "완료",
-  } satisfies Record<Database["public"]["Enums"]["attempt_status"], string>,
-  language: { ko: "한국어", en: "영어", zh: "중국어" } satisfies Record<Database["public"]["Enums"]["exam_language"], string>,
+  } satisfies Record<AttemptStatus, string>,
+  language: { ko: "한국어", en: "영어", zh: "중국어" } satisfies Record<ExamLanguage, string>,
   question: (n: number) => `문항 ${n}`,
   subquestion: (n: number) => `소문항 ${n}`,
   rubricTitle: "채점 기준",

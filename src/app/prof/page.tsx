@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { listMyExams } from "@/lib/professor/read";
+import { listMyExams } from "@/lib/professor/read/exams";
 
 import { ProfBar, ProfLoading, professorOrProblem } from "./parts";
 import { profText } from "./text";

@@ -1,4 +1,5 @@
-import { BUNDLES, type Bundle, type Rulebook } from "@/lib/professor/setup-core";
+import { BUNDLES, type Rulebook } from "@/lib/professor/setup-core";
+import type { Bundle } from "@/lib/db-enums";
 
 import { profText } from "../../../text";
 

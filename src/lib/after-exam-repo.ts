@@ -3,7 +3,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AfterExamAnswer, AfterExamRepo } from "./after-exam-core";
-import type { Bundle, BundleRules } from "./exam-ai/judge";
+import type { BundleRules } from "./exam-ai/judge";
+import type { Bundle } from "./db-enums";
 import { latestByKey } from "./latest";
 import type { Database } from "./supabase/database.types";
 

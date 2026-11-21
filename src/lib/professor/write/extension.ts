@@ -2,8 +2,9 @@ import "server-only";
 
 import { createAdminClient } from "../../supabase/admin";
 import { addTimeExtensionsCore, type ExtensionRepo, type ExtensionResult } from "../extension-core";
-import { requireProfessor, type Professor } from "../read";
-import { findVisibleExam, must, TIME_EXTENSION_REFUSED } from "./shared";
+import { requireProfessor, type Professor } from "../read/auth";
+import { findVisibleExam, TIME_EXTENSION_REFUSED } from "./shared";
+import { must } from "../../supabase/must";
 
 // 학생별 시간 연장 (extension-core). 쓰기 순서는 shared.ts 머리말.
 

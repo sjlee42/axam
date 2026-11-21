@@ -1,7 +1,7 @@
 // 응시의 핵심 로직 (구현순서 B-2). DB는 ExamRepo로 받는다: 앱은 exam-repo.ts(서버 열쇠), 테스트는 가짜.
 // 세션은 쿠키에서 꺼낸 것만 받는다 (서버 규칙 1). 요청에서 오는 번호는 소문항 번호뿐이고, 답안 칸은 (응시, 소문항)으로 찾는다.
 // 요청 값은 브라우저에서 온 것이라 모양부터 확인한다 (Server Action은 누구나 보낼 수 있는 POST다).
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, Bundle, ExamLanguage } from "../db-enums";
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { MaterialUnit } from "../exam-ai/materials";
 import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline, remainingSeconds } from "../rules";
@@ -10,9 +10,6 @@ import type { StudentSession } from "./session-core";
 import { isPositiveInt } from "../ids";
 import { isForeignLanguage, type ForeignLanguage } from "../languages";
 
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
-type Bundle = Database["public"]["Enums"]["bundle"];
 type Translated = Partial<Record<ForeignLanguage, string>>;
 
 /** 답안 한 칸의 글 상한. 분량 제한(예: 400자)은 경고만 하지만, 터무니없이 큰 글은 받지 않는다. */

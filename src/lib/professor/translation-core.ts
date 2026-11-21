@@ -6,20 +6,19 @@
 // - 언어마다 한 시험의 항목 전부를 한 번에 옮긴다 (같은 낱말이 항목마다 다르게 옮겨지지 않게). 영어·중국어는 동시에.
 // - 이미 있는 번역은 덮어쓰지 않는다. 빠진 것이 있는 언어만 다시 옮기고, 빠진 줄만 넣는다 (멈췄다 다시 눌러도 된다).
 // - 개념어 대응표: 시험에 아직 없으면 먼저 근거 자료에서 한 번 뽑아 저장하고(exam_glossaries), 문항 번역에 넘긴다.
-//   한 번 뽑은 표를 계속 쓴다 (답안 번역·역번역·메모 번역도 같은 표, attempt-translation-repo). 뽑기에 실패하면 문항 번역도 하지 않는다:
+//   한 번 뽑은 표를 계속 쓴다 (답안 번역·역번역·메모 번역도 같은 표, translation/attempt-repo). 뽑기에 실패하면 문항 번역도 하지 않는다:
 //   표 없이 옮긴 문항과 표로 옮긴 답안이 어긋나지 않게. 근거 자료가 없는 시험은 부르지 않고 빈 표를 저장한다.
 //   뽑기는 30초를 넘으므로 긴 시간 제한으로 부른다 (rules.ts GLOSSARY_TIMEOUT_MS, 부르는 쪽 write/translation.ts). 다시 부르지 않는다 (서버 액션 300초 안).
 import type { AiCallScope } from "../ai/claude";
-import type { ContentInput, ContentItem, ContentResult, GlossaryInput, GlossaryResult, GlossaryRow } from "../exam-ai/translate";
+import type { GlossaryInput, GlossaryResult, GlossaryRow } from "../exam-ai/translate-glossary";
 import type { MaterialDoc } from "../exam-ai/judge";
-import { composeScopeGuide, scopeGuideItems } from "../exam-ai/translate";
+import { composeScopeGuide, scopeGuideItems, type ContentInput, type ContentItem, type ContentResult } from "../exam-ai/translate-content";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
-import type { Database } from "../supabase/database.types";
+import type { ExamStatus } from "../db-enums";
 import type { Rulebook, SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
 import { FOREIGN_LANGUAGES, type ForeignLanguage } from "../languages";
 
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
 type Part = "passage" | "prompt" | "scope_guide" | "followup_sample";
 
 /** content_translations 한 줄. 대상은 셋 중 하나만 채운다 (DB 검사와 같다). */

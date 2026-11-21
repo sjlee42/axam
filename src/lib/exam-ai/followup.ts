@@ -9,13 +9,9 @@
 // 질문 유형은 규칙표의 followup_kinds 안에서만 고른다. A 묶음은 규칙표에 있어도 조건 변화를 쓰지 않는다.
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
-import type { Database } from "../supabase/database.types";
+import type { Bundle, ExamLanguage, FollowupKind } from "../db-enums";
 import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
 import type { ExamAiPrompt } from "./prompt";
-
-export type FollowupKind = Database["public"]["Enums"]["followup_kind"];
-type Bundle = Database["public"]["Enums"]["bundle"];
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export type FollowupInput = {
   /** 지시문 (followup-prompt.ts). 버전이 ai_calls에 남는다. */

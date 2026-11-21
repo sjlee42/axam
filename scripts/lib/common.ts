@@ -4,9 +4,10 @@ import { createClient } from "@supabase/supabase-js";
 
 import type { ClaudeDeps, ClaudeRequest, ClaudeResult } from "../../src/lib/ai/claude";
 import { createAiCallLogger, createAnthropicClient, type ClaudeCall } from "../../src/lib/ai/client";
-import type { Bundle, BundleRules, MaterialDoc } from "../../src/lib/exam-ai/judge";
-import { loadMaterialDocs } from "../../src/lib/materials-repo";
+import type { BundleRules, MaterialDoc } from "../../src/lib/exam-ai/judge";
+import { loadMaterialDocs } from "../../src/lib/materials/repo";
 import type { Database } from "../../src/lib/supabase/database.types";
+import type { Bundle, ExamStatus } from "../../src/lib/db-enums";
 
 /** seed.sql이 만든 개발용 시드 시험의 제목. 시험 번호를 주지 않은 스크립트는 이 시험을 쓴다. */
 export const SEED_TITLE = "[개발] 시범 시험 (대체 문항: 페이브릿지)";
@@ -90,7 +91,7 @@ export function usageOf(r: ClaudeResult | null): CallUsage {
 export type ExamRow = {
   id: number;
   title: string;
-  status: Database["public"]["Enums"]["exam_status"];
+  status: ExamStatus;
   rules: Partial<Record<Bundle, BundleRules>>;
 };
 
@@ -104,7 +105,7 @@ export async function loadExamRow(db: Db, examId: number | null): Promise<ExamRo
   return { id: exam.id, title: exam.title, status: exam.status, rules: (exam.rulebooks as unknown as { rules: Partial<Record<Bundle, BundleRules>> }).rules };
 }
 
-/** 근거 자료의 쪽 글자 (앱의 lib/materials-repo와 같은 함수). 자료 전체라 필요한 스크립트만 부른다. 하나도 없으면 멈춘다. */
+/** 근거 자료의 쪽 글자 (앱의 lib/materials/repo와 같은 함수). 자료 전체라 필요한 스크립트만 부른다. 하나도 없으면 멈춘다. */
 export async function loadMaterials(db: Db, examId: number): Promise<MaterialDoc[]> {
   const docs = await loadMaterialDocs(db, examId);
   if (docs.length === 0) throw new Error(`exam ${examId} has no materials (seed exam: scripts/dev_upload_material.ts)`);

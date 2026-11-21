@@ -20,9 +20,7 @@ import {
 } from "@/lib/student/exam";
 import type { EnterFailure } from "@/lib/student/session-core";
 import { enterExam, StudentSessionError, type SessionProblem } from "@/lib/student/session";
-import type { Database } from "@/lib/supabase/database.types";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
+import type { ExamLanguage } from "@/lib/db-enums";
 
 export type ActionResult = WriteResult | { ok: false; reason: SessionProblem };
 /** 틀렸을 때 넣은 값을 돌려준다 (폼이 비워지므로 다시 채운다). */

@@ -1,5 +1,5 @@
 // 답안지의 신호: 확인 답 일치(C-5-4)와 하이라이트 3종(C-5-6). FRD 9절 "학생 목록"·"답안지 하이라이트"·"확인 답 일치".
-// next/*·server-only에 기대지 않는다. DB 읽기는 read.ts. 판정·하이라이트를 만드는 쪽은 시험 뒤 일괄 처리(after-exam-core)다.
+// next/*·server-only에 기대지 않는다. DB 읽기는 read/answer-sheet-clues.ts·read/exams.ts. 판정·하이라이트를 만드는 쪽은 시험 뒤 일괄 처리(after-exam-core)다.
 //
 // - 확인 답 일치는 확인 질문마다 가장 최근 판정 줄이다 (followup_verdicts는 쌓기만, 다시 돌리면 새 줄).
 // - 기준 관련 문장·AI 답을 옮긴 문장은 highlights 표에서, "아직 만들어지지 않음"은 highlight_runs에 줄이 없는 칸이다.

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ProfessorAuthError, requireProfessor, type Professor } from "@/lib/professor/read";
+import { ProfessorAuthError, requireProfessor, type Professor } from "@/lib/professor/read/auth";
 
 import { logoutAction } from "./actions";
 import { profText } from "./text";

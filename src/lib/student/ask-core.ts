@@ -5,7 +5,8 @@
 //   ② 판정 함수(A-2): 허용 판별과 답변 또는 거절
 //   ③ 응답이 왔을 때 마감이 지났으면(여유 없이) 남기지도 보여 주지도 않는다 (데이터구조 "응답을 기다리던 AI 질문")
 //   ④ 대화 줄 남기기. 동시에 온 질문은 DB가 답안 칸을 잠가 마지막으로 막는다 (서버 규칙 9)
-import type { BundleRules, Bundle, JudgeInput, JudgeResult, JudgeScope, PageRef, PriorTurn } from "../exam-ai/judge";
+import type { BundleRules, JudgeInput, JudgeResult, JudgeScope, PageRef, PriorTurn } from "../exam-ai/judge";
+import type { Bundle } from "../db-enums";
 import type { MaterialDoc, MaterialUnit } from "../exam-ai/materials";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import { AI_ASK_LEASE_SECONDS, isPastDeadline, maxAiTurns } from "../rules";

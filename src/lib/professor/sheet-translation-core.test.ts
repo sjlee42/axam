@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { AttemptTranslationRepo, AttemptTranslationResult } from "../attempt-translation-core";
-import type { SentencesInput, SentencesResult } from "../exam-ai/translate";
+import type { AttemptTranslationRepo, AttemptTranslationResult } from "../translation/attempt-core";
+import type { SentencesInput, SentencesResult } from "../exam-ai/translate-answer";
 import { retranslateSentenceCore, translateSheetCore, type RetranslateRepo, type SheetTranslationRepo } from "./sheet-translation-core";
 
 function setup(status: Awaited<ReturnType<SheetTranslationRepo["findAttemptStatus"]>>, result: AttemptTranslationResult) {

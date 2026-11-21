@@ -6,13 +6,10 @@
 // - 작성 중 저장은 덜 쓴 것(빈 칸, 묶음 안 고름)도 받는다. 교수가 여러 번에 나눠 쓴다. 다 썼는지는 missingForSelection이 따로 본다.
 //   타입·길이·범위가 맞지 않는 값만 저장을 막는다.
 import type { BundleRules } from "../exam-ai/judge";
-import type { Database } from "../supabase/database.types";
+import type { Bundle, ExamStatus, FollowupKind } from "../db-enums";
 import { parseExamCode } from "../exam-code";
 import { isPositiveInt } from "../ids";
 
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-export type Bundle = Database["public"]["Enums"]["bundle"];
-export type FollowupKind = Database["public"]["Enums"]["followup_kind"];
 export type Rulebook = Record<Bundle, BundleRules>;
 
 export const BUNDLES: readonly Bundle[] = ["A", "B", "C", "D"];

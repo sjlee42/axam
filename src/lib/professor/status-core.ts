@@ -9,14 +9,10 @@
 // - [응시 닫기]는 아직 끝나지 않은 응시(응시 중·확인 질문 중·번역 확인)를 끝까지 넘긴다(구현순서 C-2). 마감은 학생의 다음 요청이 와야
 //   처리되므로, 노트북을 닫은 학생의 응시가 그대로 남으면 채점할 수 없다(점수는 응시가 완료일 때만).
 //   이미 채점 중인 시험에서 다시 누르면 남은 응시만 마저 끝낸다 (중간에 멈췄을 때).
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamLanguage, ExamStatus } from "../db-enums";
 import { missingForSelection, type Missing, type Rulebook, type SetupDoc } from "./setup-core";
 import { isPositiveInt } from "../ids";
 import { FOREIGN_LANGUAGES, isForeignLanguage, type ForeignLanguage } from "../languages";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 export const EXAM_ACTIONS = {
   select_done: { from: "draft", to: "checking" },

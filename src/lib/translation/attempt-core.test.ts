@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { translateAttemptCore, type AnswerSentences, type AttemptTranslationDeps, type AttemptTranslationRepo } from "./attempt-translation-core";
-import type { ExamAiPrompt } from "./exam-ai/prompt";
-import type { BackInput, CheckInput, GlossaryTerm, SentencesInput } from "./exam-ai/translate";
+import { translateAttemptCore, type AnswerSentences, type AttemptTranslationDeps, type AttemptTranslationRepo } from "./attempt-core";
+import type { ExamAiPrompt } from "../exam-ai/prompt";
+import type { BackInput, CheckInput, SentencesInput } from "../exam-ai/translate-answer";
+import type { GlossaryTerm } from "../exam-ai/translate-shared";
 
 const p = (version: string): ExamAiPrompt => ({ version, text: "x", effort: "low", maxTokens: 100 });
 const prompts = { answer: p("a"), back: p("b"), check: p("c") };

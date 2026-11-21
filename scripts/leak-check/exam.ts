@@ -1,7 +1,7 @@
 // 누수 점검·3단 비교·시험 AI 견본 스크립트가 시험 하나를 읽는다 (서버 열쇠). 앱의 ask-repo가 학생 질문 때 읽는 것과 같은 모양으로 만든다.
-import type { Bundle, BundleRules, JudgeInput, MaterialDoc } from "../../src/lib/exam-ai/judge";
+import type { BundleRules, JudgeInput, MaterialDoc } from "../../src/lib/exam-ai/judge";
 import { byPosition } from "../../src/lib/student/common";
-import type { Database } from "../../src/lib/supabase/database.types";
+import type { Bundle, ExamStatus } from "../../src/lib/db-enums";
 import { loadExamRow, loadMaterials, type Db } from "../lib/common";
 
 export type ExamSub = {
@@ -19,7 +19,7 @@ export type ExamSub = {
 export type LoadedExam = {
   id: number;
   title: string;
-  status: Database["public"]["Enums"]["exam_status"];
+  status: ExamStatus;
   /** 소문항 전부, 문항·소문항 순서대로. */
   subs: ExamSub[];
   examForbidden: JudgeInput["examForbidden"];

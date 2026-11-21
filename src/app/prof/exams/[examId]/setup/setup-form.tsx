@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 
 import { missingForSelection, parseSetupDoc, SETUP_LIMITS as L, type Rulebook, type SetupDoc } from "@/lib/professor/setup-core";
-import type { Database } from "@/lib/supabase/database.types";
+import type { ExamStatus } from "@/lib/db-enums";
 
 import { saveExamSetupAction, type SetupActionResult } from "../../../actions";
 import { profText } from "../../../text";
@@ -13,8 +13,6 @@ import { emptyQuestion, emptySub, fromForm, intOk, move, toForm, type DocF } fro
 import { StatusPanel } from "./status-panel";
 import { Subquestion } from "./subquestion";
 import { useSetupSession } from "./use-setup-session";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
 
 export function SetupForm({
   examId,

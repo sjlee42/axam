@@ -13,12 +13,10 @@
 // 인용은 번호로만 주고받는다. 문장 글은 화면이 sentences에서 그대로 보여 준다.
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
-import type { Database } from "../supabase/database.types";
+import type { Bundle } from "../db-enums";
 import { splitSentences } from "../sentences";
 import { callStructured, guardTags, type CallFn } from "./common";
 import type { ExamAiPrompt } from "./prompt";
-
-type Bundle = Database["public"]["Enums"]["bundle"];
 
 // ── 1. 기준 관련 문장 + 사람의 몫 ────────────────────────────────────────────
 

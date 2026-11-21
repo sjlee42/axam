@@ -12,12 +12,9 @@
 // - DB 트리거(time_extensions_check)도 같은 두 가지(제출 전, 합 0 이상)를 응시 줄을 잠그고 확인한다.
 //   확인과 넣기 사이에 제출되거나 다른 연장이 들어와 DB가 거절하면, 한 번 더 읽어 같은 실패 이유로 알린다.
 // - 학생 화면은 따로 알리지 않는다: 타이머가 0이 되면 시간 끝 제출을 부르고, 서버가 아직 마감 전이라고 거절하면 남은 시간을 다시 받는다.
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamStatus } from "../db-enums";
 import { extensionTotalSeconds } from "../rules";
 import { isPositiveInt } from "../ids";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 
 /** 한 번에 늘리거나 줄일 수 있는 분. */
 export const EXTENSION_MAX_MINUTES = 120;

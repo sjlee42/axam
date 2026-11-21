@@ -1,6 +1,7 @@
 "use client";
 
-import { FOLLOWUP_KINDS, SETUP_LIMITS as L, type FollowupKind, type Rulebook } from "@/lib/professor/setup-core";
+import { FOLLOWUP_KINDS, SETUP_LIMITS as L, type Rulebook } from "@/lib/professor/setup-core";
+import type { FollowupKind } from "@/lib/db-enums";
 
 import { profText } from "../../../text";
 import { BundlePicker } from "./bundle-picker";

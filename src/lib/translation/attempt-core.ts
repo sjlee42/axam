@@ -10,14 +10,13 @@
 // - 원문은 고치지 않는다. 번역문은 sentence_translations에 따로 쌓는다.
 // - 개념어 대응표: 시험의 표(exam_glossaries, [번역 만들기] 때 뽑은 것)를 번역·역번역에 넘긴다. 표가 없는 시험은 빈 표로 옮긴다.
 //   번역이 돌려주는 개념어 짝(이 칸에서 대응표 용어로 옮긴 말)은 translation_terms에 쌓는다 (번역 확인 화면·교수 답안지).
-import type { AiCallScope } from "./ai/claude";
-import { retry } from "./exam-ai/common";
-import type { ExamAiPrompt } from "./exam-ai/prompt";
-import type { BackInput, BackResult, CheckInput, CheckResult, GlossaryTerm, SentencesInput, SentencesResult } from "./exam-ai/translate";
-import { isForeignLanguage, type ForeignLanguage } from "./languages";
-import type { Database } from "./supabase/database.types";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
+import type { AiCallScope } from "../ai/claude";
+import { retry } from "../exam-ai/common";
+import type { ExamAiPrompt } from "../exam-ai/prompt";
+import type { BackInput, BackResult, CheckInput, CheckResult, SentencesInput, SentencesResult } from "../exam-ai/translate-answer";
+import type { GlossaryTerm } from "../exam-ai/translate-shared";
+import { isForeignLanguage, type ForeignLanguage } from "../languages";
+import type { ExamLanguage } from "../db-enums";
 
 export type SentenceRow = {
   id: number;

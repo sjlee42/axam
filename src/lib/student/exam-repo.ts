@@ -5,12 +5,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
+import type { Bundle } from "../db-enums";
 import { materialTitle, materialUnit } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
 import type { SubmitRepo } from "./submit-core";
 
 type Db = SupabaseClient<Database>;
-type Bundle = Database["public"]["Enums"]["bundle"];
 
 function fail(what: string, error: { message: string }): never {
   throw new Error(`${what} failed: ${error.message}`);

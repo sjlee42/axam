@@ -1,4 +1,5 @@
-import { SETUP_LIMITS as L, SUBQUESTION_DEFAULTS, type Bundle, type FollowupKind, type SetupDoc } from "@/lib/professor/setup-core";
+import { SETUP_LIMITS as L, SUBQUESTION_DEFAULTS, type SetupDoc } from "@/lib/professor/setup-core";
+import type { Bundle, FollowupKind } from "@/lib/db-enums";
 import type { RubricSuggestion } from "@/lib/professor/rubric-split-core";
 
 // 화면이 들고 있는 모양: 숫자 칸은 입력 중인 글 그대로(빈 칸, "1." 등), 줄마다 React용 key.

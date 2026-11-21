@@ -15,8 +15,10 @@ import {
   type SampleSubContext,
   type SamplesRepo,
 } from "../followup-samples-core";
-import { LEAK_SUB_SELECT, leakSubSource, requireProfessor, type Professor } from "../read";
-import { isContentLocked, must } from "./shared";
+import { requireProfessor, type Professor } from "../read/auth";
+import { LEAK_SUB_SELECT, leakSubSource } from "../read/leak-check";
+import { isContentLocked } from "./shared";
+import { must } from "../../supabase/must";
 
 // S2 확인 질문 샘플 (followup-samples-core). 쓰기 순서는 shared.ts 머리말.
 

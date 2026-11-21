@@ -1,6 +1,6 @@
 // 교수 답안지 견본 (손으로 쓴 것). 답안 문장은 확인 질문 견본(scripts/followup-eval/samples.ts)을 그대로 쓴다.
 // expect는 사람이 결과를 볼 때의 기준이고, 스크립트는 어긋난 곳을 표시만 한다.
-import type { FollowupKind } from "../../src/lib/exam-ai/followup";
+import type { FollowupKind } from "../../src/lib/db-enums";
 import type { Verdict } from "../../src/lib/exam-ai/verdict";
 
 export type VerdictSample = {

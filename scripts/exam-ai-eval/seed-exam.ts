@@ -1,7 +1,7 @@
 // 시드 시험(대체 문항 페이브릿지)을 견본 스크립트용 모양으로 읽는다 (제시문 하나, 소문항은 창 번호로). 번역·확인 질문·답안지 견본 스크립트가 같이 쓴다.
 // 시험 AI 견본(exam_ai_eval.ts)은 앱의 ask-repo 모양(leak-check/exam.ts loadExam)으로 읽는다.
-import type { Bundle, BundleRules } from "../../src/lib/exam-ai/judge";
-import type { FollowupKind } from "../../src/lib/exam-ai/followup";
+import type { BundleRules } from "../../src/lib/exam-ai/judge";
+import type { Bundle, FollowupKind } from "../../src/lib/db-enums";
 import { byPosition } from "../../src/lib/student/common";
 import { loadExamRow, type Db } from "../lib/common";
 

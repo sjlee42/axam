@@ -1,9 +1,9 @@
 // 학생 화면의 버튼·안내 문구 (FRD 10절: 응시 언어로 보여 준다). 문항 내용 번역은 DB(content_translations)에 있다.
 // 문구가 답의 실마리가 되지 않게, 안내만 옮긴다.
-import type { Database } from "@/lib/supabase/database.types";
+import type { ExamLanguage } from "@/lib/db-enums";
 import type { EnterFailure } from "@/lib/student/session-core";
 
-export type Lang = Database["public"]["Enums"]["exam_language"];
+export type Lang = ExamLanguage;
 
 const ko = {
   appName: "AXAM 시험",

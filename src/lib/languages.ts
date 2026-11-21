@@ -1,7 +1,5 @@
 // 번역이 필요한 응시 언어. 순수 파일 (server-only·next/*·"@/" 경로 금지): 앱·클라이언트 화면·스크립트가 같이 쓴다.
-import type { Database } from "./supabase/database.types";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
+import type { ExamLanguage } from "./db-enums";
 
 export type ForeignLanguage = Exclude<ExamLanguage, "ko">;
 

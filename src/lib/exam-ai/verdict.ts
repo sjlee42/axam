@@ -9,12 +9,9 @@
 //   * 다시 돌리면 판정이 달라질 수 있다. 앱은 줄을 쌓고 가장 최근 줄을 쓴다 (데이터구조).
 
 import type { AiCallScope, AiFailure } from "../ai/claude";
-import type { Database } from "../supabase/database.types";
+import type { ExamLanguage, FollowupKind } from "../db-enums";
 import { callStructured, guardTags, LANGUAGE_NAME, type CallFn } from "./common";
-import type { FollowupKind } from "./followup";
 import type { ExamAiPrompt } from "./prompt";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
 
 /** followup_verdicts.verdict (DB check와 같은 목록): 맞음, 일부 맞음, 안 맞음, 답 없음. */
 export const VERDICTS = ["match", "partial", "mismatch", "no_answer"] as const;

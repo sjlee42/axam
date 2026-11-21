@@ -1,6 +1,6 @@
 "use client";
 
-import type { GlossaryRow } from "@/lib/exam-ai/translate";
+import type { GlossaryRow } from "@/lib/exam-ai/translate-glossary";
 
 import { translateExamContentAction } from "../../../actions";
 import { MessageLine } from "../../../message-line";

@@ -4,7 +4,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { parseLoginForm } from "@/lib/professor/auth-core";
-import { getExamSetup, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
+import { ProfessorAuthError, requireProfessor } from "@/lib/professor/read/auth";
+import { getExamSetup } from "@/lib/professor/read/setup";
 import type { SetupDoc, SetupSaveFailure } from "@/lib/professor/setup-core";
 import type { AssignResult, ExcludeResult } from "@/lib/professor/highlights-core";
 import type { ConfidenceResult } from "@/lib/professor/confidence-core";

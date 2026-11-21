@@ -1,7 +1,7 @@
 "use client";
 
 import type { TermPair } from "@/lib/glossary";
-import type { SheetSentence } from "@/lib/professor/read";
+import type { SheetSentence } from "@/lib/professor/read/answer-sheet-translation";
 import type { SentenceSignal } from "@/lib/professor/signals-core";
 
 import { retranslateSentenceAction, translateAttemptAction } from "../../../../actions";

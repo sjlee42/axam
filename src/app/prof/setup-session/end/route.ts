@@ -1,5 +1,5 @@
 import { sameOrigin } from "@/app/exam/same-origin";
-import { ProfessorAuthError } from "@/lib/professor/read";
+import { ProfessorAuthError } from "@/lib/professor/read/auth";
 import { endSetupSession } from "@/lib/professor/write/status";
 
 // S1 작업 시간 기록 끝내기. 화면이 숨겨지거나 닫힐 때 브라우저가 sendBeacon으로 보낸다 (서버 액션은 화면이 닫히는 중에 보낼 수 없다).

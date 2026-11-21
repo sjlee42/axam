@@ -9,12 +9,9 @@
 //   점수를 다 넣어 새 줄이 열리지 않았어도 앞서 열린 줄(끝났어도)에 적을 수 있다 (비어 있는 칸은 한 번 채울 수 있다).
 // - 채점할 수 없는 답안지(채점 중이 아니거나 응시가 완료가 아님)는 확신을 받지 않고, 단서를 그대로 보여 준다.
 //   채점 완료 뒤에 확신 없이 단서가 영영 가려지면 안 된다.
-import type { Database } from "../supabase/database.types";
+import type { AttemptStatus, ExamStatus } from "../db-enums";
 import { canGrade } from "./grading-core";
 import { isPositiveInt } from "../ids";
-
-type ExamStatus = Database["public"]["Enums"]["exam_status"];
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
 
 export type Confidence = { before: number | null; after: number | null };
 export type ConfidencePhase = "before" | "after";

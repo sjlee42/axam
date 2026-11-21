@@ -3,7 +3,8 @@ import { Suspense } from "react";
 
 import { decidableRun, type LeakRunView, type LeakSubView } from "@/lib/professor/leak-check-core";
 import type { FollowupSampleRow } from "@/lib/professor/followup-samples-core";
-import { getFollowupSamples, getLeakCheckResults } from "@/lib/professor/read";
+import { getFollowupSamples } from "@/lib/professor/read/followup-samples";
+import { getLeakCheckResults } from "@/lib/professor/read/leak-check";
 
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../parts";
 import { profText } from "../../../text";

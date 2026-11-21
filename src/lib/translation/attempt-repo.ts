@@ -1,13 +1,13 @@
-// attempt-translation-core의 AttemptTranslationRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
+// attempt-core의 AttemptTranslationRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
 // 번역 작업은 서버 안에서만 번역문(sentence_translations)을 읽고 쓴다 (서버 규칙 2: 학생은 자기 답안의 한국어 번역을 보지 않는다).
 // 학생 번역 확인과 교수 답안지의 [번역 만들기](교수 확인 뒤)가 같이 쓴다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { AttemptTranslationRepo } from "./attempt-translation-core";
-import type { GlossaryRow } from "./exam-ai/translate";
-import { parseGlossary } from "./glossary";
-import { latestById } from "./latest";
-import type { Database } from "./supabase/database.types";
+import type { AttemptTranslationRepo } from "./attempt-core";
+import type { GlossaryRow } from "../exam-ai/translate-glossary";
+import { parseGlossary } from "../glossary";
+import { latestById } from "../latest";
+import type { Database } from "../supabase/database.types";
 
 type Db = SupabaseClient<Database>;
 

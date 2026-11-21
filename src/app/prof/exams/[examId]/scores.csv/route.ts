@@ -1,5 +1,6 @@
 import { scoresCsv } from "@/lib/professor/export-core";
-import { getScoresExport, ProfessorAuthError, requireProfessor } from "@/lib/professor/read";
+import { ProfessorAuthError, requireProfessor } from "@/lib/professor/read/auth";
+import { getScoresExport } from "@/lib/professor/read/scores-csv";
 import { identitiesForScoresCsv } from "@/lib/professor/write/grading";
 
 import { profText } from "../../../text";

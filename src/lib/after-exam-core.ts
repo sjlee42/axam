@@ -15,14 +15,10 @@
 import type { AiCallScope } from "./ai/claude";
 import { retry } from "./exam-ai/common";
 import { findCopiedSentences, type ClassifyInput, type ClassifyResult } from "./exam-ai/highlight";
-import type { FollowupKind } from "./exam-ai/followup";
-import type { Bundle, BundleRules } from "./exam-ai/judge";
+import type { BundleRules } from "./exam-ai/judge";
 import type { ExamAiPrompt } from "./exam-ai/prompt";
 import type { Verdict, VerdictInput, VerdictResult } from "./exam-ai/verdict";
-import type { Database } from "./supabase/database.types";
-
-type ExamLanguage = Database["public"]["Enums"]["exam_language"];
-type AttemptStatus = Database["public"]["Enums"]["attempt_status"];
+import type { AttemptStatus, Bundle, ExamLanguage, FollowupKind } from "./db-enums";
 
 export type AfterExamAnswer = {
   answerId: number;

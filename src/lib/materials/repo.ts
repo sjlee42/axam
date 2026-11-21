@@ -6,9 +6,9 @@
 // PostgREST는 한 번에 1,000줄까지만 돌려주고 넘친 줄은 말없이 뺀다. 나눠 읽고, 읽은 줄 수가 쪽 수와 다르면 실패다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { MaterialDoc } from "./exam-ai/materials";
-import { materialTitle, materialUnit } from "./student/common";
-import type { Database } from "./supabase/database.types";
+import type { MaterialDoc } from "../exam-ai/materials";
+import { materialTitle, materialUnit } from "../student/common";
+import type { Database } from "../supabase/database.types";
 
 type Db = SupabaseClient<Database>;
 

@@ -3,7 +3,8 @@
 // 학생 화면에 나가는 것은 만든 질문(followup_questions)과 인용한 문장의 글뿐이다 (exam-repo.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Bundle, BundleRules } from "../exam-ai/judge";
+import type { BundleRules } from "../exam-ai/judge";
+import type { Bundle } from "../db-enums";
 import type { Database } from "../supabase/database.types";
 import { latestBody } from "./exam-repo";
 import type { FollowupAnswerContext, FollowupRepo, FollowupWriteRepo } from "./followup-core";
