@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
-
 import type { TermPair } from "@/lib/glossary";
 import type { SheetSentence } from "@/lib/professor/read";
 import type { SentenceSignal } from "@/lib/professor/signals-core";
 
 import { retranslateSentenceAction, translateAttemptAction } from "../../../../actions";
+import { MessageLine } from "../../../../message-line";
 import { profText } from "../../../../text";
+import { reasonText, useAction } from "../../../../use-action";
 import { markClass } from "./signals";
 
 /**
@@ -97,55 +97,37 @@ export function SentencePairs({
 
 /** 문장 하나의 [다시 번역]. 넣었으면 서버가 답안지를 다시 그린다. */
 function RetranslateButton({ examId, attemptId, sentenceId }: { examId: number; attemptId: number; sentenceId: number }) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const run = () => {
-    setError(null);
-    startTransition(async () => {
-      const r = await retranslateSentenceAction({ examId, attemptId, sentenceId });
-      if (!r.ok) setError(profText.sheetRetranslateErrors[r.reason] ?? profText.sheetRetranslateErrors.error);
-    });
-  };
+  const { pending, message, run } = useAction();
+  const retranslate = () =>
+    run(() => retranslateSentenceAction({ examId, attemptId, sentenceId }), { fail: (r) => reasonText(profText.sheetRetranslateErrors, r.reason) });
   return (
     <div className="flex items-center gap-2 text-xs">
-      <button type="button" disabled={pending} onClick={run} className="btn btn-secondary btn-sm">
+      <button type="button" disabled={pending} onClick={retranslate} className="btn btn-secondary btn-sm">
         {pending ? profText.sheetRetranslateWorking : profText.sheetRetranslateButton}
       </button>
-      {error && (
-        <span role="alert" className="text-red-700">
-          {error}
-        </span>
-      )}
+      <MessageLine message={message} as="span" />
     </div>
   );
 }
 
 /** 번역이 빠진 문장이 있을 때 [번역 만들기] (끝난 응시만). */
 export function TranslateAttemptButton({ examId, attemptId, missing }: { examId: number; attemptId: number; missing: number }) {
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, startTransition] = useTransition();
-  const run = () => {
-    setMessage(null);
-    startTransition(async () => {
-      const r = await translateAttemptAction({ examId, attemptId });
-      if (r.ok) setMessage({ ok: r.failed === 0, text: profText.sheetTranslateDone(r.translated, r.failed) });
-      else setMessage({ ok: false, text: profText.sheetTranslateErrors[r.reason] });
+  const { pending, message, run } = useAction();
+  const translate = () =>
+    run(() => translateAttemptAction({ examId, attemptId }), {
+      ok: (r) => ({ ok: r.failed === 0, text: profText.sheetTranslateDone(r.translated, r.failed) }),
+      fail: (r) => profText.sheetTranslateErrors[r.reason],
     });
-  };
   return (
     <div className="notice notice-warn flex flex-col gap-2">
       <p>{profText.sheetMissing(missing)}</p>
       <div className="flex items-center gap-3">
-        <button type="button" disabled={pending} onClick={run} className="btn btn-primary">
+        <button type="button" disabled={pending} onClick={translate} className="btn btn-primary">
           {profText.sheetTranslateButton}
         </button>
         {pending && <span className="text-zinc-600">{profText.sheetTranslateWorking}</span>}
       </div>
-      {message && (
-        <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-emerald-700" : "text-red-700"}>
-          {message.text}
-        </p>
-      )}
+      <MessageLine message={message} />
     </div>
   );
 }

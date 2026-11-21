@@ -26,6 +26,41 @@ import { changeExamStatus, startSetupSession } from "@/lib/professor/write/statu
 import { retranslateSentence, translateAttempt, translateExamContent } from "@/lib/professor/write/translation";
 import { createProfessorClient } from "@/lib/supabase/professor";
 import type { CommonResult, MakeSamplesResult } from "@/lib/professor/followup-samples-core";
+import type { GradingWriteResult } from "@/lib/professor/grading-core";
+
+/** 교수 쓰기가 예외로 끝났을 때의 결과: 로그인이 끊겼거나(not_logged_in) 모르는 오류(error). */
+type Failed = { ok: false; reason: "not_logged_in" | "error" };
+
+/**
+ * 교수 쓰기를 감싼다: 예외는 fail의 값으로 바꾼다 (화면 전체가 오류 화면으로 바뀌지 않게).
+ * 로그인이 끊긴 것(ProfessorAuthError)은 fail(true), 모르는 오류는 기록하고 fail(false). fail은 redirect해도 된다 (try 밖이다).
+ */
+async function guardedWith<T, F>(label: string, run: () => Promise<T>, fail: (loggedOut: boolean) => F): Promise<T | F> {
+  try {
+    return await run();
+  } catch (e) {
+    const loggedOut = e instanceof ProfessorAuthError;
+    if (!loggedOut) console.error(label, e);
+    return fail(loggedOut);
+  }
+}
+
+/** 실패를 Failed로 돌려주는 guardedWith. after는 run이 돌려준 결과로 불린다 (다시 그릴지 정한다). */
+async function guarded<T>(label: string, run: () => Promise<T>, after?: (r: T) => void): Promise<T | Failed> {
+  return guardedWith(
+    label,
+    async () => {
+      const r = await run();
+      after?.(r);
+      return r;
+    },
+    (loggedOut): Failed => ({ ok: false, reason: loggedOut ? "not_logged_in" : "error" }),
+  );
+}
+
+const refreshIfOk = (r: { ok: boolean }) => {
+  if (r.ok) refresh();
+};
 
 /** 틀렸을 때 이메일은 돌려준다 (폼이 비워지므로 다시 채운다). 비밀번호는 돌려주지 않는다. */
 export type LoginState = { error: "invalid" | "failed" | null; email: string };
@@ -50,31 +85,25 @@ export async function logoutAction(): Promise<void> {
   redirect("/prof/login");
 }
 
-export type ScoreActionResult = { ok: true } | { ok: false; reason: "not_found" | "conflict" | "invalid" | "highlights_pending" | "not_logged_in" | "error" };
+export type ScoreActionResult = GradingWriteResult | Failed;
 
 /** 점수 저장. 교수 확인·대상 확인은 professor/write/*가 매번 한다 (서버 액션은 proxy를 믿지 않는다). */
 export async function saveScoreAction(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<ScoreActionResult> {
-  try {
-    const result = await saveScore(input);
-    if (result.ok) refresh(); // 지금 점수·이력·학생 목록의 개수를 다시 그린다
-    return result;
-  } catch (e) {
-    if (e instanceof ProfessorAuthError) return { ok: false, reason: "not_logged_in" };
-    // 답안지 전체가 오류 화면으로 바뀌면 다른 칸에 넣어 둔 값이 사라진다. 그 칸에만 알린다.
-    console.error("saveScoreAction", e);
-    return { ok: false, reason: "error" };
-  }
+  // 답안지 전체가 오류 화면으로 바뀌면 다른 칸에 넣어 둔 값이 사라진다. 그 칸에만 알린다.
+  // 성공하면 지금 점수·이력·학생 목록의 개수를 다시 그린다.
+  return guarded("saveScoreAction", () => saveScore(input), refreshIfOk);
 }
 
 /** 답안지를 열면 화면이 부른다: 채점 시간 시작. 채점할 수 없는 응시면 기록하지 않는다. */
 export async function startGradingAction(input: { attemptId: number }): Promise<{ workSessionId: number | null }> {
-  try {
-    const result = await startGrading(input);
-    return { workSessionId: result.ok ? result.workSessionId : null };
-  } catch (e) {
-    if (!(e instanceof ProfessorAuthError)) console.error("startGradingAction", e);
-    return { workSessionId: null };
-  }
+  return guardedWith(
+    "startGradingAction",
+    async () => {
+      const result = await startGrading(input);
+      return { workSessionId: result.ok ? result.workSessionId : null };
+    },
+    () => ({ workSessionId: null }),
+  );
 }
 
 export type CreateExamState = {
@@ -89,56 +118,35 @@ export async function createExamAction(_prev: CreateExamState, form: FormData): 
   const title = String(form.get("title") ?? "").slice(0, 300);
   const duration = String(form.get("durationMinutes") ?? "");
   const examCode = String(form.get("examCode") ?? "").slice(0, 100);
-  let examId: number;
-  try {
-    const result = await createExam({ title, durationMinutes: duration.trim() === "" ? Number.NaN : Number(duration), examCode });
-    if (!result.ok) return { error: result.reason, title, durationMinutes: duration, examCode };
-    examId = result.examId;
-  } catch (e) {
-    if (e instanceof ProfessorAuthError) redirect("/prof/login");
-    console.error("createExamAction", e);
-    return { error: "error", title, durationMinutes: duration, examCode };
-  }
-  redirect(`/prof/exams/${examId}/setup`);
+  const result = await guardedWith(
+    "createExamAction",
+    () => createExam({ title, durationMinutes: duration.trim() === "" ? Number.NaN : Number(duration), examCode }),
+    (loggedOut) => {
+      if (loggedOut) redirect("/prof/login");
+      return { ok: false, reason: "error" } as const;
+    },
+  );
+  if (!result.ok) return { error: result.reason, title, durationMinutes: duration, examCode };
+  redirect(`/prof/exams/${result.examId}/setup`); // guardedWith 밖에서 (redirect는 예외로 동작한다)
 }
 
-export type SetupActionResult = { ok: true; doc: SetupDoc } | { ok: false; reason: SetupSaveFailure | "not_logged_in" | "error" };
+export type SetupActionResult = { ok: true; doc: SetupDoc } | { ok: false; reason: SetupSaveFailure } | Failed;
 
 /** S1 저장. 성공하면 DB에서 다시 읽은 설정(새 줄의 번호 포함)을 돌려준다: 화면은 이것으로 바꿔 끼운다 (다음 저장이 같은 줄을 또 넣지 않게). */
 export async function saveExamSetupAction(input: { examId: number; doc: SetupDoc }): Promise<SetupActionResult> {
-  try {
-    const result = await saveExamSetup(input);
-    if (!result.ok) return result;
-    const setup = await getExamSetup(await requireProfessor(), input.examId);
-    if (!setup) return { ok: false, reason: "not_found" };
-    refresh(); // 시험 목록의 제목 등
-    return { ok: true, doc: setup.doc };
-  } catch (e) {
-    if (e instanceof ProfessorAuthError) return { ok: false, reason: "not_logged_in" };
-    // 화면 전체가 오류 화면으로 바뀌면 고친 내용이 사라진다. 저장 칸에만 알린다.
-    console.error("saveExamSetupAction", e);
-    return { ok: false, reason: "error" };
-  }
+  // 화면 전체가 오류 화면으로 바뀌면 고친 내용이 사라진다. 저장 칸에만 알린다. 성공하면 시험 목록의 제목 등을 다시 그린다.
+  return guarded(
+    "saveExamSetupAction",
+    async (): Promise<{ ok: true; doc: SetupDoc } | { ok: false; reason: SetupSaveFailure }> => {
+      const result = await saveExamSetup(input);
+      if (!result.ok) return result;
+      const setup = await getExamSetup(await requireProfessor(), input.examId);
+      if (!setup) return { ok: false, reason: "not_found" };
+      return { ok: true, doc: setup.doc };
+    },
+    refreshIfOk,
+  );
 }
-
-type Failed = { ok: false; reason: "not_logged_in" | "error" };
-
-/** 교수 쓰기를 감싼다: 로그인이 끊겼으면 not_logged_in, 모르는 오류는 기록하고 error (화면 전체가 오류 화면으로 바뀌지 않게). */
-async function guarded<T>(label: string, run: () => Promise<T>, after?: (r: T) => void): Promise<T | Failed> {
-  try {
-    const r = await run();
-    after?.(r);
-    return r;
-  } catch (e) {
-    if (e instanceof ProfessorAuthError) return { ok: false, reason: "not_logged_in" };
-    console.error(label, e);
-    return { ok: false, reason: "error" };
-  }
-}
-
-const refreshIfOk = (r: { ok: boolean }) => {
-  if (r.ok) refresh();
-};
 
 export async function changeExamStatusAction(input: { examId: number; action: string; setupSessionId?: number }): Promise<StatusResult | Failed> {
   // [응시 닫기]는 실패한 응시가 있어도 상태는 바뀌었으므로 늘 다시 그린다.
@@ -170,13 +178,14 @@ export async function splitRubricAction(input: { examId: number; sentence: strin
 }
 
 export async function startSetupSessionAction(input: { examId: number }): Promise<{ sessionId: number | null }> {
-  try {
-    const r = await startSetupSession(input);
-    return { sessionId: r.ok ? r.sessionId : null };
-  } catch (e) {
-    if (!(e instanceof ProfessorAuthError)) console.error("startSetupSessionAction", e);
-    return { sessionId: null };
-  }
+  return guardedWith(
+    "startSetupSessionAction",
+    async () => {
+      const r = await startSetupSession(input);
+      return { sessionId: r.ok ? r.sessionId : null };
+    },
+    () => ({ sessionId: null }),
+  );
 }
 
 /** 확신 전·후 적기. 적으면 답안지를 다시 그린다 (전을 적으면 서버가 단서를 보내기 시작한다). */

@@ -1,21 +1,19 @@
 "use client";
 
-import { useState, useTransition } from "react";
-
 import { assignHighlightsAction } from "../../actions";
+import { MessageLine } from "../../message-line";
 import { profText } from "../../text";
+import { reasonText, useAction } from "../../use-action";
 
 /** 하이라이트 켬·끔 나누기 (highlights-core). 나눌 수 있는지는 서버가 다시 본다. */
 export function HighlightSplit({ examId }: { examId: number }) {
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, message, run } = useAction();
 
-  const run = () => {
+  const split = () => {
     if (!window.confirm(profText.splitConfirm)) return;
-    setMessage(null);
-    startTransition(async () => {
-      const r = await assignHighlightsAction({ examId });
-      setMessage(r.ok ? { ok: true, text: profText.splitDone(r.on, r.off) } : { ok: false, text: profText.splitErrors[r.reason] ?? profText.splitErrors.error });
+    run(() => assignHighlightsAction({ examId }), {
+      ok: (r) => profText.splitDone(r.on, r.off),
+      fail: (r) => reasonText(profText.splitErrors, r.reason),
     });
   };
 
@@ -24,15 +22,11 @@ export function HighlightSplit({ examId }: { examId: number }) {
       <h2>{profText.splitTitle}</h2>
       <p className="text-zinc-600">{profText.splitNote}</p>
       <div>
-        <button type="button" disabled={pending} onClick={run} className="btn btn-primary">
+        <button type="button" disabled={pending} onClick={split} className="btn btn-primary">
           {profText.splitButton}
         </button>
       </div>
-      {message && (
-        <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-emerald-700" : "text-red-700"}>
-          {message.text}
-        </p>
-      )}
+      <MessageLine message={message} />
     </section>
   );
 }

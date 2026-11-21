@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { EXTENSION_REASON_MAX } from "@/lib/professor/extension-core";
 
 import { addTimeExtensionsAction } from "../../actions";
+import { MessageLine } from "../../message-line";
 import { profText } from "../../text";
+import { reasonText, useAction } from "../../use-action";
 
 /**
  * 시간 연장 (extension-core). 학생 목록 행의 체크 칸은 form 속성으로 이 폼에 붙는다 (목록은 서버가 그린다).
@@ -14,8 +16,7 @@ import { profText } from "../../text";
 export function TimeExtension({ examId, formId }: { examId: number; formId: string }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [selected, setSelected] = useState(0);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, message, setMessage, run } = useAction();
 
   const boxes = () => attemptBoxes(formRef.current);
   const recount = () => setSelected(boxes().filter((b) => b.checked).length);
@@ -47,18 +48,16 @@ export function TimeExtension({ examId, formId }: { examId: number; formId: stri
       return;
     }
     if (!window.confirm(profText.extensionConfirm(attemptIds.length, minutes, reason))) return;
-    setMessage(null);
-    startTransition(async () => {
-      const r = await addTimeExtensionsAction({ examId, attemptIds, minutes, reason });
-      if (r.ok) {
+    run(() => addTimeExtensionsAction({ examId, attemptIds, minutes, reason }), {
+      ok: (r) => {
         for (const b of boxes()) b.checked = false;
         recount();
-        setMessage({ ok: true, text: profText.extensionDone(r.count, minutes) });
-      } else if (r.reason === "submitted" || r.reason === "negative_total") {
-        setMessage({ ok: false, text: (r.reason === "submitted" ? profText.extensionSubmitted : profText.extensionNegative)(r.pseudonyms) });
-      } else {
-        setMessage({ ok: false, text: profText.extensionErrors[r.reason] ?? profText.extensionErrors.error });
-      }
+        return profText.extensionDone(r.count, minutes);
+      },
+      fail: (r) =>
+        r.reason === "submitted" || r.reason === "negative_total"
+          ? (r.reason === "submitted" ? profText.extensionSubmitted : profText.extensionNegative)(r.pseudonyms)
+          : reasonText(profText.extensionErrors, r.reason),
     });
   };
 
@@ -86,11 +85,7 @@ export function TimeExtension({ examId, formId }: { examId: number; formId: stri
           {profText.extensionSelectAll}
         </button>
       </div>
-      {message && (
-        <p role={message.ok ? "status" : "alert"} className={`whitespace-pre-line ${message.ok ? "text-emerald-700" : "text-red-700"}`}>
-          {message.text}
-        </p>
-      )}
+      <MessageLine message={message} className="whitespace-pre-line" />
     </section>
   );
 }

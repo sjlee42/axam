@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
 
 import { LEAK_DECISIONS, type LeakDecision } from "@/lib/professor/leak-check-core";
 
 import { changeExamStatusAction, decideLeakRunAction } from "../../../actions";
+import { MessageLine } from "../../../message-line";
 import { profText } from "../../../text";
+import { useAction } from "../../../use-action";
 
 /**
  * 소문항의 마지막 점검 회차에 교수의 선택 (leak-check-core decideLeakRunCore). 한 번 적으면 고칠 수 없어 적기 전에 한 번 더 묻는다.
@@ -25,25 +26,17 @@ export function LeakDecision({
   decided: LeakDecision | null;
   checking: boolean;
 }) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, message, run } = useAction();
 
   const decide = (decision: LeakDecision) => {
     if (runId === null || !window.confirm(profText.leakDecideConfirm(profText.leakDecisions[decision]))) return;
-    setError(null);
-    startTransition(async () => {
-      const r = await decideLeakRunAction({ runId, decision });
-      if (!r.ok) setError(profText.leakDecideErrors[r.reason]);
-    });
+    run(() => decideLeakRunAction({ runId, decision }), { fail: (r) => profText.leakDecideErrors[r.reason] });
   };
 
-  const reopen = () => {
-    setError(null);
-    startTransition(async () => {
-      const r = await changeExamStatusAction({ examId, action: "reopen" });
-      if (!r.ok) setError(r.reason === "not_ready" ? profText.statusErrors.conflict : profText.statusErrors[r.reason]);
+  const reopen = () =>
+    run(() => changeExamStatusAction({ examId, action: "reopen" }), {
+      fail: (r) => (r.reason === "not_ready" ? profText.statusErrors.conflict : profText.statusErrors[r.reason]),
     });
-  };
 
   if (decided) {
     if (!checking) return null;
@@ -71,7 +64,7 @@ export function LeakDecision({
             </button>
             <span className="text-xs text-zinc-500">{profText.actions.reopen.note}</span>
           </div>
-          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <MessageLine message={message} className="text-sm" />
         </div>
       );
     }
@@ -101,7 +94,7 @@ export function LeakDecision({
           </div>
         </>
       )}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <MessageLine message={message} className="text-sm" />
     </div>
   );
 }

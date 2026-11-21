@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
 import type { FollowupSampleRow, MadeExample } from "@/lib/professor/followup-samples-core";
 
 import { makeFollowupSamplesAction, setFollowupCommonAction } from "../../../actions";
 import { profText, sampleText as T } from "../../../text";
+import { useAction } from "../../../use-action";
 
 /**
  * 소문항의 확인 질문 샘플 (followup-samples-core). [샘플 만들기]는 예시 답안과 그 확인 질문을 만들고, 질문만 목록에 쌓인다.
@@ -26,25 +27,13 @@ export function FollowupSamples({
   canPick: boolean;
 }) {
   const [examples, setExamples] = useState<MadeExample[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, error, run } = useAction();
 
-  const runMake = () => {
-    setError(null);
-    startTransition(async () => {
-      const r = await makeFollowupSamplesAction({ subquestionId });
-      if (r.ok) setExamples(r.examples);
-      else setError(T.makeErrors[r.reason]);
-    });
-  };
+  const runMake = () =>
+    run(() => makeFollowupSamplesAction({ subquestionId }), { ok: (r) => setExamples(r.examples), fail: (r) => T.makeErrors[r.reason] });
 
-  const toggle = (sampleId: number, isCommon: boolean) => {
-    setError(null);
-    startTransition(async () => {
-      const r = await setFollowupCommonAction({ sampleId, isCommon });
-      if (!r.ok) setError(T.commonErrors[r.reason]);
-    });
-  };
+  const toggle = (sampleId: number, isCommon: boolean) =>
+    run(() => setFollowupCommonAction({ sampleId, isCommon }), { fail: (r) => T.commonErrors[r.reason] });
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-zinc-200 p-4">

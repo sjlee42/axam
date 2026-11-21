@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
 import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import type { DirectAsk, DirectAskReason } from "@/lib/professor/direct-ask-core";
@@ -8,7 +8,9 @@ import type { SheetClues } from "@/lib/professor/read";
 import type { PageRef, SentenceSignal } from "@/lib/professor/signals-core";
 
 import { markDirectAskAction, writeDirectAskResultAction } from "../../../../actions";
+import { MessageLine } from "../../../../message-line";
 import { profText } from "../../../../text";
+import { reasonText, useAction } from "../../../../use-action";
 
 type Materials = CitedMaterial[];
 
@@ -175,19 +177,10 @@ export function DirectAskPanel({
   asks: DirectAsk[];
   enabled: boolean;
 }) {
-  const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [pending, startTransition] = useTransition();
+  const { pending, message, run } = useAction();
   const shown = [...new Set<DirectAskReason>([...reasons, ...asks.map((a) => a.reason)])];
-
-  const run = (call: () => Promise<{ ok: boolean; reason?: string }>, after?: () => void) => {
-    setError(null);
-    startTransition(async () => {
-      const r = await call();
-      if (r.ok) after?.();
-      else setError(profText.directAskErrors[r.reason ?? "error"] ?? profText.directAskErrors.error);
-    });
-  };
+  const fail = (r: { reason: string }) => reasonText(profText.directAskErrors, r.reason);
 
   return (
     <section id="direct-ask" className="flex flex-col gap-3 card text-sm">
@@ -206,7 +199,7 @@ export function DirectAskPanel({
                   disabled={!enabled || pending || ask !== undefined}
                   onChange={() => {
                     if (!window.confirm(profText.directAskMarkConfirm(label))) return;
-                    run(() => markDirectAskAction({ attemptId, reason }));
+                    run(() => markDirectAskAction({ attemptId, reason }), { fail });
                   }}
                 />
                 {label}
@@ -228,7 +221,10 @@ export function DirectAskPanel({
                     disabled={pending || (drafts[reason] ?? "").trim() === ""}
                     onClick={() => {
                       if (!window.confirm(profText.directAskResultConfirm)) return;
-                      run(() => writeDirectAskResultAction({ attemptId, reason, result: drafts[reason] ?? "" }), () => setDrafts({ ...drafts, [reason]: "" }));
+                      run(() => writeDirectAskResultAction({ attemptId, reason, result: drafts[reason] ?? "" }), {
+                        ok: () => setDrafts({ ...drafts, [reason]: "" }),
+                        fail,
+                      });
                     }}
                     className="btn btn-primary"
                   >
@@ -240,11 +236,7 @@ export function DirectAskPanel({
           );
         })}
       </ul>
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
+      <MessageLine message={message} />
     </section>
   );
 }

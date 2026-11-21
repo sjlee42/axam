@@ -1,31 +1,26 @@
 "use client";
 
-import { useState, useTransition } from "react";
-
 import type { GlossaryRow } from "@/lib/exam-ai/translate";
 
 import { translateExamContentAction } from "../../../actions";
+import { MessageLine } from "../../../message-line";
 import { profText } from "../../../text";
+import { useAction } from "../../../use-action";
 
 /**
  * 문항 번역 만들기 (translation-core). 준비 완료에서만 보인다. 빠진 것만 만들고, 번역과 개념어 대응표가 다 있으면 버튼을 감춘다.
  * 개념어 대응표(glossary, 아직 없으면 null)는 읽기만 한다. 고치는 화면은 없다.
  */
 export function ContentTranslations({ examId, missing, glossary }: { examId: number; missing: { en: number; zh: number }; glossary: GlossaryRow[] | null }) {
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, message, run } = useAction();
   const E = profText.translationsErrors;
   const todo = missing.en + missing.zh > 0 || glossary === null;
 
-  const run = () => {
-    setMessage(null);
-    startTransition(async () => {
-      const r = await translateExamContentAction({ examId });
-      if (r.ok) setMessage({ ok: true, text: profText.translationsDone(r.added.en, r.added.zh, r.glossaryTerms) });
-      else if (r.reason === "failed") setMessage({ ok: false, text: E.failed(r.languages.map((l) => profText.language[l]).join("·")) });
-      else setMessage({ ok: false, text: E[r.reason] });
+  const translate = () =>
+    run(() => translateExamContentAction({ examId }), {
+      ok: (r) => profText.translationsDone(r.added.en, r.added.zh, r.glossaryTerms),
+      fail: (r) => (r.reason === "failed" ? E.failed(r.languages.map((l) => profText.language[l]).join("·")) : E[r.reason]),
     });
-  };
 
   return (
     <section className="flex flex-col gap-3 card text-sm">
@@ -34,17 +29,13 @@ export function ContentTranslations({ examId, missing, glossary }: { examId: num
       <p className={missing.en + missing.zh > 0 ? "text-amber-800" : "text-emerald-700"}>{profText.translationsMissing(missing.en, missing.zh)}</p>
       {todo && (
         <div className="flex items-center gap-3">
-          <button type="button" disabled={pending} onClick={run} className="btn btn-primary">
+          <button type="button" disabled={pending} onClick={translate} className="btn btn-primary">
             {profText.translationsButton}
           </button>
           {pending && <span className="text-zinc-500">{profText.translationsWorking}</span>}
         </div>
       )}
-      {message && (
-        <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-emerald-700" : "text-red-700"}>
-          {message.text}
-        </p>
-      )}
+      <MessageLine message={message} />
       <Glossary glossary={glossary} />
     </section>
   );

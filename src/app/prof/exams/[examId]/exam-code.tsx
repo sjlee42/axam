@@ -1,25 +1,20 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
 import { EXAM_CODE_LIMITS } from "@/lib/exam-code";
 
 import { changeExamCodeAction } from "../../actions";
+import { MessageLine } from "../../message-line";
 import { profText } from "../../text";
+import { reasonText, useAction } from "../../use-action";
 
 /** 시험ID 보기. 작성 중·점검 중이면 바꿀 수 있다 (write/setup.ts changeExamCode, 준비 완료부터는 DB도 막는다). */
 export function ExamCode({ examId, examCode, editable }: { examId: number; examCode: string; editable: boolean }) {
   const [value, setValue] = useState(examCode);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, message, run } = useAction();
 
-  const submit = () => {
-    setError(null);
-    startTransition(async () => {
-      const r = await changeExamCodeAction({ examId, examCode: value });
-      if (!r.ok) setError(profText.examCodeErrors[r.reason] ?? profText.examCodeErrors.error);
-    });
-  };
+  const submit = () => run(() => changeExamCodeAction({ examId, examCode: value }), { fail: (r) => reasonText(profText.examCodeErrors, r.reason) });
 
   return (
     <section className="flex flex-col gap-2 card text-sm">
@@ -48,11 +43,7 @@ export function ExamCode({ examId, examCode, editable }: { examId: number; examC
           </button>
         </div>
       )}
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
+      <MessageLine message={message} />
     </section>
   );
 }

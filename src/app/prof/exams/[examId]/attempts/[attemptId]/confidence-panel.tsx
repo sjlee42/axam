@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
 import { CONFIDENCE_SCALE, type Confidence, type ConfidencePhase } from "@/lib/professor/confidence-core";
 
 import { recordConfidenceAction } from "../../../../actions";
+import { MessageLine } from "../../../../message-line";
 import { profText } from "../../../../text";
+import { reasonText, useAction } from "../../../../use-action";
 import { useGradingSession } from "./score-form";
 
 /**
@@ -15,21 +17,20 @@ import { useGradingSession } from "./score-form";
 export function ConfidencePanel({ attemptId, phase, confidence }: { attemptId: number; phase: ConfidencePhase | null; confidence: Confidence }) {
   const waitSession = useGradingSession();
   const [value, setValue] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, message, setMessage, run } = useAction();
 
   if (phase === null && confidence.before === null) return null; // 채점할 수 없는 답안지
 
   const record = () => {
-    if (!phase || value === null) return setError(profText.confidenceErrors.invalid);
+    if (!phase || value === null) return setMessage({ ok: false, text: profText.confidenceErrors.invalid });
     if (!window.confirm(profText.confidenceConfirm(value))) return;
-    setError(null);
-    startTransition(async () => {
-      if (phase === "before") await waitSession();
-      const r = await recordConfidenceAction({ attemptId, phase, value });
-      if (r.ok) setValue(null);
-      else setError(profText.confidenceErrors[r.reason] ?? profText.confidenceErrors.error);
-    });
+    run(
+      async () => {
+        if (phase === "before") await waitSession();
+        return recordConfidenceAction({ attemptId, phase, value });
+      },
+      { ok: () => setValue(null), fail: (r) => reasonText(profText.confidenceErrors, r.reason) },
+    );
   };
 
   return (
@@ -64,11 +65,7 @@ export function ConfidencePanel({ attemptId, phase, confidence }: { attemptId: n
           <p className="text-xs text-zinc-500">{profText.confidenceScale}</p>
         </>
       )}
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
+      <MessageLine message={message} />
     </section>
   );
 }
