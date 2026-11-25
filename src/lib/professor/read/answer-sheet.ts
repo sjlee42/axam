@@ -9,6 +9,7 @@ import type { ProfessorClient } from "../../supabase/professor";
 import { must } from "../../supabase/must";
 import type { DirectAsk, DirectAskReason } from "../direct-ask-core";
 import { attemptReady, pendingCount, readyRow } from "../grading-core";
+import type { ProcessAwayEvent, ProcessRevision } from "../process-core";
 import { buildSheetQuestions, type SheetQuestion, type SheetSource } from "../sheet-core";
 import type { VerdictTally } from "../signals-core";
 import { loadClues, pageRefs, type RubricRef, type SheetClues, type SheetRounds } from "./answer-sheet-clues";
@@ -18,7 +19,8 @@ import type { Professor } from "./auth";
 // 교수용 답안지 한 장. 단서는 answer-sheet-clues.ts, 외국어 응시의 번역은 answer-sheet-translation.ts.
 
 export type AnswerSheet = {
-  exam: { id: number; title: string; status: ExamStatus };
+  /** sequential: 소문항 순서대로 풀기 (작성 과정의 '열림'이 앞 소문항을 낸 때). */
+  exam: { id: number; title: string; status: ExamStatus; sequential: boolean };
   /** translationCheckMissed: 외국어 학생이 번역 확인을 (일부라도) 못 받았다 (attempts.translation_check_missed_at). highlightsExcluded: 하이라이트 없이 채점하기로 뺀 응시. */
   attempt: {
     attemptId: number;
@@ -48,12 +50,21 @@ export type AnswerSheet = {
   directAsks: DirectAsk[];
   /** 그 시험의 강의자료 이름과 단위 (인용을 "이름 · n쪽(절)"으로 보이려고). 학생 화면과 같은 이름(확장자 뗀 것)을 쓴다. */
   materials: { materialId: number; title: string; unit: MaterialUnit }[];
+  /**
+   * 작성 과정·응시 요약의 재료 (단서와 같이 연다): 제출 답안의 수정 이력(자동 저장마다 글 전체), 창 벗어남 줄.
+   * 그 응시의 답안 칸·그 응시의 줄만 읽는다. 단서가 닫혀 있으면 null.
+   */
+  process: { revisions: ProcessRevision[]; away: ProcessAwayEvent[] } | null;
+  /** 시험 답안을 낸 때 (응시 중 → 다음 단계로 넘어간 상태 변경). system이면 시간 끝 자동 제출. 아직이면 null. */
+  submitted: { at: string; bySystem: boolean } | null;
+  /** 답안지 사이 이동: 그 시험의 응시를 가명 순으로 놓았을 때 앞뒤 응시와 이 응시의 자리(1부터). */
+  neighbors: { prev: number | null; next: number | null; index: number; total: number };
 };
 
 type HighlightsGate = { pending: number; mineReady: boolean };
 
 const SHEET_ATTEMPT_SELECT =
-  "id, pseudonym, status, language, started_at, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status), direct_asks (reason, result, result_at)" as const;
+  "id, pseudonym, status, language, started_at, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status, sequential_subquestions), direct_asks (reason, result, result_at), state_changes (from_status, to_status, actor, created_at)" as const;
 
 /** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
 export async function getAnswerSheet(professor: Professor, examId: number, attemptId: number): Promise<AnswerSheet | null> {
@@ -67,10 +78,15 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const highlightsGate = await readHighlightsGate(db, examId, attemptId, attempt.exams.status);
   // 하이라이트가 다 준비되기 전에는 단서를 보내지 않는다 (원문만 읽기로, grading-core).
   const open = highlightsGate.pending === 0;
-  const clues = open ? await loadClues(db, attemptId, answerRows, rubricBySubquestion(questionRows)) : null;
+  const [clues, process, neighbors] = await Promise.all([
+    open ? loadClues(db, attemptId, answerRows, rubricBySubquestion(questionRows)) : null,
+    open ? readProcessRows(db, attemptId, answerRows) : null,
+    readNeighbors(db, examId, attemptId),
+  ]);
+  const submit = attempt.state_changes.filter((c) => c.from_status === "in_progress").sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
 
   return {
-    exam: attempt.exams,
+    exam: { id: attempt.exams.id, title: attempt.exams.title, status: attempt.exams.status, sequential: attempt.exams.sequential_subquestions },
     attempt: {
       attemptId: attempt.id,
       pseudonym: attempt.pseudonym,
@@ -88,7 +104,32 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     followupRounds: clues?.rounds ?? null,
     directAsks: attempt.direct_asks.map((d) => ({ reason: d.reason as DirectAskReason, result: d.result, resultAt: d.result_at })),
     materials: materialRows.map((m) => ({ materialId: m.id, title: materialTitle(m.file_name), unit: materialUnit(m.source_type) })),
+    process,
+    submitted: submit ? { at: submit.created_at, bySystem: submit.actor === "system" } : null,
+    neighbors,
   };
+}
+
+/** 작성 과정의 재료: 이 응시 답안 칸의 제출 답안 수정 이력(확인 답변 줄 말고)과 이 응시의 창 벗어남 줄. */
+async function readProcessRows(db: ProfessorClient, attemptId: number, answers: readonly { id: number }[]) {
+  const ids = answers.map((a) => a.id);
+  const [revisions, away] = await Promise.all([
+    ids.length === 0
+      ? { data: [], error: null }
+      : db.from("answer_revisions").select("id, answer_id, body, pasted, created_at").in("answer_id", ids).eq("is_followup", false).order("id"),
+    db.from("away_events").select("id, attempt_id, kind, stage, subquestion_id, followup_round, created_at").eq("attempt_id", attemptId).order("id"),
+  ]);
+  return {
+    revisions: must(revisions).map((r) => ({ id: r.id, answerId: r.answer_id, body: r.body, pasted: r.pasted, createdAt: r.created_at })),
+    away: must(away).map((e) => ({ id: e.id, attemptId: e.attempt_id, kind: e.kind, stage: e.stage, subquestionId: e.subquestion_id, round: e.followup_round, createdAt: e.created_at })),
+  };
+}
+
+/** 가명 순(학생 목록과 같은 순서)으로 앞뒤 응시. */
+async function readNeighbors(db: ProfessorClient, examId: number, attemptId: number) {
+  const all = must(await db.from("attempts").select("id").eq("exam_id", examId).order("pseudonym"));
+  const i = all.findIndex((a) => a.id === attemptId);
+  return { prev: i > 0 ? all[i - 1].id : null, next: i >= 0 && i < all.length - 1 ? all[i + 1].id : null, index: i + 1, total: all.length };
 }
 
 type QuestionRow = {

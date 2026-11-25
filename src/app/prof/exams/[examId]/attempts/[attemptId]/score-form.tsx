@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 
 import type { SheetScore } from "@/lib/professor/sheet-core";
@@ -42,6 +43,30 @@ export function useGradingSession(): () => Promise<number | null> {
   return () => session.current ?? Promise.resolve(null);
 }
 
+/** 저장하지 않은 점수 입력이 있는 답안 칸 (답안지 사이 이동 전에 묻는다). 이 화면의 ScoreForm들이 채운다. */
+const unsaved = new Set<number>();
+
+/** 답안지 사이 이동: '← 이전 학생 · 3 / 10 · 다음 학생 →' (가명 순). 처음·끝에서는 잠근다. 저장하지 않은 점수가 있으면 먼저 묻는다. */
+export function SheetNav({ examId, prev, next, index, total }: { examId: number; prev: number | null; next: number | null; index: number; total: number }) {
+  const router = useRouter();
+  const go = (id: number | null) => {
+    if (id === null) return;
+    if (unsaved.size > 0 && !window.confirm(profText.unsavedScoreConfirm)) return;
+    router.push(`/prof/exams/${examId}/attempts/${id}`);
+  };
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <button type="button" className="btn btn-secondary btn-sm" disabled={prev === null} onClick={() => go(prev)}>
+        {profText.prevStudent}
+      </button>
+      <span className="text-zinc-600 tabular-nums">{profText.studentPosition(index, total)}</span>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={next === null} onClick={() => go(next)}>
+        {profText.nextStudent}
+      </button>
+    </div>
+  );
+}
+
 const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function ScoreForm({
@@ -64,6 +89,13 @@ export function ScoreForm({
   const [pending, startTransition] = useTransition();
   // 저장된 값과 다른 입력은 "저장 안 됨"으로 보인다 (화면을 떠났다 와도 입력이 남아 있어 저장된 것처럼 보이지 않게)
   const dirty = points !== (current ? String(current.points) : "") || memo !== (current?.memo ?? "");
+  useEffect(() => {
+    if (dirty) unsaved.add(answerId);
+    else unsaved.delete(answerId);
+    return () => {
+      unsaved.delete(answerId);
+    };
+  }, [dirty, answerId]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,7 +167,7 @@ export function ScoreForm({
         </p>
       )}
       {history.length > 0 && (
-        <details className="text-zinc-500">
+        <details className="text-zinc-600">
           <summary className="cursor-pointer">
             {profText.scoreHistory} ({history.length})
           </summary>

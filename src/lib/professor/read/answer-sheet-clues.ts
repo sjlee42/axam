@@ -23,7 +23,7 @@ import {
 
 /** 답안 한 칸의 단서: 시험 AI 대화(오래된 것부터), 확인 질문·답변, 확인 답 일치와 하이라이트 (signals-core). */
 export type SheetClues = {
-  aiTurns: { question: string; outcome: string; reason: string | null; reply: string | null; reported: boolean; citedPages: PageRef[] }[];
+  aiTurns: { question: string; outcome: string; reason: string | null; reply: string | null; reported: boolean; citedPages: PageRef[]; createdAt: string }[];
   followup: { kind: FollowupKind; question: string; quoted: string | null; answer: string | null } | null;
   /** 회차 응시: 이 칸의 문장을 인용했고 판정이 어긋났다고 짚은 회차 (물결 밑줄 문장의 근거). 예전 응시면 비어 있다. */
   mismatchRounds: { round: number; sentencePosition: number; question: string; answer: string | null; reason: string }[];
@@ -60,7 +60,7 @@ export function pageRefs(v: unknown): PageRef[] {
 /** 단서 재료를 한 번에 읽는다 (칸마다 따로 읽지 않는다). */
 async function readClueRows(db: ProfessorClient, attemptId: number, ids: number[]) {
   const [turns, followups, followupAnswers, sentences, runs, rounds, roundVerdicts] = await Promise.all([
-    db.from("ai_turns").select("id, answer_id, question, outcome, reason, reply, cited_pages, ai_refusal_reports (ai_turn_id)").in("answer_id", ids).order("id"),
+    db.from("ai_turns").select("id, answer_id, question, outcome, reason, reply, cited_pages, created_at, ai_refusal_reports (ai_turn_id)").in("answer_id", ids).order("id"),
     db
       .from("followup_questions")
       .select("answer_id, kind, body, sentence_id, sentences!followup_questions_sentence_id_answer_id_fkey (body), followup_verdicts (id, verdict, reason)")
@@ -130,6 +130,7 @@ export async function loadClues(
         reply: t.reply,
         reported: t.ai_refusal_reports !== null,
         citedPages: pageRefs(t.cited_pages),
+        createdAt: t.created_at,
       })),
       followup: f ? { kind: f.kind, question: f.body, quoted: quoted?.body ?? null, answer: lastAnswer.get(a.id)?.body ?? null } : null,
       mismatchRounds: rounds.flatMap((r) => {

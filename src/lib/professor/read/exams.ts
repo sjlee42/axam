@@ -47,6 +47,9 @@ export type RosterRow = {
   signals: RosterSignals;
   /** 직접 물어볼 학생으로 체크한 이유. */
   directAsks: DirectAskReason[];
+  /** 기록 (점수에 넣지 않는다): 응시 중 붙여넣은 저장 수, 창을 벗어난 횟수(응시 중·확인 질문 중). */
+  pastes: number;
+  away: number;
   /** 시간 연장 합(초)과 넣은 줄 (넣은 순서). 바로잡은 음수 줄도 들어 있다. */
   extensionTotal: number;
   extensions: { seconds: number; reason: string }[];
@@ -56,7 +59,7 @@ export type RosterRow = {
 export type ExamRoster = { exam: { id: number; title: string; status: ExamStatus; examCode: string }; attempts: RosterRow[]; afterExamPending: number };
 
 const ROSTER_SELECT =
-  "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)), followup_rounds!followup_rounds_answer_id_attempt_id_fkey (id)), followup_attempt_verdicts (id, verdict)" as const;
+  "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)), followup_rounds!followup_rounds_answer_id_attempt_id_fkey (id), answer_revisions (id)), followup_attempt_verdicts (id, verdict), away_events (id)" as const;
 
 /**
  * 시험 하나의 응시자 목록 (가명). 신호로는 정렬하지 않는다. 가명 순으로 둔다: 가명은 난수라서,
@@ -68,7 +71,17 @@ export async function getExamRoster(professor: Professor, examId: number): Promi
   const row = must(await db.from("exams").select("id, title, status, exam_code").eq("id", examId).maybeSingle());
   if (!row) return null;
   const exam = { id: row.id, title: row.title, status: row.status, examCode: row.exam_code };
-  const attempts = must(await db.from("attempts").select(ROSTER_SELECT).eq("exam_id", examId).order("pseudonym"));
+  // 수정본은 붙여넣은 응시 중 줄만, 창 벗어남은 나감 줄만 받는다 (위 줄을 거르는 것이 아니라 끼운 줄만 거른다).
+  const attempts = must(
+    await db
+      .from("attempts")
+      .select(ROSTER_SELECT)
+      .eq("exam_id", examId)
+      .eq("answers.answer_revisions.pasted", true)
+      .eq("answers.answer_revisions.is_followup", false)
+      .eq("away_events.kind", "leave")
+      .order("pseudonym"),
+  );
   return {
     exam,
     afterExamPending: afterExamPending(attempts.map(pendingRow)),
@@ -86,6 +99,8 @@ type RosterAttempt = {
   time_extensions: { id: number; seconds: number; reason: string }[];
   /** 회차 응시(시험 전체 3회)의 판정 줄. 예전 응시면 비어 있다. */
   followup_attempt_verdicts: { id: number; verdict: string }[];
+  /** 나감 줄만 (위 select의 거르기). */
+  away_events: { id: number }[];
   answers: {
     scores: unknown[];
     highlight_runs: unknown;
@@ -93,6 +108,8 @@ type RosterAttempt = {
     followup_questions: { followup_verdicts: { id: number; verdict: string }[] } | null;
     /** 이 칸을 인용한 확인 질문 회차. 하나라도 있으면 회차 응시다. */
     followup_rounds: { id: number }[];
+    /** 붙여넣은 응시 중 수정본만 (위 select의 거르기). */
+    answer_revisions: { id: number }[];
   }[];
 };
 
@@ -127,6 +144,8 @@ function toRosterRow(a: RosterAttempt): RosterRow {
       turns: a.answers.flatMap((w) => w.ai_turns.map((t) => ({ outcome: t.outcome, reported: t.ai_refusal_reports !== null }))),
     }),
     directAsks: a.direct_asks.map((d) => d.reason as DirectAskReason),
+    pastes: a.answers.reduce((n, w) => n + w.answer_revisions.length, 0),
+    away: a.away_events.length,
     extensionTotal: extensionTotalSeconds(a.time_extensions.map((x) => x.seconds)),
     extensions: [...a.time_extensions].sort((x, y) => x.id - y.id).map((x) => ({ seconds: x.seconds, reason: x.reason })),
   };

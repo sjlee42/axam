@@ -16,7 +16,7 @@ import { ExamHeader } from "../../exam-header";
 import { SimpleOutline, type OutlineItem } from "../../outline";
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
-import { VerdictBadge } from "../../verdict-badge";
+import { VerdictBadge, VerdictTallyBadges } from "../../verdict-badge";
 import { AfterExam } from "./after-exam";
 import { ExamCode } from "./exam-code";
 import { SETUP_ANCHORS } from "./setup/setup-anchors";
@@ -129,10 +129,10 @@ function Students({
       </div>
       {afterExamPending > 0 && (AFTER_EXAM_STATUSES as readonly ExamStatus[]).includes(exam.status) && <AfterExam examId={exam.id} pending={afterExamPending} />}
       {attempts.length === 0 ? (
-        <p className="card text-zinc-500">{profText.noAttempts}</p>
+        <p className="card text-zinc-600">{profText.noAttempts}</p>
       ) : (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table [&_td]:px-3 [&_th]:px-3">
             <thead>
               <tr>
                 {extendable && <th className="w-8" aria-label={profText.extensionTitle} />}
@@ -144,6 +144,8 @@ function Students({
                 <th>{profText.rosterVerdictLabel}</th>
                 <th>{profText.rosterRefusedLabel}</th>
                 <th>{profText.rosterReportedLabel}</th>
+                <th>{profText.rosterPasteLabel}</th>
+                <th>{profText.rosterAwayLabel}</th>
                 <th>{profText.rosterDirectAskLabel}</th>
               </tr>
             </thead>
@@ -157,7 +159,7 @@ function Students({
                       )}
                     </td>
                   )}
-                  <td>
+                  <td className="whitespace-nowrap">
                     <Link href={`/prof/exams/${exam.id}/attempts/${a.attemptId}`} className="link font-mono font-medium">
                       {a.pseudonym}
                     </Link>
@@ -177,14 +179,13 @@ function Students({
                     ) : a.signals.rounds ? (
                       <VerdictBadge verdict={a.signals.rounds} />
                     ) : (
-                      <>
-                        {profText.verdictTally(a.signals.verdicts)}
-                        {a.signals.verdicts.unjudged > 0 && <span className="text-zinc-600"> · {profText.verdictUnjudged(a.signals.verdicts.unjudged)}</span>}
-                      </>
+                      <VerdictTallyBadges tally={a.signals.verdicts} />
                     )}
                   </td>
-                  <td>{a.signals.refused}</td>
-                  <td>{a.signals.reported}</td>
+                  <td className="tabular-nums">{a.signals.refused}</td>
+                  <td className="tabular-nums">{a.signals.reported}</td>
+                  <td className="tabular-nums">{a.pastes}</td>
+                  <td className="tabular-nums">{a.away}</td>
                   <td className="text-xs">{a.directAsks.map((r) => profText.directAskReasons[r]).join(", ") || "—"}</td>
                 </tr>
               ))}
@@ -193,7 +194,7 @@ function Students({
         </div>
       )}
       {attempts.length > 0 && (
-        <p className="text-xs text-zinc-500">{profText.rosterSignalsNote}</p>
+        <p className="text-xs text-zinc-600">{profText.rosterSignalsNote}</p>
       )}
     </section>
   );

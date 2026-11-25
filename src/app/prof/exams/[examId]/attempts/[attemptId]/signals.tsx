@@ -17,23 +17,35 @@ type Materials = CitedMaterial[];
 const pagesLabel = (pages: PageRef[], materials: Materials) =>
   pages.length === 0 ? profText.hlNoPages : citedLabel(pages, materials, { aiPage: profText.profPage, aiSection: profText.profSection, aiCited: profText.profCited });
 
-const marked = (s: SentenceSignal) => s.rubric.length > 0 || s.copiedTurns.length > 0 || s.mismatch;
+/** 칠할 문장: AI 옮김·확인 답 어긋남은 늘, 채점 기준은 켠 기준(active)에 연결된 문장만. */
+const marked = (s: SentenceSignal, active: number | null) => s.copiedTurns.length > 0 || s.mismatch || (active !== null && s.rubricIndex.includes(active));
 
-/** 하이라이트 칠하기 (signals-core). 기준 관련은 밑줄, AI 옮김은 바탕(사람의 몫이면 진하게), 어긋남은 물결 밑줄. 여러 개가 겹칠 수 있다. */
-export function markClass(s: SentenceSignal): string {
+/**
+ * 하이라이트 칠하기 (signals-core). AI 옮김은 바탕(사람의 몫이면 진하게), 켠 채점 기준은 밑줄, 어긋남은 물결 밑줄. 여러 개가 겹칠 수 있다.
+ * 기준 밑줄은 기본으로 숨기고, 교수가 오른쪽 기준 카드를 누른 동안만 그 기준의 문장에 긋는다.
+ */
+export function markClass(s: SentenceSignal, active: number | null = null): string {
   const out: string[] = [];
-  if (s.copiedTurns.length > 0) out.push(s.humanPart ? "bg-amber-300" : "bg-amber-100");
-  if (s.rubric.length > 0) out.push("border-b-2 border-sky-500");
+  if (s.copiedTurns.length > 0) out.push(s.humanPart ? "bg-amber-400/70" : "bg-amber-200");
+  if (active !== null && s.rubricIndex.includes(active)) out.push("border-b-2 border-sky-600");
   if (s.mismatch) out.push("underline decoration-wavy decoration-red-600 underline-offset-4");
+  if (out.length > 0) out.push("rounded-sm [box-decoration-break:clone]");
   return out.join(" ");
 }
 
-function Legend() {
+/** 하이라이트 범례: 답안지에 한 번만 (요약 카드 아래). 바탕 칠은 칩 뒤에 설명 글. */
+export function Legend() {
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-600">
-      <span className="border-b-2 border-sky-500">{profText.hlLegendRubric}</span>
-      <span className="bg-amber-300">{profText.hlLegendCopiedStrong}</span>
-      <span className="bg-amber-100">{profText.hlLegendCopiedLight}</span>
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-zinc-700">
+      <span className="text-xs font-semibold text-zinc-600">{profText.legendTitle}</span>
+      <span className="flex items-center gap-1.5">
+        <span aria-hidden className="size-3 rounded-sm bg-amber-400/70" />
+        {profText.hlLegendCopiedStrong}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span aria-hidden className="size-3 rounded-sm bg-amber-200" />
+        {profText.hlLegendCopiedLight}
+      </span>
       <span className="underline decoration-wavy decoration-red-600 underline-offset-4">{profText.hlLegendMismatch}</span>
       <span>
         <FirstLookBadge /> {profText.hlLegendFirst}
@@ -44,74 +56,138 @@ function Legend() {
 
 function FirstLookBadge() {
   return (
-    <span aria-label={profText.hlLegendFirst} className="mr-0.5 inline-block size-2 rounded-full bg-red-600 align-middle" />
+    <span className="mr-0.5 inline-block size-2 rounded-full bg-red-600 align-middle">
+      <span className="sr-only">{profText.hlLegendFirst}</span>
+    </span>
   );
 }
 
+type RubricCard = { name: string; description: string; points: number };
+
 /**
- * 제출한 답안을 하이라이트와 함께 보인다 (단서가 열린 뒤에만 서버가 이 컴포넌트를 쓴다). 칠한 문장을 누르면 아래에 근거가 열린다.
+ * 제출한 답안(하이라이트)과 채점 기준 (단서가 열린 뒤에만 서버가 이 컴포넌트를 쓴다). 칠한 문장을 누르면 아래에 근거가 열린다.
+ * 기준 카드를 누르면 그 기준에 연결된 문장에 밑줄을 긋고 카드를 강조한다 (한 소문항에서 하나만, 다시 누르면 끈다).
  * segments는 원문을 문장 조각으로 자른 것(signals-core.segmentAnswer). 맞추지 못했으면 null이고, 그때는 문장을 이어 보인다.
  */
 export function AnswerWithSignals({
+  header,
   segments,
   sentences,
   state,
   clues,
   materials,
+  rubric,
 }: {
+  /** 답안 칸 머리 (라벨 · 낸 시각 · 글자 수). 서버가 그린다. */
+  header: React.ReactNode;
   segments: { text: string; position: number | null }[] | null;
   sentences: SentenceSignal[];
   state: "made" | "not_made";
   clues: SheetClues;
   materials: Materials;
+  rubric: RubricCard[];
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const [active, setActive] = useState<number | null>(null);
   // 하이라이트는 늘 켠 채로 연다. 교수가 끄면 칠하지 않은 원문만 보인다 (화면에서만, 기록하지 않는다).
   const [shown, setShown] = useState(true);
-  const showMarks = state === "made" && shown;
+  const made = state === "made";
+  const showMarks = made && shown;
+  const on = showMarks ? active : null;
   const byPosition = new Map(sentences.map((s) => [s.position, s]));
   const parts = segments ?? sentences.flatMap((s, i) => [...(i > 0 ? [{ text: " ", position: null }] : []), { text: s.body, position: s.position }]);
   const current = !showMarks || selected === null ? undefined : byPosition.get(selected);
+  const hits = rubric.map((_, i) => sentences.filter((s) => s.rubricIndex.includes(i)).length);
+  const pressRubric = (i: number) => {
+    if (!shown) setShown(true);
+    setActive(active === i && shown ? null : i);
+  };
 
   return (
-    <div className="flex flex-col gap-2">
-      {state === "made" && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {shown ? <Legend /> : <span className="text-xs text-zinc-500">{profText.hlOffNote}</span>}
-          <button type="button" onClick={() => setShown(!shown)} aria-pressed={!shown} className="btn btn-secondary btn-sm">
-            {shown ? profText.hlHide : profText.hlShow}
-          </button>
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
+        <div className="flex flex-col gap-2">
+          {header}
+          {made && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {!shown && <span className="mr-auto text-xs text-zinc-600">{profText.hlOffNote}</span>}
+              <button type="button" onClick={() => setShown(!shown)} aria-pressed={!shown} className="btn btn-secondary btn-sm">
+                {shown ? profText.hlHide : profText.hlShow}
+              </button>
+            </div>
+          )}
+          {state === "not_made" && <p className="text-xs text-zinc-600">{profText.hlNotMade}</p>}
+          <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-white p-4 text-base leading-7">
+            {parts.map((p, i) => {
+              const s = p.position === null ? undefined : byPosition.get(p.position);
+              if (!showMarks || !s || !marked(s, on)) return <span key={i}>{p.text}</span>;
+              const toggle = () => setSelected(selected === s.position ? null : s.position);
+              // 버튼(inline-block)은 줄을 넘기지 못해 긴 문장이 덩어리로 떨어진다. 글 줄을 그대로 두려고 span에 버튼 역할을 준다.
+              return (
+                <span
+                  key={i}
+                  role="button"
+                  tabIndex={0}
+                  onClick={toggle}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      toggle();
+                    }
+                  }}
+                  aria-expanded={selected === s.position}
+                  className={`cursor-pointer ${markClass(s, on)} ${selected === s.position ? "outline-2 outline-zinc-900" : ""}`}
+                >
+                  {s.firstLook && <FirstLookBadge />}
+                  {p.text}
+                </span>
+              );
+            })}
+          </p>
+          {showMarks && <p className="text-xs text-zinc-600">{profText.hlNote}</p>}
         </div>
-      )}
-      {state === "not_made" && <p className="text-xs text-zinc-500">{profText.hlNotMade}</p>}
-      <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 leading-relaxed">
-        {parts.map((p, i) => {
-          const s = p.position === null ? undefined : byPosition.get(p.position);
-          if (!showMarks || !s || !marked(s)) return <span key={i}>{p.text}</span>;
-          const toggle = () => setSelected(selected === s.position ? null : s.position);
-          // 버튼(inline-block)은 줄을 넘기지 못해 긴 문장이 덩어리로 떨어진다. 글 줄을 그대로 두려고 span에 버튼 역할을 준다.
-          return (
-            <span
-              key={i}
-              role="button"
-              tabIndex={0}
-              onClick={toggle}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  toggle();
-                }
-              }}
-              aria-expanded={selected === s.position}
-              className={`cursor-pointer ${markClass(s)} ${selected === s.position ? "outline-2 outline-zinc-900" : ""}`}
-            >
-              {s.firstLook && <FirstLookBadge />}
-              {p.text}
-            </span>
-          );
-        })}
-      </p>
-      {showMarks && <p className="text-xs text-zinc-500">{profText.hlNote}</p>}
+        <div className="flex flex-col gap-2 text-sm">
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="text-xs font-semibold text-zinc-600">{profText.rubricTitle}</span>
+            {made && <span className="text-xs text-zinc-600">{profText.rubricHint}</span>}
+          </p>
+          <ul className="flex flex-col gap-2">
+            {rubric.map((r, i) => {
+              const pressed = showMarks && active === i;
+              const body = (
+                <>
+                  <span className="flex justify-between gap-2 font-medium">
+                    <span>{r.name}</span>
+                    <span className="shrink-0 text-zinc-600 tabular-nums">{profText.points(r.points)}</span>
+                  </span>
+                  {r.description && <span className="mt-1 block text-zinc-600">{r.description}</span>}
+                  {made && (
+                    <span className={`mt-1 block text-xs tabular-nums ${hits[i] > 0 ? "text-sky-700" : "text-zinc-600"}`}>
+                      {hits[i] > 0 ? profText.rubricHits(hits[i]) : profText.rubricNoHits}
+                    </span>
+                  )}
+                </>
+              );
+              return (
+                <li key={i}>
+                  {made ? (
+                    <button
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => pressRubric(i)}
+                      className={`w-full rounded-md border p-3 text-left ${pressed ? "border-sky-600 bg-sky-50 ring-2 ring-sky-600/20" : "border-zinc-200 hover:border-sky-300"}`}
+                    >
+                      {body}
+                    </button>
+                  ) : (
+                    <div className="rounded-md border border-zinc-200 p-3">{body}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
       {current && <Evidence sentence={current} clues={clues} materials={materials} onClose={() => setSelected(null)} />}
     </div>
   );
@@ -128,7 +204,7 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
         </button>
       </div>
       <p className="border-l-2 border-zinc-300 pl-3 text-zinc-700">{sentence.body}</p>
-      {sentence.humanPart !== null && <p className="text-xs text-zinc-500">{profText.hlHumanPart(sentence.humanPart)}</p>}
+      {sentence.humanPart !== null && <p className="text-xs text-zinc-600">{profText.hlHumanPart(sentence.humanPart)}</p>}
       {sentence.rubric.length > 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-xs font-medium text-sky-700">{profText.hlRubricTitle}</p>
@@ -137,7 +213,7 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
               <li key={i} className="rounded border border-sky-200 bg-sky-50/50 p-2">
                 <p className="font-medium">{r.name}</p>
                 {r.description && <p className="text-zinc-600">{r.description}</p>}
-                <p className="mt-1 text-xs text-zinc-500">{pagesLabel(r.relatedPages, materials)}</p>
+                <p className="mt-1 text-xs text-zinc-600">{pagesLabel(r.relatedPages, materials)}</p>
               </li>
             ))}
           </ul>
@@ -151,7 +227,7 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
             <p className="text-xs font-medium text-amber-800">{profText.hlCopiedTitle(n)}</p>
             <p className="whitespace-pre-wrap">{t.question}</p>
             {t.reply && <p className="whitespace-pre-wrap rounded bg-white p-2 text-zinc-700">{t.reply}</p>}
-            {t.citedPages.length > 0 && <p className="text-xs text-zinc-500">{pagesLabel(t.citedPages, materials)}</p>}
+            {t.citedPages.length > 0 && <p className="text-xs text-zinc-600">{pagesLabel(t.citedPages, materials)}</p>}
           </div>
         );
       })}
@@ -160,12 +236,12 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
           <p className="text-xs font-medium text-red-800">{profText.hlMismatchTitle}</p>
           <p>{followup.question}</p>
           <p className="whitespace-pre-wrap rounded bg-white p-2">
-            <span className="mr-2 text-xs text-zinc-400">{profText.followupAnswer}</span>
-            {followup.answer || <span className="text-zinc-400">{profText.noFollowupAnswer}</span>}
+            <span className="mr-2 text-xs text-zinc-600">{profText.followupAnswer}</span>
+            {followup.answer || <span className="text-zinc-600">{profText.noFollowupAnswer}</span>}
           </p>
           {signals.verdict && (
             <p className="text-zinc-700">
-              <span className="mr-2 text-xs text-zinc-500">{profText.verdictTitle}</span>
+              <span className="mr-2 text-xs text-zinc-600">{profText.verdictTitle}</span>
               {profText.verdictNames[signals.verdict.verdict]} · {signals.verdict.reason}
             </p>
           )}

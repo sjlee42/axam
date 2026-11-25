@@ -43,6 +43,8 @@ export type SentenceSignal = {
   body: string;
   /** 관련된 채점 기준 항목 (기준 순서). 충족 여부는 없다. */
   rubric: { name: string; description: string; relatedPages: PageRef[] }[];
+  /** 관련된 기준 항목의 자리 (기준을 position 순으로 놓았을 때 0부터). 답안지의 기준 카드를 누르면 이 문장을 칠한다. */
+  rubricIndex: number[];
   /** 옮긴 것으로 보이는 시험 AI 대화의 화면 번호 (1부터, aiTurnIds 순서). */
   copiedTurns: number[];
   /** 확인 답과 어긋나는 문장 (인용 + 가장 최근 판정 "안 맞음"). */
@@ -81,6 +83,7 @@ export function buildAnswerSignals(src: AnswerSignalSource): AnswerSignals {
       position: s.position,
       body: s.body,
       rubric: items.map((i) => ({ name: rubric[i].name, description: rubric[i].description, relatedPages: rubric[i].relatedPages })),
+      rubricIndex: items,
       copiedTurns,
       mismatch,
       firstLook: mismatch && copiedTurns.length > 0,

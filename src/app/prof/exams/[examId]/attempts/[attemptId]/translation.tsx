@@ -30,12 +30,12 @@ export function SentencePairs({
   retranslate?: { examId: number; attemptId: number };
 }) {
   const markOf = new Map((marks ?? []).map((m) => [m.position, markClass(m)]));
-  if (sentences.length === 0) return <p className="text-sm text-zinc-500">{profText.sheetNoSentences}</p>;
+  if (sentences.length === 0) return <p className="text-sm text-zinc-600">{profText.sheetNoSentences}</p>;
   return (
     <div className="flex flex-col gap-2 text-sm">
       <span className="font-medium text-zinc-600">{title}</span>
       <div className="overflow-hidden rounded-md border border-zinc-200">
-        <div className="hidden grid-cols-2 gap-4 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-500 md:grid">
+        <div className="hidden grid-cols-2 gap-4 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-600 md:grid">
           <span>{profText.sheetOriginal}</span>
           <span>{profText.sheetKo}</span>
         </div>
@@ -48,18 +48,18 @@ export function SentencePairs({
                 </p>
                 <div className="flex flex-col gap-1">
                   {s.earlierKo.map((ko, i) => (
-                    <p key={i} className="whitespace-pre-wrap text-zinc-500">
+                    <p key={i} className="whitespace-pre-wrap text-zinc-600">
                       <span className="mr-1 text-xs font-medium">{profText.sheetEarlierKo}</span>
                       {ko}
                     </p>
                   ))}
                   <p className="whitespace-pre-wrap">
-                    {s.earlierKo.length > 0 && <span className="mr-1 text-xs font-medium text-zinc-500">{profText.sheetRetranslatedKo}</span>}
-                    {s.ko ? <span className={markOf.get(s.position)}>{s.ko}</span> : <span className="text-zinc-400">{profText.sheetNoKo}</span>}
+                    {s.earlierKo.length > 0 && <span className="mr-1 text-xs font-medium text-zinc-600">{profText.sheetRetranslatedKo}</span>}
+                    {s.ko ? <span className={markOf.get(s.position)}>{s.ko}</span> : <span className="text-zinc-600">{profText.sheetNoKo}</span>}
                   </p>
                   {s.ko && s.earlierKo.length === 0 && retranslate && <RetranslateButton {...retranslate} sentenceId={s.sentenceId} />}
                   {s.earlierKo.length > 0 && (
-                    <p className="text-xs text-zinc-500">
+                    <p className="text-xs text-zinc-600">
                       {profText.sheetRetranslateDoubt}{" "}
                       <a href="#direct-ask" className="link">
                         {profText.sheetRetranslateDoubtLink}
