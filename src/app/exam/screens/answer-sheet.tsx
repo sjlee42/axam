@@ -12,6 +12,7 @@ import { PassageMarkdown } from "@/app/passage-markdown";
 
 import { saveAnswerAction, submitAction, submitSubquestionAction } from "../actions";
 import { t } from "../i18n";
+import { useAwayLog } from "../use-away-log";
 import { isSessionProblem, useTimedSheet, type Field, type SessionProblem } from "../use-timed-sheet";
 import { AiPanel } from "./ai-panel";
 import { FiveMinuteNotice, SessionBanner, StudentBar, SubmitFooter, barSave, saveStateLabel, type Text } from "./common";
@@ -73,6 +74,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
     .filter((q) => q.subquestions.length > 0);
   const lastSubId = subs.at(-1)?.subquestionId;
   const openSub = subs.find((s) => s.state === "open");
+  useAwayLog({ subquestionId: openSub?.subquestionId ?? null });
   // 맨 위 바의 저장 상태는 쓰는 칸만 모은다 (낸 칸은 더 저장하지 않는다)
   const save = barSave(
     subs.filter((s) => s.state === "open").map((s) => fields[s.subquestionId]),

@@ -24,7 +24,8 @@ import {
 } from "./exam-core";
 import { askExamAiCore, reportRefusalCore, type AskRepo, type AskResult } from "./ask-core";
 import { createAskRepo, createRefusalRepo } from "./ask-repo";
-import { createExamRepo, createSubmitRepo } from "./exam-repo";
+import { recordAwayCore, type AwayResult } from "./away-core";
+import { createAwayRepo, createExamRepo, createSubmitRepo } from "./exam-repo";
 import { prepareFollowupCore, saveFollowupAnswerCore, submitFollowupRoundCore, type PrepareResult } from "./followup-core";
 import { createFollowupRepo, createFollowupWriteRepo } from "./followup-repo";
 import { dedupeInFlight } from "./in-flight";
@@ -123,6 +124,11 @@ function withMaterialCache(repo: AskRepo): AskRepo {
       return p;
     },
   };
+}
+
+/** 창 벗어남 기록 하나 (나감·돌아옴). 화면은 결과를 보지 않는다: 실패해도 응시는 그대로다. route(app/exam/away/route.ts)에서 부른다. */
+export async function recordAway(input: unknown): Promise<AwayResult> {
+  return recordAwayCore(await requireStudentSession(), input, createAwayRepo(createAdminClient()));
 }
 
 /** [AI 거절 신고]: 그 소문항의 몇 번째 대화인지로 가리킨다 (대화 번호를 요청에서 받지 않는다). 거절된 대화만 받는다. */

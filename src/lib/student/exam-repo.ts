@@ -1,14 +1,16 @@
 // exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
 // 학생 화면용 코드가 읽는 표만 읽는다: 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_rounds(·낸 표시),
 // sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름·형식 칸, 자기 답안 칸의 answer_locks.
+// 창 벗어남 기록(away_events)은 쓰기만 한다 (createAwayRepo).
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
 import type { Bundle } from "../db-enums";
-import { isPastDeadline, isSubquestionClosed, isUniqueViolation, isWrongStage } from "../db-errors";
+import { isAwayEventRefused, isPastDeadline, isSubquestionClosed, isUniqueViolation, isWrongStage } from "../db-errors";
 import { foreignLanguagesFromDb } from "../languages";
 import { materialTitle, materialUnit } from "./common";
+import type { AwayRepo } from "./away-core";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
 import { latestRoundReplies, readRounds, submitRoundRow } from "./round-db";
 import { NOT_SEQUENTIAL, type LockOutcome, type SequenceGate } from "./sequential";
@@ -306,5 +308,23 @@ export function createSubmitRepo(db: Db): SubmitRepo {
     },
 
     submitRound: (roundId) => submitRoundRow(db, roundId),
+  };
+}
+
+export function createAwayRepo(db: Db): AwayRepo {
+  return {
+    async insertAwayEvent(row) {
+      const { error } = await db.from("away_events").insert({
+        attempt_id: row.attemptId,
+        kind: row.kind,
+        stage: row.stage,
+        subquestion_id: row.subquestionId,
+        followup_round: row.followupRound,
+      });
+      if (!error) return "ok";
+      if (isWrongStage(error)) return "wrong_stage";
+      if (isAwayEventRefused(error)) return "refused";
+      fail("away_events insert", error);
+    },
   };
 }

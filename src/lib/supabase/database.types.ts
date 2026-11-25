@@ -366,6 +366,51 @@ export type Database = {
           },
         ]
       }
+      away_events: {
+        Row: {
+          attempt_id: number
+          created_at: string
+          followup_round: number | null
+          id: number
+          kind: string
+          stage: string
+          subquestion_id: number | null
+        }
+        Insert: {
+          attempt_id: number
+          created_at?: string
+          followup_round?: number | null
+          id?: never
+          kind: string
+          stage: string
+          subquestion_id?: number | null
+        }
+        Update: {
+          attempt_id?: number
+          created_at?: string
+          followup_round?: number | null
+          id?: never
+          kind?: string
+          stage?: string
+          subquestion_id?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "away_events_attempt_id_fkey"
+            columns: ["attempt_id"]
+            isOneToOne: false
+            referencedRelation: "attempts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "away_events_subquestion_id_fkey"
+            columns: ["subquestion_id"]
+            isOneToOne: false
+            referencedRelation: "subquestions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       content_translations: {
         Row: {
           body: string

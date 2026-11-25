@@ -81,6 +81,7 @@ async function ExamScreen() {
           )}
           <ul className="card flex list-disc flex-col gap-2 pl-9 text-sm text-zinc-700">
             {view.sequence && <li>{text.sequenceGuide}</li>}
+            <li>{text.awayNotice}</li>
             <li>{text.followupNotice}</li>
             <li>{text.refusalNotice}</li>
             <li>{text.translationCheckNotice}</li>

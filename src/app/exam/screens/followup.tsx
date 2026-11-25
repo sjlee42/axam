@@ -13,6 +13,7 @@ import type { StudentExamView } from "@/lib/student/exam";
 import { saveFollowupAnswerAction, submitFollowupRoundAction } from "../actions";
 import type { PrepareResponse } from "../followup/route";
 import { t, type Lang } from "../i18n";
+import { useAwayLog } from "../use-away-log";
 import { usePollPrepare, type PollStep } from "../use-poll-prepare";
 import { isSessionProblem, useTimedSheet, type SessionProblem } from "../use-timed-sheet";
 import { SessionBanner, StudentBar, SubmitFooter, barSave, saveStateLabel } from "./common";
@@ -28,6 +29,7 @@ export function FollowupPreparing({ language, nextRound, total }: { language: La
   const [problem, setProblem] = useState<SessionProblem | null>(null);
   const [slow, setSlow] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  useAwayLog({ round: nextRound });
 
   usePollPrepare<PrepareResponse>("/exam/followup", undefined, (r): PollStep => {
     if (r?.ok && r.ready) return "refresh";
@@ -76,6 +78,7 @@ export function FollowupPreparing({ language, nextRound, total }: { language: La
 export function FollowupRound({ view, round }: { view: StudentExamView; round: RoundView }) {
   const text = t(view.language);
   const id = round.round; // 답 칸은 하나: 열쇠를 회차 번호로 둔다
+  useAwayLog({ round: round.round });
   const sheet = useTimedSheet({
     initial: { [id]: round.latestBody },
     remainingSeconds: round.remainingSeconds,

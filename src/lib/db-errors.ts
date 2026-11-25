@@ -42,6 +42,8 @@ export const isAiQuestionLimitReached = (e: DbError) => e.message.includes("ai q
 export const isPastDeadline = (e: DbError) => e.message.includes("past deadline");
 /** check_attempt_stage·check_score_stage·check_followup_question_stage: 지금 단계에서 못 쓰는 줄. */
 export const isWrongStage = (e: DbError) => e.message.includes("wrong stage");
+/** check_away_event: 소문항이 그 시험 것이 아니거나, 응시마다 500줄을 넘음 (away_events). 단계가 틀리면 isWrongStage. */
+export const isAwayEventRefused = (e: DbError) => e.message.includes("away event limit") || (e.message.includes("invalid input: subquestion") && e.message.includes("is not in exam"));
 /** check_followup_question_stage: 확인 질문을 넣을 때가 아님 (codes_and_grading_rules). */
 export const isFollowupQuestionRefused = (e: DbError) => e.message.includes("followup question is not allowed");
 /** check_score_stage(scores_stage): 점수를 넣을 때가 아님 (codes_and_grading_rules). */
