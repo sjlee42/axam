@@ -140,6 +140,12 @@ export function useTimedSheet(opts: {
           router.refresh();
           return;
         }
+        if (r.reason === "subquestion_closed") {
+          // 순서대로 풀기에서 이미 낸 칸(다른 탭)이거나 아직 안 열린 칸. 칸만 실패로 두고 화면을 다시 받는다.
+          setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
+          router.refresh();
+          return;
+        }
         saveFailed.current.add(id);
         setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
       });
@@ -211,6 +217,24 @@ export function useTimedSheet(opts: {
     return () => Object.values(pending).forEach(clearTimeout);
   }, []);
 
+  /**
+   * 한 칸의 저장 전 글을 먼저 보낸 뒤(같은 줄에 차례로) run을 부른다. [이 소문항 내기]가 쓴다: 잠그고 나면 DB가 그 칸의 줄을 받지 않는다.
+   * 그 칸의 저장이 실패했으면 run을 부르지 않고 false.
+   */
+  function flushThen(id: number, run: () => Promise<void>): Promise<boolean> {
+    save(id);
+    return new Promise((resolve) => {
+      chain.current = chain.current.then(async () => {
+        if (saveFailed.current.has(id)) return resolve(false);
+        try {
+          await run();
+        } finally {
+          resolve(true);
+        }
+      });
+    });
+  }
+
   function edit(id: number, body: string, pasted: boolean) {
     setFields((prev) => ({ ...prev, [id]: { body, pasted: prev[id].pasted || pasted, state: "unsaved" } }));
     clearTimeout(timers.current[id]);
@@ -221,5 +245,5 @@ export function useTimedSheet(opts: {
     setFields((prev) => ({ ...prev, [id]: { ...prev[id], pasted: true } }));
   }
 
-  return { fields, edit, markPasted, save, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState };
+  return { fields, edit, markPasted, save, flushThen, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState };
 }

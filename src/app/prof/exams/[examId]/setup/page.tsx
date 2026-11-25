@@ -7,6 +7,7 @@ import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../par
 import { ExamHeader } from "../../../exam-header";
 import { ContentTranslations } from "./content-translations";
 import { ExamLanguages } from "./exam-languages";
+import { ExamSequential } from "./exam-sequential";
 import { MaterialsSection } from "./materials-section";
 import { SetupForm } from "./setup-form";
 
@@ -58,6 +59,7 @@ async function Setup({ params, searchParams }: { params: Promise<{ examId: strin
           hasTranslations={missing !== null}
         >
           <ExamLanguages examId={setup.exam.id} status={setup.exam.status} offered={offered} />
+          <ExamSequential examId={setup.exam.id} status={setup.exam.status} on={setup.exam.sequential} />
           {missing && <ContentTranslations examId={setup.exam.id} offered={offered} missing={missing} glossary={glossary} />}
           <MaterialsSection examId={setup.exam.id} materials={setup.materials} editable={setup.exam.status === "draft"} />
         </SetupForm>

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { JudgeInput, JudgeResult, PriorTurn } from "../exam-ai/judge";
 import type { ExamAiPrompt } from "../exam-ai/prompt";
 import { askExamAiCore, MAX_QUESTION_CHARS, reportRefusalCore, type AskContext, type AskRepo, type RefusalRepo } from "./ask-core";
+import { NOT_SEQUENTIAL } from "./sequential";
 import type { StudentSession } from "./session-core";
 import { AI_ASK_LEASE_SECONDS, AI_TURNS_PER_QUESTION } from "../rules";
 
@@ -31,6 +32,7 @@ const RULES = { allowed: ["개념 설명"], forbidden: ["사례 적용"], follow
 function context(over: Partial<AskContext> = {}): AskContext {
   return {
     answerId: 21,
+    gate: NOT_SEQUENTIAL,
     bundle: "B",
     aiQuestionLimit: 3,
     rules: RULES,
@@ -49,7 +51,7 @@ const HISTORY: PriorTurn[] = [
 
 const ANSWERED: JudgeResult = { outcome: "answered", reason: "개념", reply: "답변", citedPages: [{ material_id: 7, page: 29 }], droppedPages: [] };
 
-type InsertRefused = "limit" | "past_deadline" | "wrong_stage";
+type InsertRefused = "limit" | "past_deadline" | "wrong_stage" | "subquestion_closed";
 
 function setup(
   opts: {
@@ -179,6 +181,35 @@ describe("시험 AI 질문", () => {
     const { deps, log } = setup({ ctx: null });
     expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "unknown_subquestion" });
     expect(log).toEqual(["load:1:10:5"]);
+  });
+
+  describe("소문항 순서대로 풀기", () => {
+    it.each([
+      ["아직 열리지 않은 뒤 소문항", 6],
+      ["이미 낸 앞 소문항 (지금 열린 것은 다음 소문항)", 6],
+      ["다 낸 뒤", null],
+    ])("%s이면 Claude를 부르지 않고 칸도 잡지 않는다 (subquestion_closed)", async (_name, current) => {
+      const { deps, log, judge } = setup({ ctx: context({ gate: { sequential: true, currentSubquestionId: current } }) });
+      expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "subquestion_closed" });
+      expect(log).toEqual(["load:1:10:5"]);
+      expect(judge).not.toHaveBeenCalled();
+    });
+
+    it("지금 열린 소문항이면 평소처럼 묻는다", async () => {
+      const { deps, log } = setup({ ctx: context({ gate: { sequential: true, currentSubquestionId: 5 } }) });
+      expect(await askExamAiCore(session(), ask, deps)).toMatchObject({ ok: true });
+      expect(log).toContain("judge");
+    });
+
+    it("지금 열린 소문항이어도 A 묶음이면 AI 꺼짐", async () => {
+      const { deps } = setup({ ctx: context({ bundle: "A", gate: { sequential: true, currentSubquestionId: 5 } }) });
+      expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "ai_off" });
+    });
+
+    it("기다리는 사이 학생이 그 소문항을 냈으면 DB가 대화 줄을 막고 subquestion_closed", async () => {
+      const { deps } = setup({ ctx: context({ gate: { sequential: true, currentSubquestionId: 5 } }), insert: "subquestion_closed" });
+      expect(await askExamAiCore(session(), ask, deps)).toEqual({ ok: false, reason: "subquestion_closed" });
+    });
   });
 
   it.each([["A", "A" as const], ["묶음 없음", null]])("%s 소문항은 Claude를 부르지 않는다 (AI 꺼짐)", async (_name, bundle) => {

@@ -38,6 +38,21 @@ export const setupText = {
   passagePreviewTitle: "학생 화면 미리보기",
   passagePreviewEmpty: "제시문이 비어 있습니다.",
   promptLabel: "질문",
+  promptPreviewEmpty: "질문이 비어 있습니다.",
+  promptMarkdownHint: "표는 마크다운으로 씁니다 (| 칸 | 칸 |). 미리보기로 학생 화면을 확인하세요.",
+  // 소문항 순서대로 풀기 (exams.sequential_subquestions)
+  sequentialTitle: "소문항 순서대로 풀기",
+  sequentialSwitch: "소문항을 하나씩 열기",
+  sequentialNote:
+    "켜면 학생은 소문항을 순서대로 하나씩 풉니다. [이 소문항 내기]를 누르면 그 답안이 잠기고 다음 소문항이 열립니다. 뒤 소문항은 열리기 전까지 질문도 보이지 않고, 시험 AI는 지금 소문항에서만 쓸 수 있습니다. 시험 시간은 전체에 하나입니다.",
+  sequentialLocked: "응시를 연 뒤에는 바꿀 수 없습니다.",
+  sequentialSaving: "저장하는 중…",
+  sequentialErrors: {
+    invalid: BAD_REQUEST,
+    not_found: EXAM_NOT_FOUND,
+    locked: "응시를 연 뒤에는 바꿀 수 없습니다.",
+    ...failTexts("순서대로 풀기를 저장하지"),
+  },
   charLimitLabel: "분량 제한 (자)",
   aiLimitLabel: "시험 AI 질문 횟수",
   aiOff: "A 묶음은 시험 AI가 꺼져 있어 질문 횟수가 쓰이지 않습니다.",

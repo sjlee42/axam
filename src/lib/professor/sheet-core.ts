@@ -13,8 +13,11 @@ export type SheetSource = {
       rubric: { id: number; position: number; name: string; description: string; points: number }[];
     }[];
   }[];
-  /** 소문항 번호 → 그 응시의 답안 칸. body는 제출한 글(확인 답변 말고 가장 최근 줄), 없으면 "". scores는 쌓인 순서. */
-  answers: Map<number, { answerId: number; body: string; scores: { id: number; points: number; memo: string | null; createdAt: string }[] }>;
+  /**
+   * 소문항 번호 → 그 응시의 답안 칸. body는 제출한 글(확인 답변 말고 가장 최근 줄), 없으면 "". scores는 쌓인 순서.
+   * lockedAt: 소문항 순서대로 풀기에서 [이 소문항 내기]를 누른 시각 (answer_locks). 내지 않았거나 꺼진 시험이면 null.
+   */
+  answers: Map<number, { answerId: number; body: string; lockedAt: string | null; scores: { id: number; points: number; memo: string | null; createdAt: string }[] }>;
 };
 
 export type SheetScore = { id: number; points: number; memo: string | null; createdAt: string };
@@ -31,7 +34,7 @@ export type SheetSubquestion = {
   maxPoints: number;
   rubric: { name: string; description: string; points: number }[];
   /** 답안 칸이 없으면 null. current는 지금 점수(가장 최근 줄), history는 그 앞 줄들(오래된 것부터). */
-  answer: { answerId: number; body: string; current: SheetScore | null; history: SheetScore[] } | null;
+  answer: { answerId: number; body: string; lockedAt: string | null; current: SheetScore | null; history: SheetScore[] } | null;
 };
 
 export type SheetQuestion = { position: number; passage: string; subquestions: SheetSubquestion[] };
@@ -54,7 +57,7 @@ export function buildSheetQuestions(source: SheetSource): SheetQuestion[] {
         overLimit: a ? [...a.body].length > s.charLimit : false,
         maxPoints: sumPoints(rubric.map((r) => r.points)),
         rubric: rubric.map(({ name, description, points }) => ({ name, description, points })),
-        answer: a ? { answerId: a.answerId, body: a.body, current: scores.at(-1) ?? null, history: scores.slice(0, -1) } : null,
+        answer: a ? { answerId: a.answerId, body: a.body, lockedAt: a.lockedAt, current: scores.at(-1) ?? null, history: scores.slice(0, -1) } : null,
       };
     }),
   }));

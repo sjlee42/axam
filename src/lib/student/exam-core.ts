@@ -9,6 +9,8 @@ import { byPosition, countAnswered } from "./common";
 import type { StudentSession } from "./session-core";
 import { isPositiveInt } from "../ids";
 import { isForeignLanguage, type ForeignLanguage } from "../languages";
+import { isOpenForWriting, subquestionState, type LockOutcome, type SequenceGate, type SubquestionState } from "./sequential";
+import { submitCore, type SubmitRepo } from "./submit-core";
 
 type Translated = Partial<Record<ForeignLanguage, string>>;
 
@@ -19,7 +21,7 @@ const LANGUAGES: readonly ExamLanguage[] = ["ko", "en", "zh"];
 
 export type WriteResult =
   | { ok: true }
-  | { ok: false; reason: "past_deadline" | "wrong_stage" | "unknown_subquestion" | "invalid_input" | "in_grace" };
+  | { ok: false; reason: "past_deadline" | "wrong_stage" | "unknown_subquestion" | "invalid_input" | "in_grace" | "subquestion_closed" };
 
 export type TurnView = {
   turnNo: number;
@@ -38,6 +40,8 @@ export type ExamContent = {
   /** 시험이 내놓는 응시 외국어 (exams.foreign_languages). 언어 고르기 화면이 한국어와 이것만 보인다. */
   foreignLanguages: ForeignLanguage[];
   rules: Record<Bundle, BundleRules>;
+  /** 소문항 순서대로 풀기 (exams.sequential_subquestions)와 지금 열린 소문항 (DB 함수 current_subquestion). */
+  gate: SequenceGate;
   questions: {
     id: number;
     position: number;
@@ -54,8 +58,8 @@ export type ExamContent = {
       aiQuestionLimit: number;
     }[];
   }[];
-  /** 답안 칸마다 최근 글과 AI 대화(오래된 것부터). 남은 질문 수는 대화에서 센다. */
-  answers: { subquestionId: number; latestBody: string | null; turns: TurnView[] }[];
+  /** 답안 칸마다 최근 글과 AI 대화(오래된 것부터), [이 소문항 내기]로 잠갔는지. 남은 질문 수는 대화에서 센다. */
+  answers: { subquestionId: number; latestBody: string | null; turns: TurnView[]; locked: boolean }[];
   /** 강의자료의 이름과 인용 단위 (인용 쪽·절 표시용). 원본과 쪽 글자는 학생 화면으로 보내지 않는다. */
   materials: { id: number; title: string; unit: MaterialUnit }[];
   /** 확인 질문이 있는 답안 칸마다: 질문(응시 언어), 인용한 답안 문장의 글(공통 질문이면 null), 최근 확인 답. */
@@ -72,8 +76,12 @@ export type ExamRepo = {
   changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus): Promise<boolean>;
   /** 이 응시의 그 소문항 답안 칸. 다른 시험의 소문항이면 null. */
   findAnswer(attemptId: number, subquestionId: number): Promise<{ answerId: number; latestBody: string | null } | null>;
-  /** 답안 줄 하나 쌓기. DB가 마감·단계로 막으면 그 이유. */
-  insertRevision(answerId: number, body: string, pasted: boolean): Promise<"ok" | "past_deadline" | "wrong_stage">;
+  /** 이 응시의 순서 상태 (순서대로 풀기 시험이면 지금 열린 소문항). */
+  sequenceGate(attemptId: number, examId: number): Promise<SequenceGate>;
+  /** 답안 줄 하나 쌓기. DB가 마감·단계·소문항 잠금으로 막으면 그 이유. */
+  insertRevision(answerId: number, body: string, pasted: boolean): Promise<"ok" | "past_deadline" | "wrong_stage" | "subquestion_closed">;
+  /** [이 소문항 내기] (DB 함수 submit_subquestion). 지금 열린 소문항이 아니면 subquestion_closed. */
+  lockSubquestion(attemptId: number, subquestionId: number): Promise<LockOutcome | "past_deadline" | "wrong_stage" | "subquestion_closed">;
   loadExamContent(examId: number, attemptId: number): Promise<ExamContent>;
 };
 
@@ -86,12 +94,20 @@ export type StudentExamView = {
   durationMinutes: number;
   /** 서버 시각 기준 남은 초. 응시 중이 아니면 null. */
   remainingSeconds: number | null;
+  /**
+   * 소문항 순서대로 풀기일 때만 있다. current: 지금 열린 소문항이 시험 전체에서 몇 번째인지(1부터, 다 냈으면 null), total: 소문항 수.
+   * 아직 열리지 않은 소문항은 지시문·제시문을 보내지 않는다 (화면에서 숨기기만 하면 개발자 도구로 보인다).
+   */
+  sequence: { current: number | null; total: number } | null;
   questions: {
     position: number;
+    /** 이 문항의 소문항이 하나도 열리지 않았으면 빈 글 (순서대로 풀기). */
     passage: string;
     subquestions: {
       subquestionId: number;
       position: number;
+      /** open: 쓰는 중, submitted: 내서 읽기만, upcoming: 아직 안 열림 (지시문·글·대화가 비어 온다). 꺼진 시험은 모두 open. */
+      state: SubquestionState;
       prompt: string;
       charLimit: number;
       /** AI에 물어도 되는 것·안 되는 것. 외국어 응시는 범위 안내 번역(translatedGuide)을 보여 준다. A 묶음이면 꺼짐. */
@@ -160,12 +176,40 @@ export async function saveAnswerCore(
   if (session.status !== "in_progress") return { ok: false, reason: "wrong_stage" };
   if (isPastDeadline(now, session.deadline, DEADLINE_GRACE_SECONDS)) return { ok: false, reason: "past_deadline" };
 
-  const answer = await repo.findAnswer(session.attemptId, input.subquestionId);
+  const [answer, gate] = await Promise.all([
+    repo.findAnswer(session.attemptId, input.subquestionId),
+    repo.sequenceGate(session.attemptId, session.examId),
+  ]);
   if (!answer) return { ok: false, reason: "unknown_subquestion" };
+  // 순서대로 풀기: 낸 소문항·아직 안 열린 소문항은 받지 않는다 (DB 트리거도 막는다)
+  if (!isOpenForWriting(gate, input.subquestionId)) return { ok: false, reason: "subquestion_closed" };
   if (!input.pasted && input.body === (answer.latestBody ?? "")) return { ok: true };
 
   const result = await repo.insertRevision(answer.answerId, input.body, input.pasted);
   return result === "ok" ? { ok: true } : { ok: false, reason: result };
+}
+
+/**
+ * [이 소문항 내기]: 지금 열린 소문항의 칸을 잠그고 다음 소문항을 연다. 마지막 소문항이면 이어서 제출한다 ([제출]과 같다).
+ * 두 번 눌러도 한 칸만 넘어간다 (이미 잠긴 칸이면 DB가 아무것도 하지 않는다). 저장 전 글은 화면이 먼저 보낸다.
+ */
+export async function submitSubquestionCore(
+  session: StudentSession,
+  input: { subquestionId: number },
+  now: Date,
+  repo: ExamRepo,
+  submitRepo: SubmitRepo,
+): Promise<WriteResult> {
+  if (!input || typeof input !== "object" || !isPositiveInt(input.subquestionId)) return { ok: false, reason: "invalid_input" };
+  // 마지막 소문항을 낸 요청이 먼저 제출까지 끝냈으면 두 번째 누름은 할 일이 없다
+  if (session.status === "followup" || session.status === "translation_check" || session.status === "completed") return { ok: true };
+  if (session.status !== "in_progress") return { ok: false, reason: "wrong_stage" };
+  if (isPastDeadline(now, session.deadline, DEADLINE_GRACE_SECONDS)) return { ok: false, reason: "past_deadline" };
+
+  const outcome = await repo.lockSubquestion(session.attemptId, input.subquestionId);
+  if (outcome === "last") return submitCore(session, "student", submitRepo);
+  if (outcome === "locked" || outcome === "already") return { ok: true };
+  return { ok: false, reason: outcome };
 }
 
 function buildFollowup(
@@ -200,6 +244,10 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
   const lang = session.language;
   const pick = (original: string, tr: Translated) => (isForeignLanguage(lang) ? (tr[lang] ?? original) : original);
   const answers = new Map(content.answers.map((a) => [a.subquestionId, a]));
+  const ordered = [...content.questions].sort(byPosition).map((q) => ({ ...q, subquestions: [...q.subquestions].sort(byPosition) }));
+  const stateOf = (subquestionId: number) => subquestionState(content.gate, subquestionId, answers.get(subquestionId)?.locked ?? false);
+  const allSubs = ordered.flatMap((q) => q.subquestions);
+  const currentIndex = allSubs.findIndex((s) => s.id === content.gate.currentSubquestionId);
 
   return {
     status: session.status,
@@ -207,35 +255,50 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
     languages: ["ko", ...content.foreignLanguages],
     durationMinutes: content.durationMinutes,
     remainingSeconds: session.status === "in_progress" ? remainingSeconds(now, session.deadline) : null,
-    questions: [...content.questions]
-      .sort(byPosition)
-      .map((q) => ({
-        position: q.position,
-        passage: pick(q.passage, q.passageTr),
-        subquestions: [...q.subquestions]
-          .sort(byPosition)
-          .map((s) => {
-            const a = answers.get(s.id);
-            const enabled = s.bundle !== null && s.bundle !== "A";
-            const rules = s.bundle ? content.rules[s.bundle] : null;
-            return {
-              subquestionId: s.id,
-              position: s.position,
-              prompt: pick(s.prompt, s.promptTr),
-              charLimit: s.charLimit,
-              aiScope: {
-                enabled,
-                allowed: enabled && rules ? rules.allowed : [],
-                forbidden: enabled && rules ? rules.forbidden : [],
-                translatedGuide: isForeignLanguage(lang) ? (s.scopeGuideTr[lang] ?? null) : null,
-              },
-              aiQuestionsLeft: enabled ? Math.max(0, s.aiQuestionLimit - countAnswered(a?.turns ?? [])) : 0,
-              latestBody: a?.latestBody ?? "",
-              turns: a?.turns ?? [],
-            };
-          }),
-      })),
+    sequence: content.gate.sequential ? { current: currentIndex >= 0 ? currentIndex + 1 : null, total: allSubs.length } : null,
+    questions: ordered.map((q) => ({
+      position: q.position,
+      passage: q.subquestions.some((s) => stateOf(s.id) !== "upcoming") ? pick(q.passage, q.passageTr) : "",
+      subquestions: q.subquestions.map((s) => {
+        const state = stateOf(s.id);
+        if (state === "upcoming") return upcomingSubquestion(s);
+        const a = answers.get(s.id);
+        const enabled = s.bundle !== null && s.bundle !== "A";
+        const rules = s.bundle ? content.rules[s.bundle] : null;
+        return {
+          subquestionId: s.id,
+          position: s.position,
+          state,
+          prompt: pick(s.prompt, s.promptTr),
+          charLimit: s.charLimit,
+          aiScope: {
+            enabled,
+            allowed: enabled && rules ? rules.allowed : [],
+            forbidden: enabled && rules ? rules.forbidden : [],
+            translatedGuide: isForeignLanguage(lang) ? (s.scopeGuideTr[lang] ?? null) : null,
+          },
+          aiQuestionsLeft: enabled ? Math.max(0, s.aiQuestionLimit - countAnswered(a?.turns ?? [])) : 0,
+          latestBody: a?.latestBody ?? "",
+          turns: a?.turns ?? [],
+        };
+      }),
+    })),
     materials: [...content.materials].sort((a, b) => a.id - b.id).map((m) => ({ materialId: m.id, title: m.title, unit: m.unit })),
     followup: session.status === "followup" ? buildFollowup(session, content, now, pick) : null,
+  };
+}
+
+/** 아직 열리지 않은 소문항: 번호만 보낸다. 지시문·분량·AI 범위·글·대화는 비운다. */
+function upcomingSubquestion(s: { id: number; position: number }): StudentExamView["questions"][number]["subquestions"][number] {
+  return {
+    subquestionId: s.id,
+    position: s.position,
+    state: "upcoming",
+    prompt: "",
+    charLimit: 0,
+    aiScope: { enabled: false, allowed: [], forbidden: [], translatedGuide: null },
+    aiQuestionsLeft: 0,
+    latestBody: "",
+    turns: [],
   };
 }

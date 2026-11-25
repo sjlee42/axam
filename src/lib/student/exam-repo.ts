@@ -1,15 +1,16 @@
 // exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
 // 학생 화면용 코드가 읽는 표만 읽는다: 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_questions,
-// sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름·형식 칸.
+// sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름·형식 칸, 자기 답안 칸의 answer_locks.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { Database } from "../supabase/database.types";
 import type { Bundle } from "../db-enums";
-import { isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
+import { isPastDeadline, isSubquestionClosed, isUniqueViolation, isWrongStage } from "../db-errors";
 import { foreignLanguagesFromDb } from "../languages";
 import { materialTitle, materialUnit } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
+import { NOT_SEQUENTIAL, type LockOutcome, type SequenceGate } from "./sequential";
 import type { SubmitRepo } from "./submit-core";
 
 type Db = SupabaseClient<Database>;
@@ -31,6 +32,22 @@ export async function latestBody(db: Db, answerId: number, isFollowup = false): 
   if (error) fail("answer_revisions lookup", error);
   return data?.body ?? null;
 }
+
+/**
+ * 이 응시의 순서 상태. 순서대로 풀기 시험이면 지금 열린 소문항을 DB 함수 current_subquestion으로 읽는다
+ * (저장·AI 대화 줄 트리거와 같은 함수). 꺼진 시험은 함수를 부르지 않는다.
+ */
+export async function loadSequenceGate(db: Db, attemptId: number, examId: number): Promise<SequenceGate> {
+  const { data, error } = await db.from("exams").select("sequential_subquestions").eq("id", examId).single();
+  if (error) fail("exams sequential lookup", error);
+  if (!data.sequential_subquestions) return NOT_SEQUENTIAL;
+  const current = await db.rpc("current_subquestion", { p_attempt_id: attemptId });
+  if (current.error) fail("current_subquestion", current.error);
+  // 다 냈으면 함수가 null을 돌려준다 (생성된 타입은 number지만 실제로는 null이 온다)
+  return { sequential: true, currentSubquestionId: typeof current.data === "number" ? current.data : null };
+}
+
+const LOCK_OUTCOMES: readonly string[] = ["locked", "last", "already"] satisfies LockOutcome[];
 
 export function createExamRepo(db: Db): ExamRepo {
   return {
@@ -90,16 +107,31 @@ export function createExamRepo(db: Db): ExamRepo {
       return { answerId: data.id, latestBody: await latestBody(db, data.id) };
     },
 
+    sequenceGate: (attemptId, examId) => loadSequenceGate(db, attemptId, examId),
+
     async insertRevision(answerId, body, pasted) {
       const { error } = await db.from("answer_revisions").insert({ answer_id: answerId, body, pasted });
       if (!error) return "ok";
+      if (isSubquestionClosed(error)) return "subquestion_closed";
       if (isPastDeadline(error)) return "past_deadline";
       if (isWrongStage(error)) return "wrong_stage";
       fail("answer_revisions insert", error);
     },
 
+    async lockSubquestion(attemptId, subquestionId) {
+      const { data, error } = await db.rpc("submit_subquestion", { p_attempt_id: attemptId, p_subquestion_id: subquestionId });
+      if (error) {
+        if (isSubquestionClosed(error)) return "subquestion_closed";
+        if (isPastDeadline(error)) return "past_deadline";
+        if (isWrongStage(error)) return "wrong_stage";
+        fail("submit_subquestion", error);
+      }
+      if (!LOCK_OUTCOMES.includes(data)) throw new Error(`submit_subquestion returned ${data}`);
+      return data as LockOutcome;
+    },
+
     async loadExamContent(examId, attemptId) {
-      const [exam, questions, answers, materials] = await Promise.all([
+      const [exam, questions, answers, materials, gate] = await Promise.all([
         db.from("exams").select("duration_minutes, foreign_languages, rulebooks (rules)").eq("id", examId).single(),
         db
           .from("questions")
@@ -108,6 +140,7 @@ export function createExamRepo(db: Db): ExamRepo {
         db.from("answers").select("id, subquestion_id").eq("attempt_id", attemptId),
         // 강의자료는 이름과 형식만 (인용 쪽·절 표시용). 파일 경로·쪽 글자는 읽지 않는다.
         db.from("materials").select("id, file_name, source_type").eq("exam_id", examId),
+        loadSequenceGate(db, attemptId, examId),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
       if (materials.error) fail("materials lookup", materials.error);
@@ -118,7 +151,7 @@ export function createExamRepo(db: Db): ExamRepo {
       const subquestionIds = questions.data.flatMap((q) => q.subquestions.map((s) => s.id));
       const answerIds = answers.data.map((a) => a.id);
 
-      const [translations, turns, bodies, followups] = await Promise.all([
+      const [translations, turns, bodies, followups, locks] = await Promise.all([
         db
           .from("content_translations")
           .select("question_id, subquestion_id, part, language, body")
@@ -139,7 +172,12 @@ export function createExamRepo(db: Db): ExamRepo {
               .select("answer_id, body, sentences!followup_questions_sentence_id_answer_id_fkey (body)")
               .in("answer_id", answerIds)
           : Promise.resolve({ data: [], error: null }),
+        gate.sequential && answerIds.length
+          ? db.from("answer_locks").select("answer_id").in("answer_id", answerIds)
+          : Promise.resolve({ data: [], error: null }),
       ]);
+      if (locks.error) fail("answer_locks lookup", locks.error);
+      const lockedAnswers = new Set((locks.data ?? []).map((l) => l.answer_id));
       if (translations.error) fail("content_translations lookup", translations.error);
       if (turns.error) fail("ai_turns lookup", turns.error);
       if (followups.error) fail("followup_questions lookup", followups.error);
@@ -174,6 +212,7 @@ export function createExamRepo(db: Db): ExamRepo {
         durationMinutes: exam.data.duration_minutes,
         foreignLanguages: foreignLanguagesFromDb(exam.data.foreign_languages),
         rules,
+        gate,
         questions: questions.data.map((q) => ({
           id: q.id,
           position: q.position,
@@ -194,6 +233,7 @@ export function createExamRepo(db: Db): ExamRepo {
           subquestionId: a.subquestion_id,
           latestBody: bodies[i],
           turns: turnsByAnswer.get(a.id) ?? [],
+          locked: lockedAnswers.has(a.id),
         })),
         materials: materials.data.map((m) => ({ id: m.id, title: materialTitle(m.file_name), unit: materialUnit(m.source_type) })),
         followups: (followups.data ?? []).map((f, i) => ({

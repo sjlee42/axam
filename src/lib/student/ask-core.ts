@@ -1,5 +1,6 @@
 // 시험 AI 질문·거절 신고의 핵심 로직. 처리 순서:
-//   ① 서버 규칙: 응시 중인지, 마감 전인지, AI 꺼짐(A 묶음)이 아닌지, 남은 횟수가 있는지 → 아니면 Claude를 부르지 않는다
+//   ① 서버 규칙: 응시 중인지, 마감 전인지, (순서대로 풀기면) 지금 열린 소문항인지, AI 꺼짐(A 묶음)이 아닌지, 남은 횟수가 있는지
+//      → 아니면 Claude를 부르지 않는다
 //      남은 횟수는 답안 칸을 잡은 뒤에 센다. 같은 칸의 다른 질문이 진행 중이거나 대화 수 상한(거절·장애 포함)에 닿았으면
 //      칸을 잡지 못하고 Claude도 부르지 않는다
 //   ② 판정 함수: 허용 판별과 답변 또는 거절
@@ -14,12 +15,15 @@ import { countAnswered } from "./common";
 import type { TurnView, WriteResult } from "./exam-core";
 import type { StudentSession } from "./session-core";
 import { isPositiveInt } from "../ids";
+import { isOpenForWriting, type SequenceGate } from "./sequential";
 
 /** 질문 하나의 최대 길이. 답안 칸 글을 통째로 붙여 넣어 평가를 받으려는 것도 이 선에서 걸린다. */
 export const MAX_QUESTION_CHARS = 2000;
 
 export type AskContext = {
   answerId: number;
+  /** 소문항 순서대로 풀기와 지금 열린 소문항. 켠 시험은 지금 열린 소문항에서만 묻는다 (낸 소문항·뒤 소문항은 안 됨). */
+  gate: SequenceGate;
   bundle: Bundle | null;
   aiQuestionLimit: number;
   /** 이 소문항 묶음의 규칙 (규칙표). A·묶음 없음이면 null일 수 있다. */
@@ -47,7 +51,10 @@ export type AskRepo = {
    * 질문 전에 읽은 기록으로 세면 두 탭에서 동시에 물었을 때 번호가 겹쳐 [AI 거절 신고]가 다른 대화를 가리킨다.
    * DB가 막으면 그 이유 ('limit' = 질문 횟수 넘김).
    */
-  insertTurn(answerId: number, turn: TurnRow): Promise<{ ok: true; turnNo: number } | { ok: false; reason: "limit" | "past_deadline" | "wrong_stage" }>;
+  insertTurn(
+    answerId: number,
+    turn: TurnRow,
+  ): Promise<{ ok: true; turnNo: number } | { ok: false; reason: "limit" | "past_deadline" | "wrong_stage" | "subquestion_closed" }>;
   /**
    * 답안 칸을 잡는다 (DB 함수 begin_ai_ask). 칸 줄을 잠그고 보므로 동시에 온 질문도 하나만 잡는다.
    * 'busy' = 같은 칸의 다른 질문이 아직 진행 중(임대가 남음), 'turn_limit' = 그 칸의 대화 줄(거절·장애 포함)이 maxTurns 이상.
@@ -73,6 +80,7 @@ export type AskResult =
         | "wrong_stage"
         | "past_deadline"
         | "unknown_subquestion"
+        | "subquestion_closed"
         | "ai_off"
         | "no_questions_left"
         | "ai_unavailable"
@@ -97,6 +105,7 @@ export async function askExamAiCore(
 
   const ctx = await deps.repo.loadAskContext(session.attemptId, session.examId, input.subquestionId);
   if (!ctx) return { ok: false, reason: "unknown_subquestion" };
+  if (!isOpenForWriting(ctx.gate, input.subquestionId)) return { ok: false, reason: "subquestion_closed" };
   if (ctx.bundle === null || ctx.bundle === "A" || ctx.rules === null) return { ok: false, reason: "ai_off" };
 
   // 답안 칸 잡기 (DB 함수가 칸 줄을 잠그고 진행 중인 질문·대화 수 상한을 본다). 동시에 온 질문은 하나만 여기를 넘는다.

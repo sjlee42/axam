@@ -29,6 +29,8 @@ function askFailureNotice(reason: AskFailure, text: Text): string {
       return text.aiBusy;
     case "turn_limit":
       return text.aiTurnLimit;
+    case "subquestion_closed":
+      return text.subquestionClosed;
     case "past_deadline":
     case "wrong_stage":
       return text.aiPastDeadline;

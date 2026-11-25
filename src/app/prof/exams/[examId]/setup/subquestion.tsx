@@ -5,6 +5,7 @@ import type { FollowupKind } from "@/lib/db-enums";
 
 import { profText } from "../../../text";
 import { BundlePicker } from "./bundle-picker";
+import { PassageField, PROMPT_TEXT } from "./passage-field";
 import { addBtn, inputCls, removeBtn, smallBtn } from "./form-classes";
 import { RubricSplit } from "./rubric-split";
 import { emptyFollowup, emptyRubric, intOk, pointsOk, pointsTotal, type SubF } from "./setup-form-model";
@@ -61,10 +62,7 @@ export function Subquestion({
         )}
       </div>
 
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="label">{profText.promptLabel}</span>
-        <textarea rows={3} value={s.prompt} maxLength={L.prompt} disabled={!canEditAll} onChange={(e) => edit((d) => void (d.prompt = e.target.value))} className={inputCls()} />
-      </label>
+      <PassageField value={s.prompt} maxLength={L.prompt} disabled={!canEditAll} onChange={(next) => edit((d) => void (d.prompt = next))} text={PROMPT_TEXT} />
 
       <div className="flex flex-wrap gap-4">
         <label className="flex flex-col gap-1 text-sm">

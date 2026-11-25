@@ -29,6 +29,8 @@ export const isExamHasAttemptRecords = (e: DbError) => e.code === "AX004";
 export const isExamHasAttempts = (e: DbError) => e.code === "AX005";
 /** guard_exam: 점수·하이라이트 배정이 있는 시험을 응시 중으로 되돌리려 함 (exam_status_back). */
 export const isGradingStarted = (e: DbError) => e.code === "AX006";
+/** 순서대로 풀기 시험에서 잠긴 소문항·아직 열리지 않은 소문항에 쓰기 (subquestion_order). */
+export const isSubquestionClosed = (e: DbError) => e.code === "AX007";
 /** delete_exam: 교수의 시험이 아니거나 없는 시험 (delete_exam). */
 export const isExamDeleteNotFound = (e: DbError) => /delete_exam: exam \d+ not found/.test(e.message);
 
@@ -48,6 +50,8 @@ export const isScoreRefused = (e: DbError) => e.message.includes("score is not a
 export const isExamCodeFixed = (e: DbError) => e.message.includes("exam_code is fixed");
 /** guard_exam_languages: 응시를 연 뒤 응시 언어를 바꾸려 함 (exam_languages). */
 export const isForeignLanguagesFixed = (e: DbError) => e.message.includes("foreign_languages is fixed");
+/** guard_exam_sequential: 응시를 연 뒤 "소문항 순서대로 풀기"를 바꾸려 함 (subquestion_order). */
+export const isSequentialFixed = (e: DbError) => e.message.includes("sequential_subquestions is fixed");
 /** lock_exam_content: 준비 완료 뒤 시험 내용 쓰기 (init_schema). */
 export const isContentLocked = (e: DbError) => e.message.includes("exam content is locked");
 

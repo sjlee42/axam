@@ -16,6 +16,9 @@ import { GradingSession, ScoreForm } from "./score-form";
 import { AnswerWithSignals, DirectAskPanel } from "./signals";
 import { SentencePairs, TranslateAttemptButton } from "./translation";
 
+/** 소문항을 낸 시각 (순서대로 풀기). 시험 하나 안이라 시·분·초만. */
+const lockedTime = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
 /** [번역 만들기]가 답안 칸마다 번역을 기다린다 (Claude 30초, 실패하면 한 번 더). */
 export const maxDuration = 120;
 
@@ -93,13 +96,15 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
               </details>
               {q.subquestions.map((s) => (
                 <article key={s.subquestionId} className="flex flex-col gap-4 card">
-                  <h3>
-                    {profText.subquestion(s.position)} <span className="font-normal text-zinc-700">{s.prompt}</span>
-                  </h3>
+                  <div className="flex flex-col gap-1">
+                    <h3>{profText.subquestion(s.position)}</h3>
+                    <PassageMarkdown text={s.prompt} className="text-sm text-zinc-700" />
+                  </div>
                   <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
                     <div className="flex flex-col gap-2">
                       <div className="flex items-baseline justify-between text-sm">
                         <span className="font-medium text-zinc-600">{profText.answerTitle}</span>
+                        {s.answer?.lockedAt && <span className="text-xs text-zinc-500">{profText.lockedAt(lockedTime.format(new Date(s.answer.lockedAt)))}</span>}
                         {s.answer && (
                           <span className={s.overLimit ? "text-red-700" : "text-zinc-500"}>
                             {profText.charCount([...s.answer.body].length, s.charLimit)}

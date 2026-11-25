@@ -2,6 +2,7 @@
 export const SETUP_ANCHORS = {
   status: "setup-status",
   languages: "setup-languages",
+  sequence: "setup-sequence",
   translations: "setup-translations",
   materials: "setup-materials",
   basics: "setup-basics",

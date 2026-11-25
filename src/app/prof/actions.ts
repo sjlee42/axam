@@ -18,6 +18,8 @@ import type { StatusResult } from "@/lib/professor/status-core";
 import type { TranslateContentResult } from "@/lib/professor/translation-core";
 import type { SetExamLanguagesResult } from "@/lib/professor/exam-languages-core";
 import { setExamLanguages } from "@/lib/professor/write/exam-languages";
+import type { SetExamSequentialResult } from "@/lib/professor/exam-sequential-core";
+import { setExamSequential } from "@/lib/professor/write/exam-sequential";
 import { addTimeExtensions } from "@/lib/professor/write/extension";
 import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write/followup-samples";
 import { markDirectAsk, saveScore, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
@@ -224,6 +226,11 @@ export async function translateExamContentAction(input: { examId: number; langua
 /** 응시 언어 저장 (영어·중국어 켜기·끄기, 한국어는 늘). 응시를 연 뒤면 locked. 저장했으면 다시 그린다 ([응시 열기] 조건과 번역 칸이 바뀐다). */
 export async function setExamLanguagesAction(input: { examId: number; languages: ForeignLanguage[] }): Promise<SetExamLanguagesResult | Failed> {
   return guarded("setExamLanguagesAction", () => setExamLanguages(input), refreshIfOk);
+}
+
+/** 소문항 순서대로 풀기 켬/끔. 응시를 연 뒤면 locked. 저장했으면 다시 그린다. */
+export async function setExamSequentialAction(input: { examId: number; on: boolean }): Promise<SetExamSequentialResult | Failed> {
+  return guarded("setExamSequentialAction", () => setExamSequential(input), refreshIfOk);
 }
 
 /** 답안지의 [번역 만들기]: 끝난 외국어 응시에서 번역이 빠진 문장만 옮긴다. 넣은 게 있으면 다시 그린다. */

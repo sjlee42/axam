@@ -97,7 +97,12 @@ type QuestionRow = {
     rubric_items: { id: number; position: number; name: string; description: string; points: number; related_pages: unknown }[];
   }[];
 };
-type AnswerRow = { id: number; subquestion_id: number; scores: { id: number; points: number; memo: string | null; created_at: string }[] };
+type AnswerRow = {
+  id: number;
+  subquestion_id: number;
+  scores: { id: number; points: number; memo: string | null; created_at: string }[];
+  answer_locks: { locked_at: string } | null;
+};
 
 /** 문항·채점 기준, 답안 칸과 점수, 강의자료. */
 async function readSheetRows(db: ProfessorClient, examId: number, attemptId: number) {
@@ -106,7 +111,7 @@ async function readSheetRows(db: ProfessorClient, examId: number, attemptId: num
       .from("questions")
       .select("id, position, passage, subquestions (id, position, prompt, char_limit, rubric_items (id, position, name, description, points, related_pages))")
       .eq("exam_id", examId),
-    db.from("answers").select("id, subquestion_id, scores (id, points, memo, created_at)").eq("attempt_id", attemptId),
+    db.from("answers").select("id, subquestion_id, scores (id, points, memo, created_at), answer_locks (locked_at)").eq("attempt_id", attemptId),
     db.from("materials").select("id, file_name, source_type").eq("exam_id", examId).order("id"),
   ]);
   return { questionRows: must(questions), answerRows: must(answers), materialRows: must(materials) };
@@ -152,6 +157,7 @@ function sheetSource(questions: readonly QuestionRow[], answers: readonly Answer
         {
           answerId: a.id,
           body: bodies[i],
+          lockedAt: a.answer_locks?.locked_at ?? null,
           scores: a.scores.map((s) => ({ id: s.id, points: Number(s.points), memo: s.memo, createdAt: s.created_at })),
         },
       ]),

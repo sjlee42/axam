@@ -96,6 +96,16 @@ const ko = {
   submitFailed: "제출하지 못했습니다. 다시 눌러 주세요.",
   submitSaveFailed: "저장하지 못한 답안이 있어 제출을 멈췄습니다. 글은 이 화면에 그대로 있습니다. 잠시 뒤 다시 눌러 주세요.",
   timeUpSubmitting: "시간이 끝나 제출하고 있습니다…",
+  sequenceProgress: (n: number, total: number) => `소문항 ${n} / 전체 ${total}`,
+  sequenceDone: (total: number) => `소문항 ${total}개를 모두 냈습니다`,
+  sequenceNote: "소문항을 하나씩 풉니다. [이 소문항 내기]를 누르면 그 답안은 고칠 수 없고 다음 소문항이 열립니다. 시험 시간은 전체에 하나입니다.",
+  sequenceSubmitted: "낸 답안 · 고칠 수 없습니다",
+  lockButton: "이 소문항 내기",
+  lockConfirm: "낸 뒤에는 고칠 수 없습니다. 이 소문항을 낼까요?",
+  lockYes: "냅니다",
+  lockFailed: "내지 못했습니다. 다시 눌러 주세요.",
+  lockLastNote: "마지막 소문항입니다. 내면 제출되고 확인 질문으로 넘어갑니다.",
+  subquestionClosed: "이 소문항은 지금 쓸 수 없습니다. 화면을 다시 불러옵니다.",
 };
 
 type Dict = typeof ko;
@@ -194,6 +204,16 @@ const en: Dict = {
   submitFailed: "Could not submit. Please press again.",
   submitSaveFailed: "Submission stopped because some of your answer has not been saved yet. Your text is still on this screen. Please press again in a moment.",
   timeUpSubmitting: "Time is up. Submitting your answers…",
+  sequenceProgress: (n, total) => `Part ${n} of ${total}`,
+  sequenceDone: (total) => `All ${total} parts submitted`,
+  sequenceNote: "You answer the parts one at a time. When you press [Submit this part], that answer can no longer be edited and the next part opens. There is one time limit for the whole exam.",
+  sequenceSubmitted: "Submitted · cannot be edited",
+  lockButton: "Submit this part",
+  lockConfirm: "You cannot edit it after submitting. Submit this part?",
+  lockYes: "Submit",
+  lockFailed: "Could not submit. Please press again.",
+  lockLastNote: "This is the last part. Submitting it submits the exam and moves on to the follow-up questions.",
+  subquestionClosed: "This part cannot be edited now. Reloading the page.",
 };
 
 const zh: Dict = {
@@ -287,6 +307,16 @@ const zh: Dict = {
   submitFailed: "提交失败，请再按一次。",
   submitSaveFailed: "有答案尚未保存，已暂停提交。文字仍保留在此页面上，请稍后再按一次。",
   timeUpSubmitting: "时间到，正在提交答案…",
+  sequenceProgress: (n, total) => `小题 ${n} / 共 ${total}`,
+  sequenceDone: (total) => `${total} 道小题已全部提交`,
+  sequenceNote: "小题需逐一作答。按下[提交本小题]后，该答案将无法修改，并开放下一道小题。整场考试共用一个时间。",
+  sequenceSubmitted: "已提交 · 无法修改",
+  lockButton: "提交本小题",
+  lockConfirm: "提交后将无法修改。要提交本小题吗？",
+  lockYes: "提交",
+  lockFailed: "未能提交，请再按一次。",
+  lockLastNote: "这是最后一道小题。提交后即交卷，并进入确认问题。",
+  subquestionClosed: "现在无法编辑本小题。正在重新加载页面。",
 };
 
 export const dict: Record<Lang, Dict> = { ko, en, zh };

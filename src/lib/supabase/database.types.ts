@@ -1,4 +1,5 @@
 // 자동 생성 파일 (Supabase MCP generate_typescript_types, axam-dev, 2026-11-21 material_text 적용 뒤).
+// 2026-11-25 subquestion_order(20261125061705)의 칸·표·함수는 생성기 출력에서 그 부분만 옮겨 넣었다.
 // 손으로 고치지 않는다. 마이그레이션을 더하면 다시 생성해 덮어쓴다.
 // 예외: delete_exam(20261121042815) 항목 하나만 생성기와 같은 모양으로 더했다. 다음 생성 때 그대로 덮어쓰면 된다.
 
@@ -169,6 +170,29 @@ export type Database = {
             foreignKeyName: "ai_turns_answer_id_fkey"
             columns: ["answer_id"]
             isOneToOne: false
+            referencedRelation: "answers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      answer_locks: {
+        Row: {
+          answer_id: number
+          locked_at: string
+        }
+        Insert: {
+          answer_id: number
+          locked_at?: string
+        }
+        Update: {
+          answer_id?: number
+          locked_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "answer_locks_answer_id_fkey"
+            columns: ["answer_id"]
+            isOneToOne: true
             referencedRelation: "answers"
             referencedColumns: ["id"]
           },
@@ -459,6 +483,7 @@ export type Database = {
           id: number
           professor_id: string
           rulebook_version: string
+          sequential_subquestions: boolean
           status: Database["public"]["Enums"]["exam_status"]
           title: string
         }
@@ -470,6 +495,7 @@ export type Database = {
           id?: never
           professor_id: string
           rulebook_version: string
+          sequential_subquestions?: boolean
           status?: Database["public"]["Enums"]["exam_status"]
           title: string
         }
@@ -481,6 +507,7 @@ export type Database = {
           id?: never
           professor_id?: string
           rulebook_version?: string
+          sequential_subquestions?: boolean
           status?: Database["public"]["Enums"]["exam_status"]
           title?: string
         }
@@ -1297,6 +1324,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      current_subquestion: { Args: { p_attempt_id: number }; Returns: number }
       delete_exam: {
         Args: { p_exam_id: number; p_professor_id: string }
         Returns: undefined
@@ -1322,6 +1350,10 @@ export type Database = {
           p_title: string
         }
         Returns: undefined
+      }
+      submit_subquestion: {
+        Args: { p_attempt_id: number; p_subquestion_id: number }
+        Returns: string
       }
     }
     Enums: {

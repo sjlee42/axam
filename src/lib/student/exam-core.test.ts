@@ -9,10 +9,13 @@ import {
   MAX_ANSWER_CHARS,
   saveAnswerCore,
   startExamCore,
+  submitSubquestionCore,
   type ExamContent,
   type ExamRepo,
 } from "./exam-core";
+import { NOT_SEQUENTIAL, type SequenceGate } from "./sequential";
 import type { StudentSession } from "./session-core";
+import type { SubmitRepo } from "./submit-core";
 
 const STARTED = new Date("2026-11-19T10:00:00Z");
 const DEADLINE = new Date("2026-11-19T11:00:00Z");
@@ -35,7 +38,17 @@ function session(over: Partial<StudentSession> = {}): StudentSession {
 const inProgress = (over: Partial<StudentSession> = {}) =>
   session({ status: "in_progress", language: "ko", startedAt: STARTED, deadline: DEADLINE, ...over });
 
-function fakeRepo(opts: { answers?: Record<number, string | null>; insertResult?: "ok" | "past_deadline" | "wrong_stage"; offered?: ("en" | "zh")[] } = {}) {
+type LockResult = Awaited<ReturnType<ExamRepo["lockSubquestion"]>>;
+
+function fakeRepo(
+  opts: {
+    answers?: Record<number, string | null>;
+    insertResult?: "ok" | "past_deadline" | "wrong_stage" | "subquestion_closed";
+    offered?: ("en" | "zh")[];
+    gate?: SequenceGate;
+    lockResult?: LockResult;
+  } = {},
+) {
   const log: string[] = [];
   const revisions: { answerId: number; body: string; pasted: boolean }[] = [];
   let language: string | null = null;
@@ -64,6 +77,13 @@ function fakeRepo(opts: { answers?: Record<number, string | null>; insertResult?
       log.push(`findAnswer:${attemptId}:${subquestionId}`);
       if (!(subquestionId in answers)) return null;
       return { answerId: subquestionId + 1000, latestBody: answers[subquestionId] };
+    },
+    async sequenceGate() {
+      return opts.gate ?? NOT_SEQUENTIAL;
+    },
+    async lockSubquestion(attemptId, subquestionId) {
+      log.push(`lockSubquestion:${attemptId}:${subquestionId}`);
+      return opts.lockResult ?? "locked";
     },
     async insertRevision(answerId, body, pasted) {
       const r = opts.insertResult ?? "ok";
@@ -255,6 +275,7 @@ describe("화면 내용 만들기", () => {
   const content: ExamContent = {
     durationMinutes: 60,
     foreignLanguages: ["en", "zh"],
+    gate: NOT_SEQUENTIAL,
     rules: {
       A: { allowed: [], forbidden: ["전부 (AI 꺼짐)"], followup_kinds: ["reason"] },
       B: { allowed: ["개념의 정의와 설명"], forbidden: ["답안 작성·수정"], followup_kinds: ["reason"] },
@@ -284,8 +305,9 @@ describe("화면 내용 만들기", () => {
           turn(4, "failed"),
           turn(5, "answered"),
         ],
+        locked: false,
       },
-      { subquestionId: 102, latestBody: null, turns: [] },
+      { subquestionId: 102, latestBody: null, turns: [], locked: false },
     ],
     materials: [
       { id: 8, title: "보충 자료", unit: "section" },
@@ -380,7 +402,7 @@ describe("화면 내용 만들기", () => {
   it("답을 받은 질문이 횟수를 넘었어도(횟수를 줄인 경우) 남은 질문은 0 아래로 내려가지 않는다", () => {
     const over: ExamContent = {
       ...content,
-      answers: [{ subquestionId: 101, latestBody: null, turns: Array.from({ length: 12 }, (_, i) => turn(i + 1, "answered")) }],
+      answers: [{ subquestionId: 101, latestBody: null, turns: Array.from({ length: 12 }, (_, i) => turn(i + 1, "answered")), locked: false }],
     };
     expect(buildExamView(inProgress(), over, now).questions[0].subquestions[0].aiQuestionsLeft).toBe(0);
   });
@@ -411,5 +433,199 @@ describe("화면 내용 만들기", () => {
     const text = JSON.stringify(buildExamView(inProgress(), content, now));
     expect(text).not.toContain("DEV-01");
     expect(text).not.toContain("attemptId");
+  });
+});
+
+describe("소문항 순서대로 풀기", () => {
+  const now = new Date("2026-11-19T10:30:00Z");
+  const gate = (current: number | null): SequenceGate => ({ sequential: true, currentSubquestionId: current });
+
+  describe("답안 저장", () => {
+    it("지금 열린 소문항은 평소처럼 쌓는다", async () => {
+      const { repo, revisions } = fakeRepo({ gate: gate(101) });
+      expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "새 답", pasted: false }, now, repo)).toEqual({ ok: true });
+      expect(revisions).toHaveLength(1);
+    });
+
+    it.each([
+      ["낸 앞 소문항 (지금은 102가 열림)", 101, 102],
+      ["아직 안 열린 뒤 소문항", 102, 101],
+      ["다 낸 뒤", 101, null],
+    ])("%s은 subquestion_closed, DB에 보내지 않는다", async (_name, sub, current) => {
+      const { repo, revisions } = fakeRepo({ gate: gate(current) });
+      expect(await saveAnswerCore(inProgress(), { subquestionId: sub, body: "몰래 고친 답", pasted: false }, now, repo)).toEqual({
+        ok: false,
+        reason: "subquestion_closed",
+      });
+      expect(revisions).toEqual([]);
+    });
+
+    it("서버가 본 뒤 그 사이 잠겼으면 DB 트리거가 막고 subquestion_closed", async () => {
+      const { repo } = fakeRepo({ gate: gate(101), insertResult: "subquestion_closed" });
+      expect(await saveAnswerCore(inProgress(), { subquestionId: 101, body: "늦은 저장", pasted: false }, now, repo)).toEqual({
+        ok: false,
+        reason: "subquestion_closed",
+      });
+    });
+
+    it("꺼진 시험은 어느 소문항이든 쓴다 (지금과 같다)", async () => {
+      const { repo, revisions } = fakeRepo();
+      await saveAnswerCore(inProgress(), { subquestionId: 101, body: "가", pasted: false }, now, repo);
+      await saveAnswerCore(inProgress(), { subquestionId: 102, body: "나", pasted: false }, now, repo);
+      expect(revisions).toHaveLength(2);
+    });
+  });
+
+  describe("[이 소문항 내기]", () => {
+    function submitRepo() {
+      const calls: string[] = [];
+      const repo: SubmitRepo = {
+        async changeStatus(attemptId, from, to, actor) {
+          calls.push(`changeStatus:${attemptId}:${from}->${to}:${actor}`);
+          return true;
+        },
+        async hasAnswerSentences() {
+          return false;
+        },
+        async latestBodies() {
+          calls.push("latestBodies");
+          return [{ answerId: 1101, body: "첫 문장. 둘째 문장." }];
+        },
+        async insertSentences(rows) {
+          calls.push(`insertSentences:${rows.length}`);
+          return "ok";
+        },
+      };
+      return { repo, calls };
+    }
+
+    it("잠그고 다음 소문항이 열리면 제출하지 않는다", async () => {
+      const { repo, log } = fakeRepo({ lockResult: "locked" });
+      const sub = submitRepo();
+      expect(await submitSubquestionCore(inProgress({ attemptId: 42 }), { subquestionId: 101 }, now, repo, sub.repo)).toEqual({ ok: true });
+      expect(log).toEqual(["lockSubquestion:42:101"]); // 응시 번호는 세션(쿠키)에서
+      expect(sub.calls).toEqual([]);
+    });
+
+    it("마지막 소문항을 내면 [제출]과 같다: 확인 질문 중으로 넘기고 문장을 나눈다", async () => {
+      const { repo } = fakeRepo({ lockResult: "last" });
+      const sub = submitRepo();
+      expect(await submitSubquestionCore(inProgress(), { subquestionId: 102 }, now, repo, sub.repo)).toEqual({ ok: true });
+      expect(sub.calls).toEqual(["changeStatus:1:in_progress->followup:student", "latestBodies", "insertSentences:2"]);
+    });
+
+    it("두 번 눌러 이미 잠긴 칸이면 아무것도 넘기지 않는다", async () => {
+      const { repo } = fakeRepo({ lockResult: "already" });
+      const sub = submitRepo();
+      expect(await submitSubquestionCore(inProgress(), { subquestionId: 101 }, now, repo, sub.repo)).toEqual({ ok: true });
+      expect(sub.calls).toEqual([]);
+    });
+
+    it("마지막을 낸 요청이 먼저 제출을 끝냈으면(확인 질문 중) 두 번째 누름은 DB에 가지 않는다", async () => {
+      const { repo, log } = fakeRepo();
+      const sub = submitRepo();
+      expect(await submitSubquestionCore(inProgress({ status: "followup" }), { subquestionId: 102 }, now, repo, sub.repo)).toEqual({ ok: true });
+      expect(log).toEqual([]);
+      expect(sub.calls).toEqual([]);
+    });
+
+    it("지금 열린 소문항이 아니면 DB가 거부한 이유를 그대로 돌려준다", async () => {
+      const { repo } = fakeRepo({ lockResult: "subquestion_closed" });
+      expect(await submitSubquestionCore(inProgress(), { subquestionId: 102 }, now, repo, submitRepo().repo)).toEqual({
+        ok: false,
+        reason: "subquestion_closed",
+      });
+    });
+
+    it("마감 + 여유가 지났으면 잠그지 않는다 (시간 끝 제출이 맡는다)", async () => {
+      const { repo, log } = fakeRepo();
+      const late = new Date(DEADLINE.getTime() + (DEADLINE_GRACE_SECONDS + 1) * 1000);
+      expect(await submitSubquestionCore(inProgress(), { subquestionId: 101 }, late, repo, submitRepo().repo)).toEqual({
+        ok: false,
+        reason: "past_deadline",
+      });
+      expect(log).toEqual([]);
+    });
+
+    it.each([[{}], [{ subquestionId: "101" }], [{ subquestionId: -1 }], [null]])("모양이 틀린 요청 %j는 invalid_input", async (input) => {
+      const { repo, log } = fakeRepo();
+      expect(await submitSubquestionCore(inProgress(), input as never, now, repo, submitRepo().repo)).toEqual({ ok: false, reason: "invalid_input" });
+      expect(log).toEqual([]);
+    });
+
+    it("응시 시작 전이면 wrong_stage", async () => {
+      const { repo } = fakeRepo();
+      expect(await submitSubquestionCore(session({ language: "ko" }), { subquestionId: 101 }, now, repo, submitRepo().repo)).toEqual({
+        ok: false,
+        reason: "wrong_stage",
+      });
+    });
+  });
+
+  describe("화면 내용", () => {
+    const sub = (id: number, position: number, prompt: string) => ({
+      id, position, prompt, promptTr: {}, scopeGuideTr: {}, charLimit: 300, bundle: "B" as const, aiQuestionLimit: 3,
+    });
+    const content = (current: number | null, locked: number[]): ExamContent => ({
+      durationMinutes: 45,
+      foreignLanguages: [],
+      gate: gate(current),
+      rules: {
+        A: { allowed: [], forbidden: [], followup_kinds: ["reason"] },
+        B: { allowed: ["개념"], forbidden: ["적용"], followup_kinds: ["reason"] },
+        C: { allowed: [], forbidden: [], followup_kinds: ["reason"] },
+        D: { allowed: [], forbidden: [], followup_kinds: ["reason"] },
+      },
+      questions: [
+        { id: 2, position: 2, passage: "둘째 제시문", passageTr: {}, subquestions: [sub(22, 2, "2(나) | 표 |"), sub(21, 1, "2(가)")] },
+        { id: 1, position: 1, passage: "첫 제시문", passageTr: {}, subquestions: [sub(12, 2, "1(나)"), sub(11, 1, "1(가)")] },
+      ],
+      answers: [11, 12, 21, 22].map((id) => ({ subquestionId: id, latestBody: `답 ${id}`, turns: [], locked: locked.includes(id) })),
+      materials: [],
+      followups: [],
+    });
+
+    it("처음에는 1(가)만 열리고, 뒤 소문항은 지시문·글이 비어 오며, 안 열린 문항은 제시문도 비어 온다", () => {
+      const view = buildExamView(inProgress(), content(11, []), now);
+      expect(view.sequence).toEqual({ current: 1, total: 4 });
+      const [q1, q2] = view.questions;
+      expect(q1.passage).toBe("첫 제시문");
+      expect(q1.subquestions.map((s) => [s.subquestionId, s.state, s.prompt])).toEqual([
+        [11, "open", "1(가)"],
+        [12, "upcoming", ""],
+      ]);
+      expect(q1.subquestions[1]).toMatchObject({ latestBody: "", turns: [], aiQuestionsLeft: 0, aiScope: { enabled: false, allowed: [], forbidden: [] } });
+      expect(q2.passage).toBe("");
+      expect(q2.subquestions.every((s) => s.state === "upcoming" && s.prompt === "")).toBe(true);
+      expect(JSON.stringify(view)).not.toContain("표"); // 2(나)의 표는 어디에도 실리지 않는다
+    });
+
+    it("1(가)를 내면 1(가)는 읽기만(submitted), 1(나)가 열린다", () => {
+      const view = buildExamView(inProgress(), content(12, [11]), now);
+      expect(view.sequence).toEqual({ current: 2, total: 4 });
+      expect(view.questions[0].subquestions.map((s) => [s.state, s.latestBody])).toEqual([
+        ["submitted", "답 11"],
+        ["open", "답 12"],
+      ]);
+    });
+
+    it("2(나)가 열려야 2(나)의 지시문(표)이 처음 실린다", () => {
+      const view = buildExamView(inProgress(), content(22, [11, 12, 21]), now);
+      expect(view.sequence).toEqual({ current: 4, total: 4 });
+      expect(view.questions[1].passage).toBe("둘째 제시문");
+      expect(view.questions[1].subquestions[1]).toMatchObject({ state: "open", prompt: "2(나) | 표 |" });
+    });
+
+    it("다 냈으면 current는 null, 모두 submitted", () => {
+      const view = buildExamView(inProgress(), content(null, [11, 12, 21, 22]), now);
+      expect(view.sequence).toEqual({ current: null, total: 4 });
+      expect(view.questions.flatMap((q) => q.subquestions).every((s) => s.state === "submitted")).toBe(true);
+    });
+
+    it("꺼진 시험은 sequence가 null이고 모든 소문항이 open (지금과 같다)", () => {
+      const view = buildExamView(inProgress(), { ...content(null, []), gate: NOT_SEQUENTIAL }, now);
+      expect(view.sequence).toBeNull();
+      expect(view.questions.flatMap((q) => q.subquestions).every((s) => s.state === "open" && s.prompt !== "")).toBe(true);
+    });
   });
 });

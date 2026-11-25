@@ -30,8 +30,8 @@ const source: SheetSource = {
     },
   ],
   answers: new Map([
-    [12, { answerId: 102, body: "여섯 글자다", scores: [{ id: 9, points: 5, memo: "다시 봄", createdAt: "t2" }, { id: 8, points: 4, memo: null, createdAt: "t1" }] }], // 읽은 순서가 섞여도 번호순으로
-    [11, { answerId: 101, body: "", scores: [] }],
+    [12, { answerId: 102, body: "여섯 글자다", lockedAt: "2026-11-25T01:02:03Z", scores: [{ id: 9, points: 5, memo: "다시 봄", createdAt: "t2" }, { id: 8, points: 4, memo: null, createdAt: "t1" }] }], // 읽은 순서가 섞여도 번호순으로
+    [11, { answerId: 101, body: "", lockedAt: null, scores: [] }],
   ]),
 };
 
@@ -56,6 +56,7 @@ describe("buildSheetQuestions", () => {
     expect(s.answer).toEqual({
       answerId: 102,
       body: "여섯 글자다",
+      lockedAt: "2026-11-25T01:02:03Z", // 순서대로 풀기에서 낸 시각을 그대로 넘긴다
       current: { id: 9, points: 5, memo: "다시 봄", createdAt: "t2" },
       history: [{ id: 8, points: 4, memo: null, createdAt: "t1" }],
     });

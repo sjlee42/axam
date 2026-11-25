@@ -5,12 +5,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules, PriorTurn } from "../exam-ai/judge";
 import type { Bundle } from "../db-enums";
-import { isAiAskBusy, isAiQuestionLimitReached, isAiTurnLimit, isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
+import { isAiAskBusy, isAiQuestionLimitReached, isAiTurnLimit, isPastDeadline, isSubquestionClosed, isUniqueViolation, isWrongStage } from "../db-errors";
 import { listMaterialHeads, loadMaterialPages } from "../materials/repo";
 import { attemptDeadline } from "../rules";
 import type { Database } from "../supabase/database.types";
 import type { AskRepo, RefusalRepo } from "./ask-core";
 import { byPosition } from "./common";
+import { loadSequenceGate } from "./exam-repo";
 
 type Db = SupabaseClient<Database>;
 
@@ -31,10 +32,11 @@ export function createAskRepo(db: Db): AskRepo {
       if (!answer || answer.subquestions.questions.exam_id !== examId) return null;
       const sub = answer.subquestions;
 
-      const [exam, questions, materials] = await Promise.all([
+      const [exam, questions, materials, gate] = await Promise.all([
         db.from("exams").select("rulebooks (rules)").eq("id", examId).single(),
         db.from("questions").select("id, position, subquestions (id, position, prompt, bundle)").eq("exam_id", examId),
         listMaterialHeads(db, examId),
+        loadSequenceGate(db, attemptId, examId),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
       if (questions.error) fail("questions lookup", questions.error);
@@ -52,6 +54,7 @@ export function createAskRepo(db: Db): AskRepo {
 
       return {
         answerId: answer.id,
+        gate,
         bundle: sub.bundle,
         aiQuestionLimit: sub.ai_question_limit,
         rules: sub.bundle ? (rules[sub.bundle] ?? null) : null,
@@ -100,6 +103,7 @@ export function createAskRepo(db: Db): AskRepo {
         .single();
       if (error) {
         if (isAiQuestionLimitReached(error)) return { ok: false, reason: "limit" };
+        if (isSubquestionClosed(error)) return { ok: false, reason: "subquestion_closed" };
         if (isPastDeadline(error)) return { ok: false, reason: "past_deadline" };
         if (isWrongStage(error)) return { ok: false, reason: "wrong_stage" };
         fail("ai_turns insert", error);

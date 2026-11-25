@@ -15,6 +15,7 @@ import {
   submitFollowup,
   submitFollowupOnTimeUp,
   submitOnTimeUp,
+  submitSubquestion,
   type WriteResult,
 } from "@/lib/student/exam";
 import { StudentSessionError, type SessionProblem } from "@/lib/student/session";
@@ -51,6 +52,13 @@ export async function saveAnswerAction(input: { subquestionId: number; body: str
 /** 제출: 학생이 누른 제출(button) 또는 화면 타이머가 0이 된 시간 끝(timeup). 화면을 다시 그린다. */
 export async function submitAction(kind: "button" | "timeup"): Promise<ActionResult> {
   const result = await withSession(() => (kind === "timeup" ? submitOnTimeUp() : submitAnswers()));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** [이 소문항 내기] (소문항 순서대로 풀기). 다음 소문항이 열리거나(마지막이면 확인 질문으로) 화면을 다시 그린다. */
+export async function submitSubquestionAction(input: { subquestionId: number }): Promise<ActionResult> {
+  const result = await withSession(() => submitSubquestion(input));
   if (result.ok) refresh();
   return result;
 }

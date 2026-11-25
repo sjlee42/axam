@@ -18,6 +18,7 @@ import {
   chooseLanguageCore,
   saveAnswerCore,
   startExamCore,
+  submitSubquestionCore,
   type StudentExamView,
   type WriteResult,
 } from "./exam-core";
@@ -80,6 +81,15 @@ export async function getExamView(): Promise<StudentExamView> {
 /** 답안 자동 저장 (글 전체 한 줄 쌓기). 마감 + 15초를 넘기면 서버도 DB도 막는다. */
 export async function saveAnswer(input: { subquestionId: number; body: string; pasted: boolean }): Promise<WriteResult> {
   return saveAnswerCore(await requireStudentSession(), input, new Date(), repo());
+}
+
+/**
+ * [이 소문항 내기] (소문항 순서대로 풀기): 지금 열린 소문항을 잠그고 다음을 연다. 마지막이면 [제출]과 같다.
+ * 순서는 DB 함수 submit_subquestion이 정하고, 두 번 눌러도 한 칸만 넘어간다.
+ */
+export async function submitSubquestion(input: { subquestionId: number }): Promise<WriteResult> {
+  const db = createAdminClient();
+  return submitSubquestionCore(await requireStudentSession(), input, new Date(), createExamRepo(db), createSubmitRepo(db));
 }
 
 /** 시험 AI에 묻기: 남은 횟수 먼저 보기 → 판정 함수 → 마감 확인(여유 없음) → ai_turns 한 줄. */
