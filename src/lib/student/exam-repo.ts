@@ -1,5 +1,5 @@
 // exam-core의 ExamRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것. 클라이언트는 받아서 쓴다.
-// 학생 화면용 코드가 읽는 표만 읽는다: 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_questions,
+// 학생 화면용 코드가 읽는 표만 읽는다: 문항·소문항·문항 번역·규칙표, 자기 응시의 attempts·answers·answer_revisions·ai_turns·followup_rounds(·낸 표시),
 // sentences의 글 칸(확인 질문이 인용한 문장), materials의 이름·형식 칸, 자기 답안 칸의 answer_locks.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -10,6 +10,7 @@ import { isPastDeadline, isSubquestionClosed, isUniqueViolation, isWrongStage } 
 import { foreignLanguagesFromDb } from "../languages";
 import { materialTitle, materialUnit } from "./common";
 import type { ExamContent, ExamRepo, TurnView } from "./exam-core";
+import { latestRoundReplies, readRounds, submitRoundRow } from "./round-db";
 import { NOT_SEQUENTIAL, type LockOutcome, type SequenceGate } from "./sequential";
 import type { SubmitRepo } from "./submit-core";
 
@@ -165,13 +166,8 @@ export function createExamRepo(db: Db): ExamRepo {
               .order("id")
           : Promise.resolve({ data: [], error: null }),
         Promise.all(answerIds.map((id) => latestBody(db, id))),
-        // 확인 질문과 인용한 답안 문장의 글 (같은 답안 칸의 문장만 인용된다: DB가 막는다)
-        answerIds.length
-          ? db
-              .from("followup_questions")
-              .select("answer_id, body, sentences!followup_questions_sentence_id_answer_id_fkey (body)")
-              .in("answer_id", answerIds)
-          : Promise.resolve({ data: [], error: null }),
+        // 확인 질문 회차와 인용한 답안 문장의 글 (같은 답안 칸의 문장만 인용된다: DB가 막는다)
+        readRounds(db, attemptId),
         gate.sequential && answerIds.length
           ? db.from("answer_locks").select("answer_id").in("answer_id", answerIds)
           : Promise.resolve({ data: [], error: null }),
@@ -180,8 +176,13 @@ export function createExamRepo(db: Db): ExamRepo {
       const lockedAnswers = new Set((locks.data ?? []).map((l) => l.answer_id));
       if (translations.error) fail("content_translations lookup", translations.error);
       if (turns.error) fail("ai_turns lookup", turns.error);
-      if (followups.error) fail("followup_questions lookup", followups.error);
-      const followupBodies = await Promise.all((followups.data ?? []).map((f) => latestBody(db, f.answer_id, true)));
+      // 학생에게는 지금 열린 회차(가장 최근, 내지 않은 것)의 질문·인용 문장·답만 보낸다 (exam-core buildFollowup)
+      const open = followups.at(-1);
+      const [quote, replies] = await Promise.all([
+        open?.sentenceId && !open.submitted ? db.from("sentences").select("body").eq("id", open.sentenceId).eq("answer_id", open.answerId).maybeSingle() : null,
+        open && !open.submitted ? latestRoundReplies(db, [open.id]) : new Map<number, string>(),
+      ]);
+      if (quote?.error) fail("sentences lookup", quote.error);
       const subOfAnswer = new Map(answers.data.map((a) => [a.id, a.subquestion_id]));
 
       const tr = (part: string, key: "question_id" | "subquestion_id", id: number) => {
@@ -236,12 +237,18 @@ export function createExamRepo(db: Db): ExamRepo {
           locked: lockedAnswers.has(a.id),
         })),
         materials: materials.data.map((m) => ({ id: m.id, title: materialTitle(m.file_name), unit: materialUnit(m.source_type) })),
-        followups: (followups.data ?? []).map((f, i) => ({
-          subquestionId: subOfAnswer.get(f.answer_id)!,
-          question: f.body,
-          quote: (f.sentences as { body: string } | null)?.body ?? null,
-          latestBody: followupBodies[i],
-        })),
+        followupRounds: followups.map((f) => {
+          const isOpen = f === open && !f.submitted;
+          return {
+            round: f.round,
+            subquestionId: subOfAnswer.get(f.answerId)!,
+            question: isOpen ? f.body : "",
+            quote: isOpen ? (quote?.data?.body ?? null) : null,
+            latestBody: isOpen ? (replies.get(f.id) ?? null) : null,
+            createdAt: f.createdAt,
+            submitted: f.submitted,
+          };
+        }),
       };
     },
   };
@@ -272,18 +279,32 @@ export function createSubmitRepo(db: Db): SubmitRepo {
     },
 
     async latestBodies(attemptId, isFollowup) {
+      if (isFollowup) {
+        // 회차가 있으면 회차마다 (회차 순). 없으면 예전 응시라 칸마다.
+        const rounds = await readRounds(db, attemptId);
+        if (rounds.length > 0) {
+          const replies = await latestRoundReplies(db, rounds.map((r) => r.id));
+          return rounds.map((r) => ({ answerId: r.answerId, roundId: r.id, body: replies.get(r.id) ?? null }));
+        }
+      }
       const { data, error } = await db.from("answers").select("id").eq("attempt_id", attemptId).order("id");
       if (error) fail("answers lookup", error);
-      return Promise.all(data.map(async (a) => ({ answerId: a.id, body: await latestBody(db, a.id, isFollowup) })));
+      return Promise.all(data.map(async (a) => ({ answerId: a.id, roundId: null, body: await latestBody(db, a.id, isFollowup) })));
     },
 
     async insertSentences(rows) {
-      const { error } = await db
-        .from("sentences")
-        .insert(rows.map((r) => ({ answer_id: r.answerId, is_followup: r.isFollowup, position: r.position, body: r.body })));
+      const { error } = await db.from("sentences").insert(
+        rows.map((r) => ({ answer_id: r.answerId, is_followup: r.isFollowup, followup_round_id: r.roundId, position: r.position, body: r.body })),
+      );
       if (!error) return "ok";
       if (isUniqueViolation(error)) return "duplicate";
       fail("sentences insert", error);
     },
+
+    async followupRounds(attemptId) {
+      return (await readRounds(db, attemptId)).map((r) => ({ id: r.id, round: r.round, createdAt: r.createdAt, submitted: r.submitted }));
+    },
+
+    submitRound: (roundId) => submitRoundRow(db, roundId),
   };
 }

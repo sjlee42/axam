@@ -30,15 +30,16 @@ function formatTime(seconds: number) {
 export type BarSave = { kind: "saved" | "saving" | "failed"; at: Date | null };
 export function barSave(fields: Field[], at: Date | null): BarSave {
   if (fields.some((f) => f.state === "failed")) return { kind: "failed", at };
-  if (fields.some((f) => f.state !== "saved")) return { kind: "saving", at };
+  // 이미 낸 소문항이라 받지 않은 칸(closed)은 다시 시도하지 않으므로 저장 중으로 세지 않는다
+  if (fields.some((f) => f.state === "unsaved" || f.state === "saving")) return { kind: "saving", at };
   return { kind: "saved", at };
 }
 
 const clock = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-/** 남은 시간 글씨: 10분 이하 amber(warnTen일 때만), 5분 이하는 빨간 테두리 상자 (색만으로 알리지 않는다). */
-function timeClass(left: number, warnTen: boolean): string {
-  if (left <= 300) return "rounded-md border border-red-200 bg-red-50 px-2 font-semibold text-red-700";
+/** 남은 시간 글씨: 10분 이하 amber(warnTen일 때만), redAt초(기본 5분) 이하는 빨간 테두리 상자 (색만으로 알리지 않는다). */
+function timeClass(left: number, warnTen: boolean, redAt: number): string {
+  if (left <= redAt) return "rounded-md border border-red-200 bg-red-50 px-2 font-semibold text-red-700";
   if (warnTen && left <= 600) return "text-amber-700";
   return "";
 }
@@ -57,10 +58,14 @@ export function StudentBar(props: {
   /** 순서대로 풀기에서 아직 안 연 소문항 수. 10분 이하일 때만 시간 옆에 붙인다. */
   unopened?: number;
   timeUp?: boolean;
-  /** 10분 이하 amber를 쓸지. 확인 질문은 시간이 처음부터 10분이라 쓰지 않는다 (시작부터 경고색이 된다). */
+  /** 10분 이하 amber를 쓸지. 확인 질문은 회차가 5분이라 쓰지 않는다 (시작부터 경고색이 된다). */
   warnTen?: boolean;
+  /** 빨간 상자로 바꾸는 남은 초. 응시는 5분(300), 확인 질문 회차는 1분(60): 회차가 처음부터 5분이다. */
+  redAt?: number;
+  /** 시계 앞 이름표. 없으면 '남은 시간'. 확인 질문은 '이 질문 남은 시간'. */
+  timeLabel?: string;
 }) {
-  const { language, left, progress, save, unopened = 0, timeUp = false, warnTen = true } = props;
+  const { language, left, progress, save, unopened = 0, timeUp = false, warnTen = true, redAt = 300, timeLabel } = props;
   const text = t(language);
   return (
     <header className="topbar">
@@ -84,8 +89,9 @@ export function StudentBar(props: {
               <span className="font-medium text-red-700">{text.timeUpSubmitting}</span>
             ) : (
               <span className="flex items-center gap-2">
-                <span className={`font-mono text-lg ${timeClass(left, warnTen)}`} aria-live="off">
-                  {text.remaining} {formatTime(left)}
+                <span className={`flex items-baseline gap-1.5 ${timeClass(left, warnTen, redAt)}`} aria-live="off">
+                  <span className="text-sm">{timeLabel ?? text.remaining}</span>
+                  <span className="font-mono text-lg tabular-nums">{formatTime(left)}</span>
                 </span>
                 {unopened > 0 && left <= 600 && <span className="text-amber-700">· {text.unopenedLeft(unopened)}</span>}
               </span>
@@ -114,7 +120,7 @@ export function FiveMinuteNotice({ left, text }: { left: number; text: Text }) {
 }
 
 export function saveStateLabel(text: Text): Record<SaveState, string> {
-  return { saved: text.saved, unsaved: text.unsaved, saving: text.saving, failed: text.saveFailed };
+  return { saved: text.saved, unsaved: text.unsaved, saving: text.saving, failed: text.saveFailed, closed: text.subquestionClosedSave };
 }
 
 /** 제출 버튼 (확인 한 번 더). 응시 화면과 확인 질문 화면이 문구만 바꿔 쓴다. */

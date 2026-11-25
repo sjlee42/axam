@@ -1,5 +1,6 @@
 // 자동 생성 파일 (Supabase MCP generate_typescript_types, axam-dev, 2026-11-21 material_text 적용 뒤).
 // 2026-11-25 subquestion_order(20261125061705)의 칸·표·함수는 생성기 출력에서 그 부분만 옮겨 넣었다.
+// 2026-11-25 followup_rounds(20261125072417)의 칸·표도 생성기 출력에서 그 부분만 옮겨 넣었다.
 // 손으로 고치지 않는다. 마이그레이션을 더하면 다시 생성해 덮어쓴다.
 // 예외: delete_exam(20261121042815) 항목 하나만 생성기와 같은 모양으로 더했다. 다음 생성 때 그대로 덮어쓰면 된다.
 
@@ -203,6 +204,7 @@ export type Database = {
           answer_id: number
           body: string
           created_at: string
+          followup_round_id: number | null
           id: number
           is_followup: boolean
           pasted: boolean
@@ -211,6 +213,7 @@ export type Database = {
           answer_id: number
           body: string
           created_at?: string
+          followup_round_id?: number | null
           id?: never
           is_followup?: boolean
           pasted?: boolean
@@ -219,6 +222,7 @@ export type Database = {
           answer_id?: number
           body?: string
           created_at?: string
+          followup_round_id?: number | null
           id?: never
           is_followup?: boolean
           pasted?: boolean
@@ -230,6 +234,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "answers"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "answer_revisions_followup_round_fkey"
+            columns: ["followup_round_id", "answer_id"]
+            isOneToOne: false
+            referencedRelation: "followup_rounds"
+            referencedColumns: ["id", "answer_id"]
           },
         ]
       }
@@ -528,6 +539,41 @@ export type Database = {
           },
         ]
       }
+      followup_attempt_verdicts: {
+        Row: {
+          attempt_id: number
+          created_at: string
+          id: number
+          mismatch_rounds: number[]
+          reason: string
+          verdict: string
+        }
+        Insert: {
+          attempt_id: number
+          created_at?: string
+          id?: never
+          mismatch_rounds?: number[]
+          reason: string
+          verdict: string
+        }
+        Update: {
+          attempt_id?: number
+          created_at?: string
+          id?: never
+          mismatch_rounds?: number[]
+          reason?: string
+          verdict?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "followup_attempt_verdicts_attempt_id_fkey"
+            columns: ["attempt_id"]
+            isOneToOne: false
+            referencedRelation: "attempts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       followup_questions: {
         Row: {
           answer_id: number
@@ -573,6 +619,87 @@ export type Database = {
           },
           {
             foreignKeyName: "followup_questions_sentence_id_answer_id_fkey"
+            columns: ["sentence_id", "answer_id"]
+            isOneToOne: false
+            referencedRelation: "sentences"
+            referencedColumns: ["id", "answer_id"]
+          },
+        ]
+      }
+      followup_round_submits: {
+        Row: {
+          round_id: number
+          submitted_at: string
+        }
+        Insert: {
+          round_id: number
+          submitted_at?: string
+        }
+        Update: {
+          round_id?: number
+          submitted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "followup_round_submits_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: true
+            referencedRelation: "followup_rounds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      followup_rounds: {
+        Row: {
+          answer_id: number
+          attempt_id: number
+          body: string
+          created_at: string
+          id: number
+          kind: Database["public"]["Enums"]["followup_kind"]
+          round: number
+          sample_id: number | null
+          sentence_id: number | null
+        }
+        Insert: {
+          answer_id: number
+          attempt_id: number
+          body: string
+          created_at?: string
+          id?: never
+          kind: Database["public"]["Enums"]["followup_kind"]
+          round: number
+          sample_id?: number | null
+          sentence_id?: number | null
+        }
+        Update: {
+          answer_id?: number
+          attempt_id?: number
+          body?: string
+          created_at?: string
+          id?: never
+          kind?: Database["public"]["Enums"]["followup_kind"]
+          round?: number
+          sample_id?: number | null
+          sentence_id?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "followup_rounds_answer_id_attempt_id_fkey"
+            columns: ["answer_id", "attempt_id"]
+            isOneToOne: false
+            referencedRelation: "answers"
+            referencedColumns: ["id", "attempt_id"]
+          },
+          {
+            foreignKeyName: "followup_rounds_sample_id_fkey"
+            columns: ["sample_id"]
+            isOneToOne: false
+            referencedRelation: "followup_samples"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "followup_rounds_sentence_id_answer_id_fkey"
             columns: ["sentence_id", "answer_id"]
             isOneToOne: false
             referencedRelation: "sentences"
@@ -1036,6 +1163,7 @@ export type Database = {
         Row: {
           answer_id: number
           body: string
+          followup_round_id: number | null
           id: number
           is_followup: boolean
           is_human_part: boolean | null
@@ -1044,6 +1172,7 @@ export type Database = {
         Insert: {
           answer_id: number
           body: string
+          followup_round_id?: number | null
           id?: never
           is_followup?: boolean
           is_human_part?: boolean | null
@@ -1052,6 +1181,7 @@ export type Database = {
         Update: {
           answer_id?: number
           body?: string
+          followup_round_id?: number | null
           id?: never
           is_followup?: boolean
           is_human_part?: boolean | null
@@ -1064,6 +1194,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "answers"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sentences_followup_round_fkey"
+            columns: ["followup_round_id", "answer_id"]
+            isOneToOne: false
+            referencedRelation: "followup_rounds"
+            referencedColumns: ["id", "answer_id"]
           },
         ]
       }

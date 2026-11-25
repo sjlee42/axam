@@ -3,8 +3,8 @@ import "server-only";
 import { createClaudeCall } from "../ai/server";
 import { runAttemptTranslation } from "../translation/attempt";
 import { examGlossary } from "../translation/attempt-repo";
-import { generateFollowupQuestion } from "../exam-ai/followup";
-import { CURRENT_FOLLOWUP_PROMPT } from "../exam-ai/followup-prompt";
+import { generateFollowupRound } from "../exam-ai/followup-round";
+import { CURRENT_FOLLOWUP_ROUND_PROMPTS } from "../exam-ai/followup-round-prompt";
 import { judgeExamQuestion } from "../exam-ai/judge";
 import type { MaterialDoc } from "../exam-ai/materials";
 import { CURRENT_EXAM_AI_PROMPT } from "../exam-ai/prompt";
@@ -25,7 +25,7 @@ import {
 import { askExamAiCore, reportRefusalCore, type AskRepo, type AskResult } from "./ask-core";
 import { createAskRepo, createRefusalRepo } from "./ask-repo";
 import { createExamRepo, createSubmitRepo } from "./exam-repo";
-import { prepareFollowupCore, saveFollowupAnswerCore, type PrepareResult } from "./followup-core";
+import { prepareFollowupCore, saveFollowupAnswerCore, submitFollowupRoundCore, type PrepareResult } from "./followup-core";
 import { createFollowupRepo, createFollowupWriteRepo } from "./followup-repo";
 import { dedupeInFlight } from "./in-flight";
 import {
@@ -33,7 +33,6 @@ import {
   splitIntoSentences,
   submitCore,
   submitFollowupCore,
-  submitFollowupOnTimeUpCore,
   submitOnTimeUpCore,
 } from "./submit-core";
 import { requireStudentSession } from "./session";
@@ -142,13 +141,14 @@ export async function submitOnTimeUp(): Promise<WriteResult> {
 }
 
 /**
- * 확인 질문 준비: 소문항마다 동시에 만들기 → 실패하면 공통 질문 → 다 되면 10분 시작 (followup-core.ts).
- * AI를 기다리므로 서버 액션이 아니라 route(app/exam/followup/route.ts)에서 부른다. 준비가 안 됐으면 화면이 잠시 뒤 다시 부른다.
+ * 확인 질문 준비 (시험 전체 3회): 열린 회차가 없으면 다음 회차 질문을 만든다 → 실패하면 공통 질문 → 질문 줄이 들어간 순간 그 회차의 5분 시작
+ * (followup-core.ts). 3회를 다 냈으면 확인 질문을 끝낸다. AI를 기다리므로 서버 액션이 아니라 route(app/exam/followup/route.ts)에서 부른다.
+ * 준비가 안 됐으면 화면이 잠시 뒤 다시 부른다.
  */
 export async function prepareFollowup(): Promise<PrepareResult> {
   const session = await requireStudentSession();
   // 같은 응시의 준비가 이미 돌고 있으면 그 결과를 같이 기다린다 (탭 두 개, 개발 모드의 효과 두 번 실행).
-  // 따로 돌리면 소문항마다 AI를 두 번 부른다. 서버가 여럿이면 서로 모르지만, 그때도 질문은 칸마다 하나만 들어간다(DB가 막는다).
+  // 따로 돌리면 AI를 두 번 부른다. 서버가 여럿이면 서로 모르지만, 그때도 회차마다 질문은 한 줄만 들어간다(DB가 막는다).
   return dedupeInFlight(preparing, session.attemptId, () => runPrepare(session));
 }
 
@@ -160,29 +160,33 @@ async function runPrepare(session: Awaited<ReturnType<typeof requireStudentSessi
   const call = createClaudeCall(db);
   return prepareFollowupCore(session, {
     repo: createFollowupRepo(db),
-    generate: (input, scope) => generateFollowupQuestion(input, scope, { call }),
-    prompt: CURRENT_FOLLOWUP_PROMPT,
+    generate: (input, scope) => generateFollowupRound(input, scope, { call }),
+    prompts: CURRENT_FOLLOWUP_ROUND_PROMPTS,
     splitAnswers: () => splitIntoSentences(session.attemptId, false, submitRepo),
-    // 10분을 막 시작했으므로 세션을 다시 읽어 그 시각이 든 세션으로 끝낸다
+    // 시작 시각이 막 적혔을 수 있으므로 세션을 다시 읽어 끝낸다
     finish: async () => {
       await submitFollowupCore(await requireStudentSession(), "system", submitRepo);
     },
+    now: () => new Date(),
   });
 }
 
-/** 확인 답변 자동 저장. 확인 질문 시작 + 10분 + 15초를 넘기면 DB도 막는다. */
-export async function saveFollowupAnswer(input: { subquestionId: number; body: string; pasted: boolean }): Promise<WriteResult> {
+/** 확인 답변 자동 저장 (지금 열린 회차). 그 회차 질문 시각 + 5분 + 15초를 넘기면 DB도 막는다. */
+export async function saveFollowupAnswer(input: { round: number; body: string; pasted: boolean }): Promise<WriteResult> {
   return saveFollowupAnswerCore(await requireStudentSession(), input, new Date(), createFollowupWriteRepo(createAdminClient()));
 }
 
-/** 확인 질문 끝 (버튼): 상태 함수 → 확인 답변 문장 나누기. 외국어 응시자는 번역 확인으로 간다. */
-export async function submitFollowup(): Promise<WriteResult> {
-  return submitFollowupCore(await requireStudentSession(), "student", createSubmitRepo(createAdminClient()));
-}
-
-/** 확인 질문 시간 끝: 화면 타이머가 0이 되면 부른다. 서버 시각으로 10분이 지났을 때만 서버(system) 제출로 처리한다. */
-export async function submitFollowupOnTimeUp(): Promise<WriteResult> {
-  return submitFollowupOnTimeUpCore(await requireStudentSession(), new Date(), createSubmitRepo(createAdminClient()));
+/**
+ * 회차 내기: [이 답 내기](button) 또는 회차 시간 끝(timeup, 서버 시각으로 5분이 지났을 때만). 3회차를 내면 확인 질문을 끝낸다
+ * (상태 함수 → 확인 답변 문장 나누기. 외국어 응시자는 번역 확인으로 간다).
+ */
+export async function submitFollowupRound(input: { round: number; mode: "button" | "timeup" }): Promise<WriteResult> {
+  const session = await requireStudentSession();
+  const db = createAdminClient();
+  const submitRepo = createSubmitRepo(db);
+  return submitFollowupRoundCore(session, input, new Date(), createFollowupWriteRepo(db), async () =>
+    submitFollowupCore(await requireStudentSession(), input.mode === "button" ? "student" : "system", submitRepo),
+  );
 }
 
 /**

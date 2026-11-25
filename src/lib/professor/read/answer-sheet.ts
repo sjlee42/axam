@@ -11,7 +11,7 @@ import type { DirectAsk, DirectAskReason } from "../direct-ask-core";
 import { attemptReady, pendingCount, readyRow } from "../grading-core";
 import { buildSheetQuestions, type SheetQuestion, type SheetSource } from "../sheet-core";
 import type { VerdictTally } from "../signals-core";
-import { loadClues, pageRefs, type RubricRef, type SheetClues } from "./answer-sheet-clues";
+import { loadClues, pageRefs, type RubricRef, type SheetClues, type SheetRounds } from "./answer-sheet-clues";
 import { loadTranslation, type SheetTranslation } from "./answer-sheet-translation";
 import type { Professor } from "./auth";
 
@@ -40,8 +40,10 @@ export type AnswerSheet = {
   clues: Map<number, SheetClues> | null;
   /** 외국어 응시의 원문·한국어 번역. 한국어 응시면 null. */
   translation: SheetTranslation | null;
-  /** 응시 전체의 확인 답 일치 네 칸 (교수 참고). 단서가 닫혀 있으면 null. */
+  /** 응시 전체의 확인 답 일치 네 칸 (예전 응시, 교수 참고). 단서가 닫혀 있으면 null. */
   verdictTally: VerdictTally | null;
+  /** 회차 응시의 확인 질문 (시험 전체 3회)과 판정 한 번. 예전 응시이거나 단서가 닫혀 있으면 null. */
+  followupRounds: SheetRounds | null;
   /** 직접 물어볼 학생: 체크한 이유와 결과 한 줄. 단서가 아니라 교수가 적은 것이라 늘 보낸다. */
   directAsks: DirectAsk[];
   /** 그 시험의 강의자료 이름과 단위 (인용을 "이름 · n쪽(절)"으로 보이려고). 학생 화면과 같은 이름(확장자 뗀 것)을 쓴다. */
@@ -65,7 +67,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const highlightsGate = await readHighlightsGate(db, examId, attemptId, attempt.exams.status);
   // 하이라이트가 다 준비되기 전에는 단서를 보내지 않는다 (원문만 읽기로, grading-core).
   const open = highlightsGate.pending === 0;
-  const clues = open ? await loadClues(db, answerRows, rubricBySubquestion(questionRows)) : null;
+  const clues = open ? await loadClues(db, attemptId, answerRows, rubricBySubquestion(questionRows)) : null;
 
   return {
     exam: attempt.exams,
@@ -83,6 +85,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
     clues: clues?.bySubquestion ?? null,
     translation: isForeignLanguage(attempt.language) ? await loadTranslation(db, answerRows, open) : null,
     verdictTally: clues?.tally ?? null,
+    followupRounds: clues?.rounds ?? null,
     directAsks: attempt.direct_asks.map((d) => ({ reason: d.reason as DirectAskReason, result: d.result, resultAt: d.result_at })),
     materials: materialRows.map((m) => ({ materialId: m.id, title: materialTitle(m.file_name), unit: materialUnit(m.source_type) })),
   };

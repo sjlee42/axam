@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   attemptDeadline,
   DEADLINE_GRACE_SECONDS,
-  followupDeadline,
+  followupRoundDeadline,
   isPastDeadline,
   remainingSeconds,
 } from "./rules";
@@ -17,9 +17,8 @@ describe("마감 계산", () => {
     expect(attemptDeadline(t("2026-11-19T10:00:00Z"), 60, [600, -120])).toEqual(t("2026-11-19T11:08:00Z"));
   });
 
-  it("확인 질문 마감 = 시작 + 10분, 시작 전이면 없음", () => {
-    expect(followupDeadline(t("2026-11-19T11:00:00Z"))).toEqual(t("2026-11-19T11:10:00Z"));
-    expect(followupDeadline(null)).toBeNull();
+  it("확인 질문 회차 마감 = 그 회차 질문 시각 + 5분", () => {
+    expect(followupRoundDeadline(t("2026-11-19T11:00:00Z"))).toEqual(t("2026-11-19T11:05:00Z"));
   });
 
   it("마감 지남: 여유 안은 받고, 여유를 넘으면 막는다. 마감이 없으면 막는다", () => {

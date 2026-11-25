@@ -313,36 +313,62 @@ describe("화면 내용 만들기", () => {
       { id: 8, title: "보충 자료", unit: "section" },
       { id: 7, title: "03-동기부여", unit: "page" },
     ],
-    followups: [
-      { subquestionId: 102, question: "Common question for 2", quote: null, latestBody: null },
-      { subquestionId: 101, question: "Why did you write this?", quote: "적용한 문장.", latestBody: "쓰던 확인 답" },
-    ],
+    followupRounds: [],
   };
   const now = new Date("2026-11-19T10:59:00Z");
 
-  describe("확인 질문 화면", () => {
+  describe("확인 질문 화면 (시험 전체 3회, 한 번에 한 회차)", () => {
     const FOLLOWUP_START = new Date("2026-11-19T11:01:00Z");
+    const ROUND_AT = new Date("2026-11-19T11:05:00Z");
     const followup = (over: Partial<StudentSession> = {}) =>
       session({ status: "followup", language: "en", startedAt: STARTED, followupStartedAt: FOLLOWUP_START, ...over });
+    type Round = ExamContent["followupRounds"][number];
+    const r = (round: number, over: Partial<Round> = {}): Round => ({
+      round,
+      subquestionId: 101,
+      question: `Question ${round}`,
+      quote: null,
+      latestBody: null,
+      createdAt: ROUND_AT,
+      submitted: true,
+      ...over,
+    });
+    const withRounds = (rounds: Round[]) => ({ ...content, followupRounds: rounds });
 
     it("응시 중에는 확인 질문을 보내지 않는다", () => {
       expect(buildExamView(inProgress(), content, now).followup).toBeNull();
     });
 
-    it("10분이 시작됐으면 소문항 순서대로 인용 문장(원문 그대로)·질문·쓰던 확인 답, 남은 시간은 서버 시각 기준", () => {
-      const view = buildExamView(followup(), content, new Date(FOLLOWUP_START.getTime() + 60_000));
-      expect(view.followup).toEqual({
-        ready: true,
-        remainingSeconds: 540,
-        items: [
-          { subquestionId: 101, questionPosition: 1, position: 1, prompt: "Subquestion 1", quote: "적용한 문장.", question: "Why did you write this?", latestBody: "쓰던 확인 답" },
-          { subquestionId: 102, questionPosition: 1, position: 2, prompt: "소문항 2", quote: null, question: "Common question for 2", latestBody: "" },
-        ],
-      });
+    it("회차가 없으면 1회차를 만드는 중 (질문은 아직 없다)", () => {
+      expect(buildExamView(followup({ followupStartedAt: null }), content, now).followup).toEqual({ stage: "preparing", nextRound: 1, total: 3 });
     });
 
-    it("준비 중(10분 시작 전)이면 질문을 보내지 않는다 (먼저 만들어진 질문을 미리 읽고 시간 밖에서 생각하지 않게)", () => {
-      expect(buildExamView(followup({ followupStartedAt: null }), content, now).followup).toEqual({ ready: false, remainingSeconds: null, items: [] });
+    it("열린 회차 하나만 보낸다: 인용 문장(원문 그대로)·질문·쓰던 답, 지시문은 응시 언어, 남은 시간은 그 회차 질문 시각 + 5분", () => {
+      const rounds = [r(1), r(2, { submitted: false, quote: "적용한 문장.", question: "Why did you write this?", latestBody: "쓰던 확인 답" })];
+      const view = buildExamView(followup(), withRounds(rounds), new Date(ROUND_AT.getTime() + 60_000));
+      expect(view.followup).toEqual({
+        stage: "round",
+        round: 2,
+        total: 3,
+        remainingSeconds: 240,
+        questionPosition: 1,
+        position: 1,
+        manyQuestions: false,
+        prompt: "Subquestion 1",
+        quote: "적용한 문장.",
+        question: "Why did you write this?",
+        latestBody: "쓰던 확인 답",
+      });
+      expect(JSON.stringify(view.followup)).not.toContain("Question 1"); // 지난 회차 질문은 보내지 않는다
+    });
+
+    it("앞 회차를 냈으면 다음 회차를 만드는 중", () => {
+      expect(buildExamView(followup(), withRounds([r(1), r(2)]), now).followup).toEqual({ stage: "preparing", nextRound: 3, total: 3 });
+    });
+
+    it("회차 마감이 지나면 남은 시간은 0 (자동으로 낸다)", () => {
+      const view = buildExamView(followup(), withRounds([r(1, { submitted: false })]), new Date(ROUND_AT.getTime() + 6 * 60_000));
+      expect(view.followup).toMatchObject({ stage: "round", round: 1, remainingSeconds: 0 });
     });
   });
 
@@ -489,10 +515,16 @@ describe("소문항 순서대로 풀기", () => {
         },
         async latestBodies() {
           calls.push("latestBodies");
-          return [{ answerId: 1101, body: "첫 문장. 둘째 문장." }];
+          return [{ answerId: 1101, roundId: null, body: "첫 문장. 둘째 문장." }];
         },
         async insertSentences(rows) {
           calls.push(`insertSentences:${rows.length}`);
+          return "ok";
+        },
+        async followupRounds() {
+          return [];
+        },
+        async submitRound() {
           return "ok";
         },
       };
@@ -582,7 +614,7 @@ describe("소문항 순서대로 풀기", () => {
       ],
       answers: [11, 12, 21, 22].map((id) => ({ subquestionId: id, latestBody: `답 ${id}`, turns: [], locked: locked.includes(id) })),
       materials: [],
-      followups: [],
+      followupRounds: [],
     });
 
     it("처음에는 1(가)만 열리고, 뒤 소문항은 지시문·글이 비어 오며, 안 열린 문항은 제시문도 비어 온다", () => {

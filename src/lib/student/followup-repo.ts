@@ -1,14 +1,14 @@
 // followup-core의 FollowupRepo·FollowupWriteRepo를 Supabase(서버 열쇠 클라이언트)로 채운 것.
-// 확인 질문을 만들려고 서버가 읽는 것(교수가 골라 둔 공통 질문과 그 번역, 문장의 사람의 몫 표시)은 브라우저로 보내지 않는다.
-// 학생 화면에 나가는 것은 만든 질문(followup_questions)과 인용한 문장의 글뿐이다 (exam-repo.ts).
+// 확인 질문을 만들려고 서버가 읽는 것(교수가 골라 둔 공통 질문과 그 번역, 채점 기준, 문장의 사람의 몫 표시)은 브라우저로 보내지 않는다.
+// 학생 화면에 나가는 것은 지금 회차의 질문(followup_rounds)과 인용한 문장의 글뿐이다 (exam-repo.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BundleRules } from "../exam-ai/judge";
 import type { Bundle } from "../db-enums";
-import { isFollowupQuestionRefused, isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
+import { isPastDeadline, isUniqueViolation, isWrongStage } from "../db-errors";
 import type { Database } from "../supabase/database.types";
-import { latestBody } from "./exam-repo";
-import type { FollowupAnswerContext, FollowupRepo, FollowupWriteRepo } from "./followup-core";
+import type { FollowupRepo, FollowupWriteRepo, RoundSubContext } from "./followup-core";
+import { latestRoundReplies, readRounds, submitRoundRow } from "./round-db";
 
 type Db = SupabaseClient<Database>;
 
@@ -16,73 +16,75 @@ function fail(what: string, error: { message: string }): never {
   throw new Error(`${what} failed: ${error.message}`);
 }
 
+const ids = (xs: number[]) => (xs.length ? xs : [0]);
+
 export function createFollowupRepo(db: Db): FollowupRepo {
   return {
-    async loadPrepareContext(attemptId, examId, language) {
-      const [exam, answers] = await Promise.all([
+    async loadRoundContext(attemptId, examId, language) {
+      const [exam, answers, rounds] = await Promise.all([
         db.from("exams").select("rulebooks (rules)").eq("id", examId).single(),
         db
           .from("answers")
-          .select("id, subquestion_id, subquestions!inner (prompt, bundle, questions!inner (exam_id, passage))")
+          .select("id, subquestion_id, subquestions!inner (position, prompt, bundle, questions!inner (exam_id, position, passage))")
           .eq("attempt_id", attemptId)
           .order("id"),
+        readRounds(db, attemptId),
       ]);
       if (exam.error) fail("exams lookup", exam.error);
       if (answers.error) fail("answers lookup", answers.error);
       const mine = answers.data.filter((a) => a.subquestions.questions.exam_id === examId);
       const answerIds = mine.map((a) => a.id);
       const subIds = mine.map((a) => a.subquestion_id);
-      const ids = (xs: number[]) => (xs.length ? xs : [0]);
 
-      const [sentences, turns, questions, samples] = await Promise.all([
+      const [sentences, turns, rubric, samples, replies] = await Promise.all([
         db
           .from("sentences")
           .select("id, answer_id, position, body, is_human_part")
           .in("answer_id", ids(answerIds))
           .eq("is_followup", false)
           .order("position"),
-        db.from("ai_turns").select("answer_id, reply").in("answer_id", ids(answerIds)).eq("outcome", "answered").order("id"),
-        db.from("followup_questions").select("answer_id").in("answer_id", ids(answerIds)),
+        db.from("ai_turns").select("answer_id, question, reply").in("answer_id", ids(answerIds)).eq("outcome", "answered").order("id"),
+        db.from("rubric_items").select("subquestion_id, position, name, description").in("subquestion_id", ids(subIds)).order("position"),
         db.from("followup_samples").select("id, subquestion_id, kind, body").in("subquestion_id", ids(subIds)).eq("is_common", true).order("id"),
+        latestRoundReplies(db, rounds.map((r) => r.id)),
       ]);
       if (sentences.error) fail("sentences lookup", sentences.error);
       if (turns.error) fail("ai_turns lookup", turns.error);
-      if (questions.error) fail("followup_questions lookup", questions.error);
+      if (rubric.error) fail("rubric_items lookup", rubric.error);
       if (samples.error) fail("followup_samples lookup", samples.error);
 
-      // 공통 질문은 소문항마다 처음 고른 것 하나. 응시 언어 번역이 있으면 그 글 (장애 때 쓰므로 [최종 완료] 때 미리 만들어 둔다).
-      const commonBySub = new Map<number, (typeof samples.data)[number]>();
-      for (const f of samples.data) if (!commonBySub.has(f.subquestion_id)) commonBySub.set(f.subquestion_id, f);
+      // 공통 질문은 응시 언어 번역이 있으면 그 글 (생성 실패 때 쓰므로 [최종 완료] 때 미리 만들어 둔다)
       const translated = new Map<number, string>();
-      if (language !== "ko" && commonBySub.size) {
+      if (language !== "ko" && samples.data.length) {
         const tr = await db
           .from("content_translations")
           .select("followup_sample_id, body")
           .eq("part", "followup_sample")
           .eq("language", language)
-          .in("followup_sample_id", [...commonBySub.values()].map((f) => f.id));
+          .in("followup_sample_id", samples.data.map((f) => f.id));
         if (tr.error) fail("content_translations lookup", tr.error);
         for (const t of tr.data) if (t.followup_sample_id !== null) translated.set(t.followup_sample_id, t.body);
       }
 
-      const asked = new Set(questions.data.map((q) => q.answer_id));
-      const result: FollowupAnswerContext[] = mine.map((a) => {
-        const common = commonBySub.get(a.subquestion_id);
-        return {
-          answerId: a.id,
-          bundle: a.subquestions.bundle,
-          passage: a.subquestions.questions.passage,
-          subquestionPrompt: a.subquestions.prompt,
-          sentences: sentences.data
-            .filter((s) => s.answer_id === a.id)
-            .map((s) => ({ id: s.id, position: s.position, body: s.body, isHumanPart: s.is_human_part })),
-          aiReplies: turns.data.filter((t) => t.answer_id === a.id && t.reply !== null).map((t) => t.reply!),
-          hasQuestion: asked.has(a.id),
-          common: common ? { sampleId: common.id, kind: common.kind, body: translated.get(common.id) ?? common.body } : null,
-        };
-      });
+      const subs: RoundSubContext[] = mine.map((a) => ({
+        answerId: a.id,
+        subquestionId: a.subquestion_id,
+        questionPosition: a.subquestions.questions.position,
+        position: a.subquestions.position,
+        bundle: a.subquestions.bundle,
+        passage: a.subquestions.questions.passage,
+        prompt: a.subquestions.prompt,
+        rubric: rubric.data.filter((r) => r.subquestion_id === a.subquestion_id).map((r) => ({ name: r.name, description: r.description })),
+        sentences: sentences.data
+          .filter((s) => s.answer_id === a.id)
+          .map((s) => ({ id: s.id, position: s.position, body: s.body, isHumanPart: s.is_human_part })),
+        aiTurns: turns.data.filter((t) => t.answer_id === a.id && t.reply !== null).map((t) => ({ question: t.question, reply: t.reply! })),
+        commons: samples.data
+          .filter((f) => f.subquestion_id === a.subquestion_id)
+          .map((f) => ({ sampleId: f.id, kind: f.kind, body: translated.get(f.id) ?? f.body })),
+      }));
       const rules = (exam.data.rulebooks as unknown as { rules: Record<Bundle, BundleRules> }).rules;
-      return { rules, answers: result };
+      return { rules, subs, rounds: rounds.map((r) => ({ ...r, reply: replies.get(r.id) ?? "" })) };
     },
 
     async markHumanParts(rows) {
@@ -98,18 +100,12 @@ export function createFollowupRepo(db: Db): FollowupRepo {
       return new Map(data.filter((s) => s.is_human_part !== null).map((s) => [s.id, s.is_human_part!]));
     },
 
-    async insertQuestion(row) {
-      // 10분이 이미 시작됐으면 넣지 않는다: 서버가 여럿이면 다른 서버의 준비가 먼저 끝나 10분을 시작했을 수 있고,
-      // 그 뒤에 질문이 늘면 학생이 보던 확인 질문이 도중에 바뀐다. 확인과 넣기 사이의 틈은 DB 규칙(followup_questions_stage,
-      // 마이그레이션 20261120013019)이 막는다. 그때 나는 오류도 "다른 서버가 먼저 끝냄"으로 본다.
-      const { data: started, error: readError } = await db
-        .from("answers")
-        .select("attempts!inner (followup_started_at)")
-        .eq("id", row.answerId)
-        .single();
-      if (readError) fail("answers read", readError);
-      if (started.attempts.followup_started_at !== null) return "duplicate";
-      const { error } = await db.from("followup_questions").insert({
+    async insertRound(row) {
+      // 같은 회차는 한 줄이다 (unique (attempt_id, round)). 서버가 여럿이면 다른 서버가 먼저 넣었을 수 있다.
+      // 1회차는 확인 질문 시작 전에만, k회차는 k-1회차를 낸 뒤에만 들어간다 (DB 규칙 followup_rounds_stage). 막히면 "다른 요청이 먼저 함"으로 본다.
+      const { error } = await db.from("followup_rounds").insert({
+        attempt_id: row.attemptId,
+        round: row.round,
         answer_id: row.answerId,
         kind: row.kind,
         body: row.body,
@@ -117,13 +113,13 @@ export function createFollowupRepo(db: Db): FollowupRepo {
         sample_id: row.sampleId,
       });
       if (!error) return "ok";
-      if (isUniqueViolation(error)) return "duplicate";
-      if (isFollowupQuestionRefused(error)) return "duplicate";
-      fail("followup_questions insert", error);
+      if (isUniqueViolation(error) || isWrongStage(error)) return "duplicate";
+      fail("followup_rounds insert", error);
     },
 
+    submitRound: (roundId) => submitRoundRow(db, roundId),
+
     async startFollowup(attemptId) {
-      // 서버 시각으로 적는다. DB의 마감 검사(확인 질문 시작 + 10분 + 15초)는 DB 시각이라 둘 사이 시계 차이만큼 어긋날 수 있다(보통 1초 안).
       const { error } = await db
         .from("attempts")
         .update({ followup_started_at: new Date().toISOString() })
@@ -137,24 +133,29 @@ export function createFollowupRepo(db: Db): FollowupRepo {
 
 export function createFollowupWriteRepo(db: Db): FollowupWriteRepo {
   return {
-    async findFollowupAnswer(attemptId, subquestionId) {
-      const { data, error } = await db
-        .from("answers")
-        .select("id, followup_questions (id)")
-        .eq("attempt_id", attemptId)
-        .eq("subquestion_id", subquestionId)
-        .maybeSingle();
-      if (error) fail("answers lookup", error);
-      if (!data) return null;
-      return { answerId: data.id, hasQuestion: data.followup_questions !== null, latestBody: await latestBody(db, data.id, true) };
+    async findRound(attemptId, round) {
+      const rounds = await readRounds(db, attemptId);
+      const r = rounds.find((x) => x.round === round);
+      if (!r) return null;
+      const replies = await latestRoundReplies(db, [r.id]);
+      return {
+        roundId: r.id,
+        answerId: r.answerId,
+        createdAt: r.createdAt,
+        submitted: r.submitted,
+        latest: rounds.every((x) => x.round <= round),
+        latestBody: replies.get(r.id) ?? null,
+      };
     },
 
-    async insertFollowupRevision(answerId, body, pasted) {
-      const { error } = await db.from("answer_revisions").insert({ answer_id: answerId, is_followup: true, body, pasted });
+    async insertFollowupRevision(answerId, roundId, body, pasted) {
+      const { error } = await db.from("answer_revisions").insert({ answer_id: answerId, is_followup: true, followup_round_id: roundId, body, pasted });
       if (!error) return "ok";
       if (isPastDeadline(error)) return "past_deadline";
       if (isWrongStage(error)) return "wrong_stage";
       fail("answer_revisions insert", error);
     },
+
+    submitRound: (roundId) => submitRoundRow(db, roundId),
   };
 }

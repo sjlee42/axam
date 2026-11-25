@@ -67,6 +67,16 @@ export const gradingText = {
   followupAnswer: "확인 답변",
   noFollowup: "확인 질문이 없습니다.",
   noFollowupAnswer: "(답 없음)",
+  // 회차 응시 (시험 전체 3회, 11.25부터)
+  followupRoundsTitle: "확인 질문 (시험 전체)",
+  followupRoundsNote: "제출 뒤 AI 없이 3회, 회차마다 5분. 앞 답에 따라 다음 질문이 정해졌습니다.",
+  followupRoundLabel: (n: number) => `${n}회차`,
+  followupRoundCommon: "공통 질문 (인용한 문장 없음)",
+  followupRoundsVerdictPending: "아직 판정하지 않았습니다. 학생 목록에서 [하이라이트 만들기]를 누르면 판정합니다.",
+  followupRoundsMismatch: (verdict: string, rounds: number[]) =>
+    `${verdict === "mismatch" ? "어긋난 회차" : "맞지 않은 회차"}: ${rounds.map((n) => `${n}회차`).join(", ")}`,
+  followupRoundsJump: "확인 질문 전체 보기",
+  followupRoundsGoTo: "답안에서 보기",
 
   // 확인 답 일치. 백분율로 보이지 않는다. 점수가 아니라 교수 참고다.
   verdictTitle: "확인 답 일치 (교수 참고)",
@@ -77,6 +87,7 @@ export const gradingText = {
   verdictNone: "아직 판정하지 않았습니다.",
   verdictNote: "점수가 아닙니다. 확인 답변이 인용한 답안 문장과 맞는지 AI가 본 것입니다.",
   rosterVerdictLabel: "확인 답 일치",
+  rosterRoundsUnjudged: "아직 판정 없음",
   rosterRefusedLabel: "거절된 질문",
   rosterReportedLabel: "AI 거절 신고",
   rosterDirectAskLabel: "직접 물어볼",
@@ -115,6 +126,8 @@ export const gradingText = {
   directAskResultSave: "결과 적기",
   directAskResultConfirm: "결과를 적을까요? 한 번 적으면 고칠 수 없습니다.",
   directAskResult: (r: string) => `결과: ${r}`,
+  directAskRoundsHint: (verdict: string, rounds: number[]) =>
+    `확인 답 일치: ${verdict}${rounds.length > 0 ? ` (${rounds.map((n) => `${n}회차`).join(", ")})` : ""}. 위 "확인 질문 (시험 전체)"를 보고 체크합니다.`,
   directAskLocked: "끝난 응시에서 체크합니다.",
   directAskErrors: {
     invalid: "결과를 한 줄(200자까지)로 적어 주세요.",

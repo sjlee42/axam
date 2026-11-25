@@ -4,7 +4,7 @@
 import type { AttemptStatus, Bundle, ExamLanguage } from "../db-enums";
 import type { BundleRules, PageRef } from "../exam-ai/judge";
 import type { MaterialUnit } from "../exam-ai/materials";
-import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline, remainingSeconds } from "../rules";
+import { DEADLINE_GRACE_SECONDS, FOLLOWUP_ROUNDS, followupRoundDeadline, isPastDeadline, remainingSeconds } from "../rules";
 import { byPosition, countAnswered } from "./common";
 import type { StudentSession } from "./session-core";
 import { isPositiveInt } from "../ids";
@@ -62,8 +62,11 @@ export type ExamContent = {
   answers: { subquestionId: number; latestBody: string | null; turns: TurnView[]; locked: boolean }[];
   /** 강의자료의 이름과 인용 단위 (인용 쪽·절 표시용). 원본과 쪽 글자는 학생 화면으로 보내지 않는다. */
   materials: { id: number; title: string; unit: MaterialUnit }[];
-  /** 확인 질문이 있는 답안 칸마다: 질문(응시 언어), 인용한 답안 문장의 글(공통 질문이면 null), 최근 확인 답. */
-  followups: { subquestionId: number; question: string; quote: string | null; latestBody: string | null }[];
+  /**
+   * 확인 질문 회차 (회차 순). 질문(응시 언어), 인용한 답안 문장의 글(공통 질문이면 null), 그 회차의 최근 확인 답,
+   * 인용한 소문항, 질문이 들어간 시각(그 회차 5분의 시작), 냈는지.
+   */
+  followupRounds: { round: number; subquestionId: number; question: string; quote: string | null; latestBody: string | null; createdAt: Date; submitted: boolean }[];
 };
 
 export type ExamRepo = {
@@ -125,22 +128,27 @@ export type StudentExamView = {
   /** 강의자료 이름과 단위, 자료 번호 순. 인용(citedPages)의 material_id를 "이름 · n쪽(절)"으로 보이는 데 쓴다. */
   materials: { materialId: number; title: string; unit: MaterialUnit }[];
   /**
-   * 확인 질문 중일 때만 있다. 10분이 시작되기 전(준비 중)에는 질문을 보내지 않는다: 먼저 만들어진 질문을 미리 읽으면 시간 밖에서 생각하게 된다.
-   * 인용 문장은 답안 원문 그대로. 질문은 응시 언어다.
+   * 확인 질문 중일 때만 있다 (시험 전체 3회). 한 번에 한 회차만 보낸다: 지금 열린 회차가 없으면(다음 질문을 만드는 중) preparing.
+   * 낸 회차의 질문·답과 다음 회차의 질문은 보내지 않는다. 인용 문장은 답안 원문 그대로, 질문과 소문항 지시문은 응시 언어다.
    */
-  followup: {
-    ready: boolean;
-    remainingSeconds: number | null;
-    items: {
-      subquestionId: number;
-      questionPosition: number;
-      position: number;
-      prompt: string;
-      quote: string | null;
-      question: string;
-      latestBody: string;
-    }[];
-  } | null;
+  followup:
+    | { stage: "preparing"; nextRound: number; total: number }
+    | {
+        stage: "round";
+        round: number;
+        total: number;
+        /** 이 회차의 남은 초 (서버 시각 기준). */
+        remainingSeconds: number;
+        /** 인용한 소문항 (문항 번호·소문항 번호·지시문). manyQuestions면 화면이 문항 번호도 보인다. */
+        questionPosition: number;
+        position: number;
+        manyQuestions: boolean;
+        prompt: string;
+        quote: string | null;
+        question: string;
+        latestBody: string;
+      }
+    | null;
 };
 
 const isLanguage = (v: unknown): v is ExamLanguage => typeof v === "string" && (LANGUAGES as string[]).includes(v);
@@ -217,32 +225,25 @@ export async function submitSubquestionCore(
   return { ok: false, reason: outcome };
 }
 
-function buildFollowup(
-  session: StudentSession,
-  content: ExamContent,
-  now: Date,
-  pick: (ko: string, tr: Translated) => string,
-): StudentExamView["followup"] {
-  if (session.followupStartedAt === null) return { ready: false, remainingSeconds: null, items: [] };
-  const bySub = new Map(content.followups.map((f) => [f.subquestionId, f]));
-  const items = [...content.questions].sort(byPosition).flatMap((q) =>
-    [...q.subquestions].sort(byPosition).flatMap((s) => {
-      const f = bySub.get(s.id);
-      if (!f) return [];
-      return [
-        {
-          subquestionId: s.id,
-          questionPosition: q.position,
-          position: s.position,
-          prompt: pick(s.prompt, s.promptTr),
-          quote: f.quote,
-          question: f.question,
-          latestBody: f.latestBody ?? "",
-        },
-      ];
-    }),
-  );
-  return { ready: true, remainingSeconds: remainingSeconds(now, followupDeadline(session.followupStartedAt)), items };
+function buildFollowup(content: ExamContent, now: Date, pick: (ko: string, tr: Translated) => string): StudentExamView["followup"] {
+  const rounds = [...content.followupRounds].sort((a, b) => a.round - b.round);
+  const last = rounds.at(-1);
+  if (!last || last.submitted) return { stage: "preparing", nextRound: Math.min(rounds.length + 1, FOLLOWUP_ROUNDS), total: FOLLOWUP_ROUNDS };
+  const question = content.questions.find((q) => q.subquestions.some((s) => s.id === last.subquestionId));
+  const sub = question?.subquestions.find((s) => s.id === last.subquestionId);
+  return {
+    stage: "round",
+    round: last.round,
+    total: FOLLOWUP_ROUNDS,
+    remainingSeconds: remainingSeconds(now, followupRoundDeadline(last.createdAt)) ?? 0,
+    questionPosition: question?.position ?? 0,
+    position: sub?.position ?? 0,
+    manyQuestions: content.questions.length > 1,
+    prompt: sub ? pick(sub.prompt, sub.promptTr) : "",
+    quote: last.quote,
+    question: last.question,
+    latestBody: last.latestBody ?? "",
+  };
 }
 
 export function buildExamView(session: StudentSession, content: ExamContent, now: Date): StudentExamView {
@@ -296,7 +297,7 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
       }),
     })),
     materials: [...content.materials].sort((a, b) => a.id - b.id).map((m) => ({ materialId: m.id, title: m.title, unit: m.unit })),
-    followup: session.status === "followup" ? buildFollowup(session, content, now, pick) : null,
+    followup: session.status === "followup" ? buildFollowup(content, now, pick) : null,
   };
 }
 

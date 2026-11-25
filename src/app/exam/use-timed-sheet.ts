@@ -16,7 +16,8 @@ export type SessionProblem = keyof typeof entryText.session;
 export const isSessionProblem = (r: { ok: boolean; reason?: string }): r is { ok: false; reason: SessionProblem } =>
   !r.ok && r.reason !== undefined && r.reason in entryText.session;
 
-export type SaveState = "saved" | "unsaved" | "saving" | "failed";
+/** closed: 이미 낸 소문항이라 서버가 받지 않았다 (다시 보내도 안 되므로 다시 시도하지 않는다). */
+export type SaveState = "saved" | "unsaved" | "saving" | "failed" | "closed";
 export type Field = { body: string; pasted: boolean; state: SaveState };
 export type SubmitState = "idle" | "confirm" | "submitting" | "failed" | "saveFailed";
 
@@ -103,7 +104,7 @@ export function useTimedSheet(opts: {
       clearTimeout(timers.current[id]);
       chain.current = chain.current.then(async () => {
         const f = fieldsRef.current[id];
-        if (!f || f.state === "saved") return;
+        if (!f || f.state === "saved" || f.state === "closed") return;
         if (f.body === lastSaved.current[id]) {
           // 이미 저장된 글 (시간 끝에 잠금과 제출이 같은 칸을 두 번 줄 세운 경우 등)
           saveFailed.current.delete(id);
@@ -144,8 +145,10 @@ export function useTimedSheet(opts: {
           return;
         }
         if (r.reason === "subquestion_closed") {
-          // 순서대로 풀기에서 이미 낸 칸(다른 탭)이거나 아직 안 열린 칸. 칸만 실패로 두고 화면을 다시 받는다.
-          setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "failed" } }));
+          // 순서대로 풀기에서 이미 낸 칸(다른 탭)이거나 아직 안 열린 칸. 다시 보내도 받지 않으므로 다시 시도하지 않고
+          // "이미 낸 소문항이라 저장하지 않았습니다"로 두고 화면을 다시 받는다. 실패로 세지 않는다 (제출을 막지 않는다).
+          saveFailed.current.delete(id);
+          setFields((prev) => ({ ...prev, [id]: { ...prev[id], state: "closed" } }));
           router.refresh();
           return;
         }
@@ -162,7 +165,7 @@ export function useTimedSheet(opts: {
   // 시간이 끝나는 순간 저장 전 글을 마지막으로 보낸다 (서버는 마감 + 15초까지 상태를 바꾸지 않고, DB도 그때까지 받는다).
   useEffect(() => {
     if (!locked) return;
-    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
+    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved" && f.state !== "closed") save(Number(id));
   }, [locked, save]);
 
   // 제출: 저장 전 글을 먼저 보내고(같은 줄에 차례로), 그 뒤에 제출한다. 성공하면 서버가 화면을 다시 그린다.
@@ -170,7 +173,7 @@ export function useTimedSheet(opts: {
     clearTimeout(submitRetry.current);
     setLocked(true);
     setSubmitState("submitting");
-    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved") save(Number(id));
+    for (const [id, f] of Object.entries(fieldsRef.current)) if (f.state !== "saved" && f.state !== "closed") save(Number(id));
     chain.current = chain.current.then(async () => {
       // 버튼 제출인데 저장하지 못한 칸이 있으면 멈춘다. 제출하면 DB가 줄을 더 받지 않아 그 글이 사라진다.
       // 시간 끝 제출은 멈추지 않는다 (마감은 지켜야 한다). 서버가 마감 + 15초까지는 in_grace로 미루므로,
@@ -222,7 +225,7 @@ export function useTimedSheet(opts: {
 
   // 저장 전인 칸이 있는데 창을 닫거나 새로 고치려 하면 브라우저가 한 번 묻는다 (교수 설정 화면과 같은 방식).
   // 앱 안 링크 이동(Next.js Link)은 이 이벤트가 나지 않아 막지 못한다. 세션 문제로 잠긴 뒤에는 묻지 않는다.
-  const hasUnsaved = Object.values(fields).some((f) => f.state !== "saved");
+  const hasUnsaved = Object.values(fields).some((f) => f.state !== "saved" && f.state !== "closed");
   useEffect(() => {
     if (!hasUnsaved || problem !== null) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();

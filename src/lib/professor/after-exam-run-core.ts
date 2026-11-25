@@ -73,11 +73,13 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
 export type PendingRow = {
   completed: boolean;
   excluded: boolean;
+  /** 회차 응시(시험 전체 3회)인데 응시 판정이 아직 없는지. 예전 응시는 false (칸마다 unjudgedQuestion으로 센다). */
+  unjudgedRounds?: boolean;
   /** 답안 칸마다: 하이라이트를 만들었는지, 판정 안 된 확인 질문이 있는지. */
   answers: readonly { highlighted: boolean; unjudgedQuestion: boolean }[];
 };
 
 /** 하이라이트나 확인 답 일치가 아직 빠진 끝난 응시 수 (하이라이트 없이 채점으로 뺀 응시는 세지 않는다). 0이면 [하이라이트 만들기]를 보이지 않는다. */
 export function afterExamPending(rows: readonly PendingRow[]): number {
-  return rows.filter((r) => r.completed && !r.excluded && r.answers.some((a) => !a.highlighted || a.unjudgedQuestion)).length;
+  return rows.filter((r) => r.completed && !r.excluded && (r.unjudgedRounds === true || r.answers.some((a) => !a.highlighted || a.unjudgedQuestion))).length;
 }

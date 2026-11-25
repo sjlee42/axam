@@ -4,10 +4,12 @@
 //   ③ 확인 질문 만들기는 화면이 따로 부른다 (followup-core.ts. AI를 기다리므로 제출 요청에 묶지 않는다)
 // 확인 질문 끝도 같은 순서다: 확인 질문 중 → (번역 확인 | 완료) → 확인 답 문장 나누기.
 // 나누기에서 멈춰도 다시 부르면 이어서 끝낸다 (같은 문장 두 번 넣기는 DB가 막는다).
+// 확인 답은 회차마다 따로 나눈다 (11.25부터 시험 전체 3회). 같은 칸을 두 회차가 인용했으면 그 칸 안에서 회차 순으로 번호를 이어 붙인다.
 import type { AttemptStatus } from "../db-enums";
-import { DEADLINE_GRACE_SECONDS, followupDeadline, isPastDeadline } from "../rules";
+import { DEADLINE_GRACE_SECONDS, FOLLOWUP_ROUNDS, followupRoundDeadline, isPastDeadline } from "../rules";
 import { splitSentences } from "../sentences";
 import type { WriteResult } from "./exam-core";
+import { isLegacyFollowup, openRound } from "./followup-core";
 import type { StudentSession } from "./session-core";
 
 /** 상태를 바꾼 사람. 교수는 [응시 닫기]로 끝나지 않은 응시를 끝낼 때 (status-core.finishAttemptOnClose). */
@@ -17,17 +19,30 @@ export type SubmitRepo = {
   changeStatus(attemptId: number, from: AttemptStatus, to: AttemptStatus, actor: Actor): Promise<boolean>;
   /** 이 응시의 답안 문장(isFollowup이면 확인 답변 문장)이 이미 들어가 있는지. */
   hasAnswerSentences(attemptId: number, isFollowup: boolean): Promise<boolean>;
-  /** 답안 칸마다 가장 최근 답안 줄(isFollowup이면 확인 답변 줄). 비어 있으면 null. */
-  latestBodies(attemptId: number, isFollowup: boolean): Promise<{ answerId: number; body: string | null }[]>;
+  /**
+   * 가장 최근 줄. 답안이면 답안 칸마다 하나(roundId null). 확인 답이면 회차마다 하나(회차 순, roundId는 그 회차),
+   * 회차가 없는 예전 응시면 칸마다 하나(roundId null). 비어 있으면 body null.
+   */
+  latestBodies(attemptId: number, isFollowup: boolean): Promise<{ answerId: number; roundId: number | null; body: string | null }[]>;
   /** 문장을 한 번에 넣는다. 이미 들어가 있어 막혔으면 "duplicate". */
-  insertSentences(rows: { answerId: number; isFollowup: boolean; position: number; body: string }[]): Promise<"ok" | "duplicate">;
+  insertSentences(rows: { answerId: number; isFollowup: boolean; roundId: number | null; position: number; body: string }[]): Promise<"ok" | "duplicate">;
+  /** 이 응시의 회차 (회차 순). 예전 응시면 빈 배열. */
+  followupRounds(attemptId: number): Promise<{ id: number; round: number; createdAt: Date; submitted: boolean }[]>;
+  /** 회차를 낸다. 이미 냈으면 "duplicate", 확인 질문 중이 아니면 "wrong_stage". */
+  submitRound(roundId: number): Promise<"ok" | "duplicate" | "wrong_stage">;
 };
 
 /** 답안(isFollowup이면 확인 답변)을 문장으로 나눠 넣는다. 이미 들어가 있으면 아무것도 하지 않는다. */
 export async function splitIntoSentences(attemptId: number, isFollowup: boolean, repo: SubmitRepo): Promise<void> {
   if (await repo.hasAnswerSentences(attemptId, isFollowup)) return;
+  // 칸마다 번호를 이어 붙인다 (확인 답은 회차 순으로 오므로 같은 칸의 두 회차가 1, 2, … 3, 4처럼 이어진다)
+  const nextPosition = new Map<number, number>();
   const rows = (await repo.latestBodies(attemptId, isFollowup)).flatMap((a) =>
-    splitSentences(a.body ?? "").map((body, i) => ({ answerId: a.answerId, isFollowup, position: i + 1, body })),
+    splitSentences(a.body ?? "").map((body) => {
+      const position = (nextPosition.get(a.answerId) ?? 0) + 1;
+      nextPosition.set(a.answerId, position);
+      return { answerId: a.answerId, isFollowup, roundId: a.roundId, position, body };
+    }),
   );
   if (rows.length === 0) return; // 모든 칸이 비었다
   await repo.insertSentences(rows); // "duplicate"면 다른 요청이 먼저 끝냈다
@@ -52,8 +67,8 @@ export async function submitCore(session: StudentSession, actor: Actor, repo: Su
 }
 
 /**
- * 확인 답 제출 (버튼 또는 10분 끝): 상태 함수 → 확인 답변 문장 나누기.
- * 한국어 응시는 완료로, 외국어 응시는 번역 확인으로 간다. 확인 질문이 준비되기 전(10분 시작 전)에는 받지 않는다.
+ * 확인 질문 끝 (3회차를 냈을 때, 더 물을 것이 없을 때, 예전 응시를 마무리할 때): 상태 함수 → 확인 답변 문장 나누기.
+ * 한국어 응시는 완료로, 외국어 응시는 번역 확인으로 간다. 확인 질문이 시작되기 전(시작 시각이 비어 있음)에는 받지 않는다.
  */
 export async function submitFollowupCore(session: StudentSession, actor: Actor, repo: SubmitRepo): Promise<WriteResult> {
   switch (session.status) {
@@ -79,17 +94,29 @@ export async function submitFollowupCore(session: StudentSession, actor: Actor, 
  * 다시 들어올 때(화면을 그릴 때마다) 제출을 마저 한다. 상태가 바뀌었으면 true (세션을 다시 읽어야 한다).
  *   * 마감 + 여유가 지났는데 응시 중이면(브라우저가 꺼져 시간 끝 제출을 못 보냈으면) 서버가 제출한다.
  *   * 확인 질문 중인데 문장 나누기에서 멈췄던 응시는 나누기를 마저 한다. 확인 질문 화면에는 답안 제출 버튼이 없어 여기서밖에 못 한다.
- *   * 확인 질문 시작 + 10분 + 여유가 지났는데 확인 질문 중이면 서버가 확인 답을 제출한다.
+ *   * 확인 질문 중인 회차의 5분 + 여유가 지났으면 서버가 그 회차를 낸다. 마지막 회차면 확인 질문을 끝낸다.
+ *     (다음 회차는 여기서 만들지 않는다. AI를 기다리므로 화면이 준비 경로로 부른다.)
+ *   * 3회를 다 냈는데 확인 질문 중이면(끝내기에서 멈췄으면) 끝낸다. 예전 흐름(회차 없음)으로 시작한 응시도 끝낸다.
  *   * 확인 질문이 끝났는데 확인 답 문장 나누기에서 멈췄던 응시는 마저 한다.
  */
 export async function catchUpSubmission(session: StudentSession, now: Date, repo: SubmitRepo): Promise<boolean> {
   if (session.status === "followup") {
     await splitIntoSentences(session.attemptId, false, repo);
-    if (session.followupStartedAt === null || !isPastDeadline(now, followupDeadline(session.followupStartedAt), DEADLINE_GRACE_SECONDS)) {
-      return false;
+    const rounds = await repo.followupRounds(session.attemptId);
+    if (isLegacyFollowup(session, rounds.length)) {
+      await submitFollowupCore(session, "system", repo);
+      return true;
     }
-    await submitFollowupCore(session, "system", repo);
-    return true;
+    const open = openRound(rounds);
+    if (open && isPastDeadline(now, followupRoundDeadline(open.createdAt), DEADLINE_GRACE_SECONDS)) {
+      await repo.submitRound(open.id);
+      open.submitted = true;
+    }
+    if (rounds.length >= FOLLOWUP_ROUNDS && rounds.every((r) => r.submitted)) {
+      await submitFollowupCore(session, "system", repo);
+      return true;
+    }
+    return false;
   }
   if (session.status === "translation_check" || session.status === "completed") {
     await splitIntoSentences(session.attemptId, true, repo);
@@ -119,13 +146,4 @@ export async function submitOnTimeUpCore(session: StudentSession, now: Date, rep
     if (gate) return gate;
   }
   return submitCore(session, "system", repo);
-}
-
-/** 확인 질문 화면 타이머가 0이 되어 보낸 제출. 서버 시각으로 10분 + 15초가 지났을 때만 서버(system) 제출로 처리한다. */
-export async function submitFollowupOnTimeUpCore(session: StudentSession, now: Date, repo: SubmitRepo): Promise<WriteResult> {
-  if (session.status === "followup") {
-    const gate = timeUpGate(followupDeadline(session.followupStartedAt), now);
-    if (gate) return gate;
-  }
-  return submitFollowupCore(session, "system", repo);
 }

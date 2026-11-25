@@ -56,7 +56,7 @@ export type RosterRow = {
 export type ExamRoster = { exam: { id: number; title: string; status: ExamStatus; examCode: string }; attempts: RosterRow[]; afterExamPending: number };
 
 const ROSTER_SELECT =
-  "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)))" as const;
+  "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)), followup_rounds!followup_rounds_answer_id_attempt_id_fkey (id)), followup_attempt_verdicts (id, verdict)" as const;
 
 /**
  * 시험 하나의 응시자 목록 (가명). 신호로는 정렬하지 않는다. 가명 순으로 둔다: 가명은 난수라서,
@@ -84,13 +84,19 @@ type RosterAttempt = {
   highlights_excluded_at: string | null;
   direct_asks: { reason: string }[];
   time_extensions: { id: number; seconds: number; reason: string }[];
+  /** 회차 응시(시험 전체 3회)의 판정 줄. 예전 응시면 비어 있다. */
+  followup_attempt_verdicts: { id: number; verdict: string }[];
   answers: {
     scores: unknown[];
     highlight_runs: unknown;
     ai_turns: { outcome: string; ai_refusal_reports: unknown }[];
     followup_questions: { followup_verdicts: { id: number; verdict: string }[] } | null;
+    /** 이 칸을 인용한 확인 질문 회차. 하나라도 있으면 회차 응시다. */
+    followup_rounds: { id: number }[];
   }[];
 };
+
+const hasRounds = (a: RosterAttempt) => a.answers.some((w) => w.followup_rounds.length > 0);
 
 /** 하이라이트는 답안 칸과 1:1이라 줄 하나 또는 null로 온다 (grading-core readyRow와 같은 판단). */
 const made = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined);
@@ -99,6 +105,7 @@ function pendingRow(a: RosterAttempt) {
   return {
     completed: a.status === "completed",
     excluded: a.highlights_excluded_at !== null,
+    unjudgedRounds: hasRounds(a) && a.followup_attempt_verdicts.length === 0,
     answers: a.answers.map((w) => ({
       highlighted: made(w.highlight_runs),
       unjudgedQuestion: w.followup_questions !== null && w.followup_questions.followup_verdicts.length === 0,
@@ -116,6 +123,7 @@ function toRosterRow(a: RosterAttempt): RosterRow {
     scored: a.answers.filter((x) => x.scores.length > 0).length,
     signals: rosterSignals({
       followups: a.answers.flatMap((w) => (w.followup_questions ? [{ verdicts: verdictRows(w.followup_questions.followup_verdicts) }] : [])),
+      rounds: hasRounds(a) ? verdictRows(a.followup_attempt_verdicts) : null,
       turns: a.answers.flatMap((w) => w.ai_turns.map((t) => ({ outcome: t.outcome, reported: t.ai_refusal_reports !== null }))),
     }),
     directAsks: a.direct_asks.map((d) => d.reason as DirectAskReason),

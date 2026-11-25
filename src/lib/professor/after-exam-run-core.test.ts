@@ -82,6 +82,10 @@ describe("afterExamPending", () => {
     ).toBe(2);
   });
 
+  test("회차 응시는 응시 판정이 없으면 센다 (칸마다 하이라이트가 다 있어도)", () => {
+    expect(afterExamPending([row({ unjudgedRounds: true }), row({ unjudgedRounds: false })])).toBe(1);
+  });
+
   test("끝나지 않은 응시와 측정에서 뺀 응시는 세지 않는다", () => {
     const missing = [{ highlighted: false, unjudgedQuestion: true }];
     expect(afterExamPending([row({ completed: false, answers: missing }), row({ excluded: true, answers: missing })])).toBe(0);

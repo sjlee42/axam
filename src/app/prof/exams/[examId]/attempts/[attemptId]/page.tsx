@@ -7,11 +7,12 @@ import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
 import { getAnswerSheet } from "@/lib/professor/read/answer-sheet";
 import { minutesSinceStart } from "@/lib/professor/sheet-core";
-import type { SheetClues } from "@/lib/professor/read/answer-sheet-clues";
+import type { SheetClues, SheetRounds } from "@/lib/professor/read/answer-sheet-clues";
 import { segmentAnswer } from "@/lib/professor/signals-core";
 
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
+import { VerdictBadge } from "../../../../verdict-badge";
 import { ExcludeHighlights } from "./exclude-highlights";
 import { GradingSession, ScoreForm } from "./score-form";
 import { AnswerWithSignals, DirectAskPanel } from "./signals";
@@ -44,7 +45,12 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
   const p = await params;
   const sheet = await getAnswerSheet(professor, Number(p.examId), Number(p.attemptId));
   if (!sheet) return <NotFound name={professor.name} />;
-  const { exam, attempt, highlightsGate, questions, clues, translation, verdictTally, directAsks, materials } = sheet;
+  const { exam, attempt, highlightsGate, questions, clues, translation, verdictTally, followupRounds, directAsks, materials } = sheet;
+  const subLabel = new Map(
+    questions.flatMap((q) =>
+      q.subquestions.map((s) => [s.subquestionId, questions.length > 1 ? `${profText.question(q.position)} · ${profText.subquestion(s.position)}` : profText.subquestion(s.position)] as const),
+    ),
+  );
   const gradable = canGrade(exam.status, attempt.status);
   const notReady = gradable && highlightsGate.pending > 0;
   const grading = gradable && !notReady;
@@ -76,7 +82,8 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
           </div>
         )}
         {attempt.highlightsExcluded && <p className="notice notice-info">{profText.highlightsExcludedNote}</p>}
-        {verdictTally && (
+        {followupRounds && <FollowupRounds rounds={followupRounds} subLabel={subLabel} />}
+        {verdictTally && !followupRounds && (
           <p className="card py-3 text-sm text-zinc-700">
             <span className="mr-2 font-medium">{profText.verdictTitle}</span>
             {profText.verdictTally(verdictTally)}
@@ -96,7 +103,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                 <PassageMarkdown text={q.passage} className="mt-3" />
               </details>
               {q.subquestions.map((s) => (
-                <article key={s.subquestionId} className="flex flex-col gap-4 card">
+                <article key={s.subquestionId} id={`sq-${s.subquestionId}`} className="flex scroll-mt-4 flex-col gap-4 card">
                   <div className="flex flex-col gap-1">
                     <h3>{profText.subquestion(s.position)}</h3>
                     <PassageMarkdown text={s.prompt} className="text-[0.9375rem] leading-7 text-zinc-700" />
@@ -158,7 +165,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                       retranslate={retranslate}
                     />
                   )}
-                  {clues && <Clues clues={clues.get(s.subquestionId)} materials={materials} />}
+                  {clues && <Clues clues={clues.get(s.subquestionId)} materials={materials} roundBased={followupRounds !== null} />}
                   {clues && translation?.bySubquestion.get(s.subquestionId)?.followup?.length ? (
                     <SentencePairs
                       title={profText.sheetFollowupTranslation}
@@ -181,13 +188,83 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
             </section>
           ))}
         </GradingSession>
-        <DirectAskPanel attemptId={attempt.attemptId} reasons={directAskReasons(attempt.language)} asks={directAsks} enabled={attempt.status === "completed"} />
+        <DirectAskPanel
+          attemptId={attempt.attemptId}
+          reasons={directAskReasons(attempt.language)}
+          asks={directAsks}
+          enabled={attempt.status === "completed"}
+          hints={directAskHints(followupRounds)}
+        />
       </div>
     </>
   );
 }
 
-function Clues({ clues, materials }: { clues: SheetClues | undefined; materials: CitedMaterial[] }) {
+/** 회차 응시의 판정이 안 맞음이면 "확인 답이 안 맞음" 옆에 그 판정을 한 줄로 알린다. */
+function directAskHints(r: SheetRounds | null) {
+  const v = r?.verdict;
+  if (v?.verdict !== "mismatch") return {};
+  return { followup_mismatch: profText.directAskRoundsHint(profText.verdictNames[v.verdict], v.mismatchRounds) };
+}
+
+/**
+ * 회차 응시의 확인 질문 (시험 전체 3회). 회차 1·2·3을 쌓고, 판정은 끝에 한 번 (배지 + 이유 한 줄 + 어긋난 회차).
+ * 인용 문장은 그 소문항(#sq-id)으로 가는 고리를 단다. 어긋난 회차가 인용한 문장은 답안에서 물결 밑줄로 보인다.
+ */
+function FollowupRounds({ rounds: { rounds, verdict }, subLabel }: { rounds: SheetRounds; subLabel: Map<number, string> }) {
+  // 물결 밑줄·"확인 답과 어긋남"은 안 맞음 판정의 회차에만 (signals-core.roundMismatchSentences와 같다). 일부 맞음은 회차 번호만 적는다.
+  const mismatched = new Set(verdict?.verdict === "mismatch" ? verdict.mismatchRounds : []);
+  return (
+    <section id="followup-rounds" aria-labelledby="followup-rounds-title" className="card flex scroll-mt-4 flex-col gap-4 text-sm">
+      <div className="flex flex-col gap-1">
+        <h2 id="followup-rounds-title">{profText.followupRoundsTitle}</h2>
+        <p className="text-zinc-600">{profText.followupRoundsNote}</p>
+      </div>
+      <ol className="flex flex-col gap-4">
+        {rounds.map((r) => (
+          <li key={r.round} className="flex flex-col gap-2 border-t border-zinc-200 pt-4 first:border-t-0 first:pt-0">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-zinc-600">
+              <span className="tabular-nums">{profText.followupRoundLabel(r.round)}</span>
+              <span aria-hidden>·</span>
+              <a href={`#sq-${r.subquestionId}`} className="text-brand-700 underline underline-offset-2">
+                {subLabel.get(r.subquestionId) ?? profText.followupRoundsGoTo}
+              </a>
+              <span aria-hidden>·</span>
+              <span>{profText.followupKinds[r.kind]}</span>
+              {mismatched.has(r.round) && <span className="badge verdict-mismatch">{profText.hlLegendMismatch}</span>}
+            </p>
+            {r.quoted ? (
+              <blockquote className="flex flex-col gap-1 border-l-2 border-zinc-300 pl-3">
+                <span className="text-xs font-semibold text-zinc-600">{profText.followupQuoted}</span>
+                <span className={`text-zinc-800 ${mismatched.has(r.round) ? "underline decoration-wavy decoration-red-600 underline-offset-4" : ""}`}>{r.quoted}</span>
+              </blockquote>
+            ) : (
+              <p className="text-xs text-zinc-600">{profText.followupRoundCommon}</p>
+            )}
+            <p className="text-[0.9375rem] leading-7 font-medium text-ink">{r.question}</p>
+            <div className="flex flex-col gap-1 rounded bg-zinc-50 p-3">
+              <span className="text-xs font-semibold text-zinc-600">{profText.followupAnswer}</span>
+              <p className="whitespace-pre-wrap text-zinc-800">{r.answer || <span className="text-zinc-600">{profText.noFollowupAnswer}</span>}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-col gap-1 border-t border-zinc-200 pt-4">
+        <p className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-zinc-700">{profText.verdictTitle}</span>
+          {verdict ? <VerdictBadge verdict={verdict.verdict} /> : <span className="text-zinc-600">{profText.followupRoundsVerdictPending}</span>}
+          {verdict && verdict.mismatchRounds.length > 0 && (
+            <span className="text-zinc-700">{profText.followupRoundsMismatch(verdict.verdict, verdict.mismatchRounds)}</span>
+          )}
+        </p>
+        {verdict && <p className="text-zinc-800">{verdict.reason}</p>}
+        <p className="text-xs text-zinc-600">{profText.verdictNote}</p>
+      </div>
+    </section>
+  );
+}
+
+function Clues({ clues, materials, roundBased }: { clues: SheetClues | undefined; materials: CitedMaterial[]; roundBased: boolean }) {
   if (!clues) return null;
   const { aiTurns, followup, signals } = clues;
   return (
@@ -222,6 +299,8 @@ function Clues({ clues, materials }: { clues: SheetClues | undefined; materials:
           </ol>
         )}
       </details>
+      {/* 회차 응시는 확인 질문을 맨 위 "확인 질문 (시험 전체)"에 모아 보인다. 여기는 예전 응시(칸마다 1개)만. */}
+      {!roundBased && (
       <div className="rounded-md border border-zinc-200 px-4 py-3">
         <p className="mb-2 font-medium text-zinc-700">{profText.followupTitle}</p>
         {!followup ? (
@@ -249,6 +328,7 @@ function Clues({ clues, materials }: { clues: SheetClues | undefined; materials:
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

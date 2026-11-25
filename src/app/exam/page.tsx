@@ -8,7 +8,7 @@ import { entryText, t } from "./i18n";
 import { AnswerSheet } from "./screens/answer-sheet";
 import { StudentBar } from "./screens/common";
 import { LanguageChooser, StartButton } from "./screens/entry";
-import { FollowupPreparing, FollowupSheet } from "./screens/followup";
+import { FollowupPreparing, FollowupRound } from "./screens/followup";
 import { TranslationCheck } from "./screens/translation-check";
 
 /** 이 화면의 서버 액션 한도. Claude를 부르는 것은 번역 확인 답의 메모 번역(한 번, 최대 30초, 다시 부르지 않음)뿐이다. AI 질문·확인 질문·번역 확인 준비는 각자의 route가 한도를 정한다. */
@@ -93,13 +93,15 @@ async function ExamScreen() {
 
   if (view.status === "in_progress") return <AnswerSheet view={view} />;
 
-  // 확인 질문 (S4): 준비 중이면 화면이 준비를 부르고, 다 되면 10분이 시작된 화면을 다시 그린다.
+  // 확인 질문 (시험 전체 3회): 열린 회차가 없으면 준비 화면이 다음 질문 만들기를 부르고, 다 되면 그 회차(5분)를 다시 그린다.
+  // 회차가 바뀌면 화면을 새로 만든다 (key): 답 칸·타이머·준비 요청이 앞 회차의 것을 이어 쓰지 않게.
   if (view.status === "followup") {
-    if (view.followup?.ready) return <FollowupSheet view={view} />;
+    const f = view.followup;
+    if (f?.stage === "round") return <FollowupRound key={`round-${f.round}`} view={view} round={f} />;
     return (
       <>
         {bar}
-        <FollowupPreparing language={view.language} />
+        <FollowupPreparing key={`prep-${f?.nextRound ?? 1}`} language={view.language} nextRound={f?.nextRound ?? 1} total={f?.total ?? 3} />
       </>
     );
   }

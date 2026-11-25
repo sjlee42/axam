@@ -12,8 +12,7 @@ import {
   saveFollowupAnswer,
   startExam,
   submitAnswers,
-  submitFollowup,
-  submitFollowupOnTimeUp,
+  submitFollowupRound,
   submitOnTimeUp,
   submitSubquestion,
   type WriteResult,
@@ -68,14 +67,17 @@ export async function reportRefusalAction(input: { subquestionId: number; turnNo
   return withSession(() => reportRefusal(input));
 }
 
-/** 확인 답 자동 저장. 화면을 다시 그리지 않는다. */
-export async function saveFollowupAnswerAction(input: { subquestionId: number; body: string; pasted: boolean }): Promise<ActionResult> {
+/** 확인 답 자동 저장 (지금 열린 회차). 화면을 다시 그리지 않는다. */
+export async function saveFollowupAnswerAction(input: { round: number; body: string; pasted: boolean }): Promise<ActionResult> {
   return withSession(() => saveFollowupAnswer(input));
 }
 
-/** 확인 답 제출: 학생이 누른 제출(button) 또는 10분 타이머가 0이 된 시간 끝(timeup). 화면을 다시 그린다. */
-export async function submitFollowupAction(kind: "button" | "timeup"): Promise<ActionResult> {
-  const result = await withSession(() => (kind === "timeup" ? submitFollowupOnTimeUp() : submitFollowup()));
+/**
+ * 회차 내기: 학생이 누른 [이 답 내기](button) 또는 그 회차 5분 타이머가 0이 된 시간 끝(timeup). 화면을 다시 그린다
+ * (다음 질문을 만드는 화면, 3회차였으면 번역 확인 또는 완료).
+ */
+export async function submitFollowupRoundAction(input: { round: number; mode: "button" | "timeup" }): Promise<ActionResult> {
+  const result = await withSession(() => submitFollowupRound(input));
   if (result.ok) refresh();
   return result;
 }

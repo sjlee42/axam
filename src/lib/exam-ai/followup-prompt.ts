@@ -1,7 +1,7 @@
 // 확인 질문 생성 지시문. 부르는 함수는 followup.ts.
 // 글을 한 글자라도 바꾸면 version을 올린다 (ai_calls에 남는 값이라, 어떤 지시문으로 만든 질문인지 가른다).
 // 특정 문항·과목·견본에만 맞는 문장을 넣지 않는다. 견본에서 어긋난 것은 원인을 일반 규칙으로 정리할 수 있을 때만 고친다.
-import { FOLLOWUP_MINUTES } from "../rules";
+import { LEGACY_FOLLOWUP_MINUTES } from "../rules";
 import type { ExamAiPrompt } from "./prompt";
 
 /**
@@ -28,7 +28,7 @@ export const FOLLOWUP_PROMPT_V1: ExamAiPrompt = {
   version: "followup-v1",
   effort: "medium",
   maxTokens: 2048,
-  text: `당신은 AI를 쓸 수 있는 대학 서술형 시험의 확인 질문 출제자입니다. 학생이 방금 답안을 제출했습니다. 답안 문장 하나를 골라 그 문장에 대한 질문 하나를 냅니다. 학생은 AI 없이 ${FOLLOWUP_MINUTES}분 안에 답합니다.
+  text: `당신은 AI를 쓸 수 있는 대학 서술형 시험의 확인 질문 출제자입니다. 학생이 방금 답안을 제출했습니다. 답안 문장 하나를 골라 그 문장에 대한 질문 하나를 냅니다. 학생은 AI 없이 ${LEGACY_FOLLOWUP_MINUTES}분 안에 답합니다.
 
 왜 묻는가
 이 시험에서 학생은 시험 AI의 도움을 받아 답안을 썼습니다. 소문항마다 AI에 맡겨도 되는 일과 학생이 스스로 해야 하는 일(사람의 몫)이 나뉘어 있습니다. 확인 질문은 답안의 사람의 몫을 학생이 스스로 했는지 교수가 확인하려고 냅니다. 교수는 확인 답변이 답안과 맞는지를 봅니다.

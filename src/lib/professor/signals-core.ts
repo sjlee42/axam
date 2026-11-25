@@ -3,7 +3,9 @@
 //
 // - 확인 답 일치는 확인 질문마다 가장 최근 판정 줄이다 (followup_verdicts는 쌓기만, 다시 돌리면 새 줄).
 // - 기준 관련 문장·AI 답을 옮긴 문장은 highlights 표에서, "아직 만들어지지 않음"은 highlight_runs에 줄이 없는 칸이다.
-// - 확인 답과 어긋나는 문장은 저장하지 않고 여기서 계산한다: 확인 질문이 인용한 문장 + 그 질문의 가장 최근 판정이 "안 맞음".
+// - 확인 답과 어긋나는 문장은 저장하지 않고 여기서 계산한다.
+//     예전 응시(칸마다 1개): 확인 질문이 인용한 문장 + 그 질문의 가장 최근 판정이 "안 맞음".
+//     회차 응시(11.25부터, 시험 전체 3회): 응시의 가장 최근 판정이 "안 맞음"이고, 그 판정이 짚은 회차(mismatch_rounds)가 인용한 문장.
 // - 가장 먼저 볼 문장 = 어긋나는 문장이면서 AI 답을 옮긴 문장.
 // - 진하게·옅게는 AI 옮김 표시에만 쓴다: 사람의 몫(sentences.is_human_part) 문장이면 진하게, 개념 설명이면 옅게.
 // - 하이라이트는 늘 켠다. 교수가 답안지에서 잠깐 끄는 것은 화면에서만 한다 (signals.tsx).
@@ -28,8 +30,10 @@ export type AnswerSignalSource = {
   rubric: { id: number; position: number; name: string; description: string; relatedPages: PageRef[] }[];
   /** 이 칸의 시험 AI 대화 번호, 화면에 보이는 순서(오래된 것부터)대로. */
   aiTurnIds: number[];
-  /** 이 칸의 확인 질문. 인용 문장이 없으면(공통 질문) quotedSentenceId는 null. */
+  /** 이 칸의 예전 확인 질문. 인용 문장이 없으면(공통 질문) quotedSentenceId는 null. 회차 응시면 null. */
   followup: { quotedSentenceId: number | null; verdicts: { id: number; verdict: Verdict; reason: string }[] } | null;
+  /** 회차 응시: 어긋난 회차가 인용한 이 칸의 문장 (roundMismatchSentences). 예전 응시면 비어 있다. */
+  mismatchSentenceIds?: ReadonlySet<number>;
 };
 
 export type HighlightState = "made" | "not_made";
@@ -72,7 +76,7 @@ export function buildAnswerSignals(src: AnswerSignalSource): AnswerSignals {
     const rows = state === "made" ? src.highlights.filter((h) => h.sentenceId === s.id) : [];
     const items = [...new Set(rows.flatMap((h) => (h.rubricItemId !== null && rubricOrder.has(h.rubricItemId) ? [rubricOrder.get(h.rubricItemId)!] : [])))].sort((a, b) => a - b);
     const copiedTurns = [...new Set(rows.flatMap((h) => (h.aiTurnId !== null && turnNumber.has(h.aiTurnId) ? [turnNumber.get(h.aiTurnId)!] : [])))].sort((a, b) => a - b);
-    const mismatch = verdict?.verdict === "mismatch" && src.followup?.quotedSentenceId === s.id;
+    const mismatch = (verdict?.verdict === "mismatch" && src.followup?.quotedSentenceId === s.id) || (src.mismatchSentenceIds?.has(s.id) ?? false);
     return {
       position: s.position,
       body: s.body,
@@ -95,15 +99,44 @@ export function tallyAttempt(followups: readonly { verdicts: readonly { id: numb
   return { ...tallyVerdicts(judged), unjudged: latest.length - judged.length };
 }
 
-export type RosterSignals = { verdicts: VerdictTally; refused: number; reported: number };
+// ── 회차 응시 (시험 전체 3회) ──
+
+export type RoundsVerdict = { verdict: Verdict; reason: string; mismatchRounds: number[] };
+
+/** 응시의 가장 최근 회차 판정 줄. 없으면 null. 판정 글이 네 값이 아니면 그 줄은 버린다. */
+export function latestRoundsVerdict(rows: readonly { id: number; verdict: string; reason: string; mismatch_rounds: number[] }[]): RoundsVerdict | null {
+  const v = latestById(verdictRows(rows));
+  return v ? { verdict: v.verdict, reason: v.reason, mismatchRounds: [...v.mismatch_rounds].sort((a, b) => a - b) } : null;
+}
+
+/**
+ * 어긋난 회차가 인용한 문장 (sentences.id). 예전 응시와 같이 판정이 "안 맞음"일 때만 물결 밑줄을 친다
+ * (일부 맞음의 회차는 모자람·답 없음일 수 있어 "확인 답과 어긋남"이라 할 수 없다. 회차 번호는 답안지 상자에 보인다).
+ * 공통 질문 회차는 인용 문장이 없다.
+ */
+export function roundMismatchSentences(rounds: readonly { round: number; sentenceId: number | null }[], verdict: RoundsVerdict | null): Set<number> {
+  if (!verdict || verdict.verdict !== "mismatch") return new Set();
+  const marked = new Set(verdict.mismatchRounds);
+  return new Set(rounds.flatMap((r) => (marked.has(r.round) && r.sentenceId !== null ? [r.sentenceId] : [])));
+}
+
+/**
+ * 학생 목록의 확인 답 일치. 회차 응시는 판정 배지 하나(rounds: 판정, 아직 없으면 "unjudged"),
+ * 예전 응시는 지금처럼 네 칸 개수(verdicts). 회차가 없는 응시는 rounds가 null.
+ */
+export type RosterSignals = { verdicts: VerdictTally; rounds: Verdict | "unjudged" | null; refused: number; reported: number };
 
 /** 학생 목록 한 줄의 신호 개수: 확인 답 일치 네 칸, 거절된 질문, AI 거절 신고. AI 옮김 문장 수는 세지 않는다. */
 export function rosterSignals(input: {
   followups: readonly { verdicts: readonly { id: number; verdict: Verdict }[] }[];
+  /** 회차 응시면 응시의 회차 판정 줄들, 예전 응시면 null. */
+  rounds?: readonly { id: number; verdict: Verdict }[] | null;
   turns: readonly { outcome: string; reported: boolean }[];
 }): RosterSignals {
+  const roundsLatest = input.rounds ? latestById(input.rounds) : undefined;
   return {
     verdicts: tallyAttempt(input.followups),
+    rounds: input.rounds ? (roundsLatest?.verdict ?? "unjudged") : null,
     refused: input.turns.filter((t) => t.outcome === "refused").length,
     reported: input.turns.filter((t) => t.reported).length,
   };

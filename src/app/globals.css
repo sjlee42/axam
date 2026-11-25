@@ -173,6 +173,19 @@
   .badge {
     @apply inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-zinc-700;
   }
+  /* 확인 답 일치 배지 (교수 답안지·학생 목록, 회차 응시). 맞음 초록 · 일부 맞음 호박 · 안 맞음 빨강 · 답 없음 회색. 글자는 배지 이름으로 같이 쓴다(색만으로 뜻을 전하지 않는다). */
+  .verdict-match {
+    @apply border-emerald-200 bg-emerald-50 text-emerald-800;
+  }
+  .verdict-partial {
+    @apply border-amber-200 bg-amber-50 text-amber-800;
+  }
+  .verdict-mismatch {
+    @apply border-red-200 bg-red-50 text-red-800;
+  }
+  .verdict-no_answer {
+    @apply border-zinc-300 bg-zinc-100 text-zinc-700;
+  }
   /* 시험 상태 배지 (prof/status-badge.tsx): 앞에 점 하나. 응시 중만 점이 깜빡인다 (움직임 줄이기 설정이면 멈춘다). */
   .status::before {
     content: "";

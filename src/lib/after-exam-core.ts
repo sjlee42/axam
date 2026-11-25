@@ -1,7 +1,10 @@
 // 시험 뒤 일괄 처리: 완료된 응시 하나의 확인 답 일치 판정과 답안지 하이라이트.
 // 일괄 스크립트(scripts/after_exam.ts)가 응시마다 부른다. next/*·server-only에 기대지 않는다. DB는 repo, AI는 deps로 받는다.
 //
-// 확인 답 일치 (확인 질문 하나에 한 번, judgeFollowupAnswer)
+// 확인 답 일치 (11.25부터: 응시 하나에 한 번, 3회 문답 전체를 judgeFollowupRounds)
+//   * 회차가 있는 응시: 판정 줄(followup_attempt_verdicts)이 이미 있으면 건너뛴다. 실패하면 줄을 남기지 않는다 → 다음에 다시.
+//   * 회차마다 확인 답변은 그 회차의 가장 최근 확인 답 줄의 글이다 (없으면 빈 글).
+// 예전 확인 답 일치 (11.25 전 응시, 확인 질문 하나에 한 번, judgeFollowupAnswer)
 //   * 판정 줄이 이미 있는 질문은 건너뛴다. 실패하면 줄을 남기지 않는다 → 다음에 다시 돌리면 그 질문만 다시 한다.
 //   * 확인 답변은 가장 최근 확인 답 줄의 글이다 (없으면 빈 글 → "답 없음"). 외국어 응시도 원문 그대로 넘긴다.
 //   * 인용 문장은 followup_questions.sentence_id의 문장 번호. 공통 질문이면 null.
@@ -17,7 +20,7 @@ import { retry } from "./exam-ai/common";
 import { findCopiedSentences, type ClassifyInput, type ClassifyResult } from "./exam-ai/highlight";
 import type { BundleRules } from "./exam-ai/judge";
 import type { ExamAiPrompt } from "./exam-ai/prompt";
-import type { Verdict, VerdictInput, VerdictResult } from "./exam-ai/verdict";
+import type { RoundsVerdictInput, RoundsVerdictResult, Verdict, VerdictInput, VerdictResult } from "./exam-ai/verdict";
 import type { AttemptStatus, Bundle, ExamLanguage, FollowupKind } from "./db-enums";
 
 export type AfterExamAnswer = {
@@ -39,18 +42,36 @@ export type AfterExamAnswer = {
   reply: string;
 };
 
+export type AfterExamRound = {
+  round: number;
+  answerId: number;
+  kind: FollowupKind;
+  body: string;
+  /** 인용한 답안 문장 (sentences.id). 공통 질문이면 null. */
+  quoteSentenceId: number | null;
+  /** 그 회차의 가장 최근 확인 답 글. 없으면 빈 글. */
+  reply: string;
+};
+
 export type AfterExamAttempt = {
   examId: number;
   status: AttemptStatus;
   language: ExamLanguage | null;
   rules: Record<Bundle, BundleRules>;
-  answers: AfterExamAnswer[];
+  /** 시험 순서 (문항 → 소문항). 회차 판정에 소문항을 이 순서로 넘긴다. */
+  answers: (AfterExamAnswer & { questionPosition: number; position: number })[];
+  /** 확인 질문 회차 (회차 순). 예전 응시면 빈 배열. */
+  rounds: AfterExamRound[];
+  /** 회차 판정 줄이 이미 있는지 (followup_attempt_verdicts). */
+  roundsJudged: boolean;
 };
 
 export type AfterExamRepo = {
   /** 응시가 없으면 null. */
   load(attemptId: number): Promise<AfterExamAttempt | null>;
   insertVerdict(row: { questionId: number; verdict: Verdict; reason: string }): Promise<void>;
+  /** 응시 하나의 회차 판정 한 줄 (followup_attempt_verdicts). */
+  insertAttemptVerdict(row: { attemptId: number; verdict: Verdict; reason: string; mismatchRounds: number[] }): Promise<void>;
   /** 비어 있는 사람의 몫 표시만 적는다 (한 번 적히면 고정). */
   markHumanParts(rows: { sentenceId: number; isHumanPart: boolean }[]): Promise<void>;
   /** 칸의 하이라이트를 한 번에 적는다 (save_answer_highlights). */
@@ -58,8 +79,10 @@ export type AfterExamRepo = {
 };
 
 export type AfterExamDeps = {
-  prompts: { verdict: ExamAiPrompt; highlight: ExamAiPrompt };
+  /** verdict: 예전 확인 질문(칸마다 1개) 판정, verdictRounds: 3회 전체 판정. */
+  prompts: { verdict: ExamAiPrompt; verdictRounds: ExamAiPrompt; highlight: ExamAiPrompt };
   judge: (input: VerdictInput, scope: AiCallScope) => Promise<VerdictResult>;
+  judgeRounds: (input: RoundsVerdictInput, scope: AiCallScope) => Promise<RoundsVerdictResult>;
   classify: (input: ClassifyInput, scope: AiCallScope) => Promise<ClassifyResult>;
   /** 옮긴 문장 유사도 기준값. 없으면 highlight.ts의 COPY_THRESHOLD. */
   copyThreshold?: number;
@@ -115,6 +138,44 @@ export async function processAttemptCore(attemptId: number, repo: AfterExamRepo,
     count(verdicts, "done");
   };
 
+  // 3회 전체 판정: 답안 문장은 시험 순서로 이어 붙인 번호를 준다 (회차 생성 때와 같은 번호 매기기)
+  const judgeRoundsOnce = async () => {
+    if (attempt.rounds.length === 0) return;
+    if (attempt.roundsJudged) return count(verdicts, "skipped");
+    const ordered = [...attempt.answers].sort((x, y) => x.questionPosition - y.questionPosition || x.position - y.position || x.answerId - y.answerId);
+    let next = 1;
+    const noOf = new Map<number, number>();
+    const subNo = new Map<number, number>();
+    const subquestions = ordered.map((a, i) => {
+      subNo.set(a.answerId, i + 1);
+      return {
+        no: i + 1,
+        questionPosition: a.questionPosition,
+        passage: a.passage,
+        prompt: a.subquestionPrompt,
+        sentences: [...a.sentences].sort((x, y) => x.position - y.position).map((x) => {
+          const no = next++;
+          noOf.set(x.id, no);
+          return { no, body: x.body };
+        }),
+      };
+    });
+    const rounds = [...attempt.rounds].sort((x, y) => x.round - y.round).map((r) => ({
+      round: r.round,
+      subquestionNo: subNo.get(r.answerId) ?? 0,
+      quoteNo: r.quoteSentenceId === null ? null : (noOf.get(r.quoteSentenceId) ?? -1),
+      kind: r.kind,
+      question: r.body,
+      reply: r.reply,
+    }));
+    // 인용 문장이 이 응시의 답안 문장에 없으면 판정할 대상이 없다 (잘못된 줄. 다시 돌려도 같으므로 실패로 센다)
+    if (rounds.some((r) => r.quoteNo === -1)) return count(verdicts, "failed");
+    const result = await retry(() => deps.judgeRounds({ prompt: deps.prompts.verdictRounds, language, subquestions, rounds }, verdictScope));
+    if (result.outcome === "failed") return count(verdicts, "failed");
+    await repo.insertAttemptVerdict({ attemptId, verdict: result.verdict, reason: result.reason, mismatchRounds: result.mismatchRounds });
+    count(verdicts, "done");
+  };
+
   const highlightOne = async (a: AfterExamAnswer) => {
     if (a.highlighted) return count(highlights, "skipped");
     if (a.sentences.length === 0) {
@@ -158,6 +219,6 @@ export async function processAttemptCore(attemptId: number, repo: AfterExamRepo,
     count(highlights, "done");
   };
 
-  await Promise.all(attempt.answers.flatMap((a) => [judgeOne(a), highlightOne(a)]));
+  await Promise.all([judgeRoundsOnce(), ...attempt.answers.flatMap((a) => [judgeOne(a), highlightOne(a)])]);
   return { ok: true, verdicts, highlights };
 }

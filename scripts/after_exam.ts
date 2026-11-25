@@ -16,8 +16,8 @@ import { testModel } from "../src/lib/ai/claude";
 import { bindClaudeCall } from "../src/lib/ai/client";
 import { classifySentences } from "../src/lib/exam-ai/highlight";
 import { CURRENT_HIGHLIGHT_PROMPT } from "../src/lib/exam-ai/highlight-prompt";
-import { judgeFollowupAnswer } from "../src/lib/exam-ai/verdict";
-import { CURRENT_VERDICT_PROMPT } from "../src/lib/exam-ai/verdict-prompt";
+import { judgeFollowupAnswer, judgeFollowupRounds } from "../src/lib/exam-ai/verdict";
+import { CURRENT_VERDICT_PROMPT, CURRENT_VERDICT_ROUNDS_PROMPT } from "../src/lib/exam-ai/verdict-prompt";
 import { connect, connectClaude } from "./lib/common";
 
 async function main() {
@@ -44,8 +44,9 @@ async function main() {
 
   const repo = createAfterExamRepo(db);
   const deps = {
-    prompts: { verdict: CURRENT_VERDICT_PROMPT, highlight: CURRENT_HIGHLIGHT_PROMPT },
+    prompts: { verdict: CURRENT_VERDICT_PROMPT, verdictRounds: CURRENT_VERDICT_ROUNDS_PROMPT, highlight: CURRENT_HIGHLIGHT_PROMPT },
     judge: (input: Parameters<typeof judgeFollowupAnswer>[0], scope: Parameters<typeof judgeFollowupAnswer>[1]) => judgeFollowupAnswer(input, scope, { call }),
+    judgeRounds: (input: Parameters<typeof judgeFollowupRounds>[0], scope: Parameters<typeof judgeFollowupRounds>[1]) => judgeFollowupRounds(input, scope, { call }),
     classify: (input: Parameters<typeof classifySentences>[0], scope: Parameters<typeof classifySentences>[1]) => classifySentences(input, scope, { call }),
   };
 

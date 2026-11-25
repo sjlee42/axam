@@ -1,14 +1,31 @@
-// 시간 규칙: DB 마이그레이션(20261119064046_deadline_and_logs.sql)과 같은 값을 쓴다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
+// 시간 규칙: DB 마이그레이션(20261119064046_deadline_and_logs.sql, 확인 질문 회차는 20261125072417_followup_rounds.sql)과
+// 같은 값을 쓴다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
 // 순수 함수만 둔다 (server-only·next/*·"@/" 경로 금지). scripts/가 Node로 직접 불러 쓴다.
 
 /** 마감 뒤 늦게 도착한 마지막 자동 저장을 받아 주는 여유 (DB도 같은 값으로 막는다). */
 export const DEADLINE_GRACE_SECONDS = 15;
 
-/** 확인 질문 답하는 시간. 시간 연장은 붙지 않는다. */
-export const FOLLOWUP_MINUTES = 10;
+/** 확인 질문 회차 수. 시험 전체에 3회, 모든 학생이 같다 (충분히 답해도 일찍 끝내지 않는다). */
+export const FOLLOWUP_ROUNDS = 3;
+
+/** 확인 질문 한 회차의 답하는 시간 (합계 FOLLOWUP_ROUNDS × 이 값 = 15분). 질문을 만드는 동안은 넣지 않는다. 시간 연장은 붙지 않는다. */
+export const FOLLOWUP_ROUND_MINUTES = 5;
+
+/**
+ * 예전 확인 질문(11.25 전, 답안 칸마다 1개)의 답하는 시간. 예전 응시의 기록을 읽을 때와 예전 지시문(followup-v1·verdict-v1) 글에만 쓴다.
+ * 새 응시는 회차 구조다. DB도 회차 없는 확인 답 줄에는 이 값으로 막는다.
+ */
+export const LEGACY_FOLLOWUP_MINUTES = 10;
 
 /** 시험 AI 한 번의 시간 제한 (30초). 넘으면 실패로 처리한다. */
 export const AI_TIMEOUT_MS = 30_000;
+
+/**
+ * 확인 질문 한 회차를 만드는 한 번의 시간 제한. 시험 전체의 소문항·답안·AI 대화를 한 번에 읽어 30초보다 길게 둔다.
+ * 확인 질문 준비 경로(app/exam/followup/route.ts)의 maxDuration(60초) 안에 문장 나누기·DB 쓰기와 함께 끝나야 한다.
+ * 넘으면 그 회차는 공통 질문으로 낸다. 질문을 만드는 동안은 회차의 5분에 넣지 않는다.
+ */
+export const FOLLOWUP_ROUND_TIMEOUT_MS = 45_000;
 
 /**
  * 시험 AI 질문 하나가 답안 칸을 잡고 있는 최대 시간 (초). 같은 칸의 질문은 한 번에 하나만 Claude를 부른다 (보안 점검 1번).
@@ -56,9 +73,9 @@ export function attemptDeadline(startedAt: Date, durationMinutes: number, extens
   return new Date(startedAt.getTime() + durationMinutes * 60_000 + extensionTotalSeconds(extensionSeconds) * 1000);
 }
 
-/** 확인 질문 마감 = 확인 질문 시작 + 10분. 시작 전이면 null (이때는 확인 답변을 받지 않는다). */
-export function followupDeadline(followupStartedAt: Date | null): Date | null {
-  return followupStartedAt ? new Date(followupStartedAt.getTime() + FOLLOWUP_MINUTES * 60_000) : null;
+/** 확인 질문 회차 마감 = 그 회차 질문이 들어간 시각(followup_rounds.created_at) + 5분. */
+export function followupRoundDeadline(roundCreatedAt: Date): Date {
+  return new Date(roundCreatedAt.getTime() + FOLLOWUP_ROUND_MINUTES * 60_000);
 }
 
 /**

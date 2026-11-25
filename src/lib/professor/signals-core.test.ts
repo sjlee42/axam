@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { latestById, latestByKey } from "../latest";
-import { buildAnswerSignals, rosterSignals, segmentAnswer, tallyAttempt, type AnswerSignalSource } from "./signals-core";
+import {
+  buildAnswerSignals,
+  latestRoundsVerdict,
+  rosterSignals,
+  roundMismatchSentences,
+  segmentAnswer,
+  tallyAttempt,
+  type AnswerSignalSource,
+} from "./signals-core";
 
 const base = (over: Partial<AnswerSignalSource> = {}): AnswerSignalSource => ({
   sentences: [
@@ -119,5 +127,56 @@ describe("segmentAnswer", () => {
   it("문장이 원문과 맞지 않으면 null", () => {
     expect(segmentAnswer("가. 나.", [{ position: 1, body: "다." }])).toBeNull();
     expect(segmentAnswer("가. 남은 글", [{ position: 1, body: "가." }])).toBeNull();
+  });
+});
+
+describe("회차 응시 (시험 전체 3회)", () => {
+  const rounds = [
+    { round: 1, sentenceId: 11 },
+    { round: 2, sentenceId: 11 }, // 같은 문장을 두 번 인용
+    { round: 3, sentenceId: null }, // 공통 질문
+  ];
+
+  it("가장 최근 판정 줄을 쓰고, 어긋난 회차는 정렬한다. 판정 글이 네 값이 아니면 버린다", () => {
+    expect(
+      latestRoundsVerdict([
+        { id: 1, verdict: "match", reason: "옛 판정", mismatch_rounds: [] },
+        { id: 4, verdict: "partial", reason: "새 판정", mismatch_rounds: [3, 2] },
+        { id: 9, verdict: "좋음", reason: "잘못된 줄", mismatch_rounds: [] },
+      ]),
+    ).toEqual({ verdict: "partial", reason: "새 판정", mismatchRounds: [2, 3] });
+    expect(latestRoundsVerdict([])).toBeNull();
+  });
+
+  it("안 맞음 판정의 어긋난 회차가 인용한 문장만 물결 밑줄 대상이다 (일부 맞음·맞음·판정 없음이면 없다)", () => {
+    expect([...roundMismatchSentences(rounds, { verdict: "mismatch", reason: "", mismatchRounds: [2, 3] })]).toEqual([11]);
+    expect(roundMismatchSentences(rounds, { verdict: "partial", reason: "", mismatchRounds: [1, 2] }).size).toBe(0);
+    expect(roundMismatchSentences(rounds, { verdict: "match", reason: "", mismatchRounds: [1] }).size).toBe(0);
+    expect(roundMismatchSentences(rounds, null).size).toBe(0);
+  });
+
+  it("buildAnswerSignals: 회차 판정이 짚은 문장에 mismatch를 단다 (예전 칸 판정이 없어도)", () => {
+    const signals = buildAnswerSignals({
+      sentences: [
+        { id: 11, position: 1, body: "가.", isHumanPart: true },
+        { id: 12, position: 2, body: "나.", isHumanPart: false },
+      ],
+      highlights: [],
+      highlightsMade: true,
+      rubric: [],
+      aiTurnIds: [],
+      followup: null,
+      mismatchSentenceIds: new Set([11]),
+    });
+    expect(signals.sentences.map((s) => s.mismatch)).toEqual([true, false]);
+  });
+
+  it("학생 목록: 회차 응시는 판정 하나(없으면 unjudged), 예전 응시는 개수만 (rounds null)", () => {
+    const turns: { outcome: string; reported: boolean }[] = [];
+    expect(rosterSignals({ followups: [], rounds: [{ id: 2, verdict: "mismatch" }, { id: 5, verdict: "partial" }], turns }).rounds).toBe("partial");
+    expect(rosterSignals({ followups: [], rounds: [], turns }).rounds).toBe("unjudged");
+    const legacy = rosterSignals({ followups: [{ verdicts: [{ id: 1, verdict: "match" }] }], turns });
+    expect(legacy.rounds).toBeNull();
+    expect(legacy.verdicts).toMatchObject({ match: 1 });
   });
 });

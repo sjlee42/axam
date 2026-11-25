@@ -110,3 +110,97 @@ export function tallyVerdicts(verdicts: readonly Verdict[]): Record<Verdict, num
   for (const v of verdicts) out[v]++;
   return out;
 }
+
+// ── 시험 전체 3회 판정 (11.25) ─────────────────────────────────────────────────
+// 응시 하나에 한 번 (followup_rounds 3줄 → followup_attempt_verdicts 한 줄). 지시문은 verdict-prompt.ts VERDICT_ROUNDS_PROMPT_V2.
+//   * 모든 회차의 답이 비어 있으면 Claude를 부르지 않고 "답 없음"을 돌려준다 (어긋난 회차는 비어 있는 회차 전부).
+//   * 어긋난 회차는 넘긴 회차 번호 안에서만 받는다. match·no_answer에는 붙이지 않는다.
+
+export type RoundsVerdictInput = {
+  prompt: ExamAiPrompt;
+  language: ExamLanguage;
+  /** 소문항마다 제시문·발문과 제출한 답안 문장. no는 시험 전체에서 이어 붙인 번호(1부터). */
+  subquestions: { no: number; questionPosition: number; passage: string; prompt: string; sentences: { no: number; body: string }[] }[];
+  /** 회차 (오래된 것부터). quoteNo는 인용 문장 번호, 공통 질문이면 null. */
+  rounds: { round: number; subquestionNo: number; quoteNo: number | null; kind: FollowupKind; question: string; reply: string }[];
+};
+
+export type RoundsVerdictResult =
+  | { outcome: "judged"; verdict: Verdict; reason: string; mismatchRounds: number[] }
+  | { outcome: "failed"; failure: AiFailure };
+
+/** 모든 회차의 답이 비어 있을 때의 이유 한 줄 (Claude를 부르지 않는다). */
+export const EMPTY_ROUNDS_REASON = "모든 회차의 확인 답변이 비어 있다.";
+
+const ROUNDS_SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: { type: "string", enum: VERDICTS },
+    reason: { type: "string" },
+    mismatch_rounds: { type: "array", items: { type: "integer" } },
+  },
+  required: ["verdict", "reason", "mismatch_rounds"],
+  additionalProperties: false,
+};
+
+export async function judgeFollowupRounds(input: RoundsVerdictInput, scope: AiCallScope, deps: VerdictDeps): Promise<RoundsVerdictResult> {
+  if (input.rounds.length === 0) return { outcome: "failed", failure: "api_error" };
+  if (input.rounds.every((r) => r.reply.trim() === "")) {
+    return { outcome: "judged", verdict: "no_answer", reason: EMPTY_ROUNDS_REASON, mismatchRounds: [] };
+  }
+  const sentenceNos = new Set(input.subquestions.flatMap((s) => s.sentences.map((x) => x.no)));
+  if (input.rounds.some((r) => r.quoteNo !== null && !sentenceNos.has(r.quoteNo))) return { outcome: "failed", failure: "api_error" };
+
+  const result = await callStructured(deps.call, scope, {
+    prompt: input.prompt,
+    content: [{ type: "text", text: buildRoundsText(input) }],
+    schema: ROUNDS_SCHEMA,
+  });
+  if (!result.ok) return { outcome: "failed", failure: result.failure };
+  return parseRoundsOutput(result.value, input) ?? { outcome: "failed", failure: "api_error" };
+}
+
+function buildRoundsText(input: RoundsVerdictInput): string {
+  const out: string[] = ["<문항>", `학생 응시 언어: ${LANGUAGE_NAME[input.language]}`];
+  const seen = new Set<number>();
+  for (const s of input.subquestions) {
+    if (!seen.has(s.questionPosition)) {
+      seen.add(s.questionPosition);
+      out.push(`[문항 ${s.questionPosition}] 제시문:\n${s.passage}`);
+    }
+    out.push(`[소문항 ${s.no}] (문항 ${s.questionPosition}) 발문: ${s.prompt}`);
+  }
+  out.push("</문항>", "", "<답안_문장>");
+  for (const s of input.subquestions) {
+    out.push(`[소문항 ${s.no}]`);
+    if (s.sentences.length === 0) out.push("(빈 답안)");
+    for (const x of s.sentences) out.push(`[${x.no}] ${roundsGuard(x.body)}`);
+  }
+  out.push("</답안_문장>", "", "<확인_문답>");
+  for (const r of input.rounds) {
+    out.push(
+      `회차 ${r.round} · 소문항 ${r.subquestionNo} · 인용 문장 번호 ${r.quoteNo ?? "없음"}`,
+      `질문 (유형 ${r.kind}): ${roundsGuard(r.question)}`,
+      `답변: ${r.reply.trim() ? roundsGuard(r.reply) : "(비어 있음)"}`,
+      "",
+    );
+  }
+  out.push("</확인_문답>");
+  return out.join("\n");
+}
+
+const ROUNDS_TAGS = ["문항", "답안_문장", "확인_문답"] as const;
+const roundsGuard = (text: string) => guardTags(text, ROUNDS_TAGS);
+
+function parseRoundsOutput(o: Record<string, unknown>, input: RoundsVerdictInput): RoundsVerdictResult | null {
+  if (typeof o.verdict !== "string" || !(VERDICTS as readonly string[]).includes(o.verdict) || typeof o.reason !== "string" || !Array.isArray(o.mismatch_rounds)) {
+    return null;
+  }
+  const verdict = o.verdict as Verdict;
+  const reason = o.reason.replace(/\s*\n\s*/g, " ").trim();
+  if (!reason) return null;
+  const known = new Set(input.rounds.map((r) => r.round));
+  const rounds = [...new Set((o.mismatch_rounds as unknown[]).filter((n): n is number => typeof n === "number" && known.has(n)))].sort((a, b) => a - b);
+  // 맞음·답 없음에는 어긋난 회차가 없다
+  return { outcome: "judged", verdict, reason, mismatchRounds: verdict === "partial" || verdict === "mismatch" ? rounds : [] };
+}

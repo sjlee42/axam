@@ -5,8 +5,8 @@ import { createAfterExamRepo } from "../../after-exam-repo";
 import { createClaudeCall } from "../../ai/server";
 import { classifySentences } from "../../exam-ai/highlight";
 import { CURRENT_HIGHLIGHT_PROMPT } from "../../exam-ai/highlight-prompt";
-import { judgeFollowupAnswer } from "../../exam-ai/verdict";
-import { CURRENT_VERDICT_PROMPT } from "../../exam-ai/verdict-prompt";
+import { judgeFollowupAnswer, judgeFollowupRounds } from "../../exam-ai/verdict";
+import { CURRENT_VERDICT_PROMPT, CURRENT_VERDICT_ROUNDS_PROMPT } from "../../exam-ai/verdict-prompt";
 import { createAdminClient } from "../../supabase/admin";
 import { must } from "../../supabase/must";
 import { runAfterExamCore, type AfterExamRunResult } from "../after-exam-run-core";
@@ -23,8 +23,9 @@ export async function runAfterExam(input: { examId: unknown }): Promise<AfterExa
   const call = createClaudeCall(admin);
   const repo = createAfterExamRepo(admin);
   const deps = {
-    prompts: { verdict: CURRENT_VERDICT_PROMPT, highlight: CURRENT_HIGHLIGHT_PROMPT },
+    prompts: { verdict: CURRENT_VERDICT_PROMPT, verdictRounds: CURRENT_VERDICT_ROUNDS_PROMPT, highlight: CURRENT_HIGHLIGHT_PROMPT },
     judge: (inp: Parameters<typeof judgeFollowupAnswer>[0], scope: Parameters<typeof judgeFollowupAnswer>[1]) => judgeFollowupAnswer(inp, scope, { call }),
+    judgeRounds: (inp: Parameters<typeof judgeFollowupRounds>[0], scope: Parameters<typeof judgeFollowupRounds>[1]) => judgeFollowupRounds(inp, scope, { call }),
     classify: (inp: Parameters<typeof classifySentences>[0], scope: Parameters<typeof classifySentences>[1]) => classifySentences(inp, scope, { call }),
   };
 

@@ -171,6 +171,28 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
           )}
         </div>
       )}
+      {sentence.mismatch &&
+        clues.mismatchRounds
+          .filter((r) => r.sentencePosition === sentence.position)
+          .map((r) => (
+            <div key={r.round} className="flex flex-col gap-1 rounded border border-red-200 bg-red-50/50 p-2">
+              <p className="text-xs font-medium text-red-800">
+                {profText.hlMismatchTitle} · {profText.followupRoundLabel(r.round)}
+              </p>
+              <p>{r.question}</p>
+              <p className="whitespace-pre-wrap rounded bg-white p-2">
+                <span className="mr-2 text-xs text-zinc-600">{profText.followupAnswer}</span>
+                {r.answer || <span className="text-zinc-600">{profText.noFollowupAnswer}</span>}
+              </p>
+              <p className="text-zinc-700">
+                <span className="mr-2 text-xs text-zinc-600">{profText.verdictTitle}</span>
+                {r.reason}
+              </p>
+              <a href="#followup-rounds" className="self-start text-xs font-medium text-brand-700 underline underline-offset-2">
+                {profText.followupRoundsJump}
+              </a>
+            </div>
+          ))}
     </section>
   );
 }
@@ -181,11 +203,14 @@ export function DirectAskPanel({
   reasons,
   asks,
   enabled,
+  hints = {},
 }: {
   attemptId: number;
   reasons: DirectAskReason[];
   asks: DirectAsk[];
   enabled: boolean;
+  /** 이유 옆에 붙이는 참고 한 줄 (예: 회차 응시의 확인 답 일치가 안 맞음·일부 맞음일 때). 체크는 교수가 한다. */
+  hints?: Partial<Record<DirectAskReason, string>>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const { pending, message, run } = useAction();
@@ -214,6 +239,7 @@ export function DirectAskPanel({
                 />
                 {label}
               </label>
+              {!ask && hints[reason] && <p className="pl-6 text-xs text-red-800">{hints[reason]}</p>}
               {ask && ask.result !== null && <p className="pl-6 text-zinc-700">{profText.directAskResult(ask.result)}</p>}
               {ask && ask.result === null && enabled && (
                 <div className="flex flex-wrap gap-2 pl-6">

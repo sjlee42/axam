@@ -16,6 +16,7 @@ import { ExamHeader } from "../../exam-header";
 import { SimpleOutline, type OutlineItem } from "../../outline";
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../parts";
 import { profText } from "../../text";
+import { VerdictBadge } from "../../verdict-badge";
 import { AfterExam } from "./after-exam";
 import { ExamCode } from "./exam-code";
 import { SETUP_ANCHORS } from "./setup/setup-anchors";
@@ -171,8 +172,16 @@ function Students({
                   </td>
                   <td>{a.answers > 0 ? `${a.scored} / ${a.answers}` : "—"}</td>
                   <td className="text-xs">
-                    {profText.verdictTally(a.signals.verdicts)}
-                    {a.signals.verdicts.unjudged > 0 && <span className="text-zinc-500"> · {profText.verdictUnjudged(a.signals.verdicts.unjudged)}</span>}
+                    {a.signals.rounds === "unjudged" ? (
+                      <span className="text-zinc-600">{profText.rosterRoundsUnjudged}</span>
+                    ) : a.signals.rounds ? (
+                      <VerdictBadge verdict={a.signals.rounds} />
+                    ) : (
+                      <>
+                        {profText.verdictTally(a.signals.verdicts)}
+                        {a.signals.verdicts.unjudged > 0 && <span className="text-zinc-600"> · {profText.verdictUnjudged(a.signals.verdicts.unjudged)}</span>}
+                      </>
+                    )}
                   </td>
                   <td>{a.signals.refused}</td>
                   <td>{a.signals.reported}</td>
