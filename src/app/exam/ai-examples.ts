@@ -8,14 +8,14 @@ const MAX_EXAMPLES = 3;
 
 /**
  * 예시 질문: 그 소문항 묶음의 '해도 되는 것'(규칙표 문구) 중 아는 항목만 질문 틀로 바꾼다. 빈자리(○○)는 학생이 채운다.
- * 강의자료가 없으면 '자료 어디에 있어?'는 답할 수 없으니 넣지 않는다. 모르는 항목은 건너뛴다 (규칙표가 바뀌어도 깨지지 않게).
+ * '근거 자료 위치 안내'는 예시를 만들지 않는다: 학생이 위치를 묻는 일이 아니라 AI가 답마다 '파일 · 쪽'을 붙이는 기능이다 (11.25 사용자 결정).
+ * 모르는 항목은 건너뛴다 (규칙표가 바뀌어도 깨지지 않게).
  */
-export function exampleQuestions(allowed: string[], hasMaterials: boolean, text: Text): string[] {
+export function exampleQuestions(allowed: string[], text: Text): string[] {
   const term = text.aiExampleTerm;
   const out: string[] = [];
   for (const item of allowed) {
     if (item.startsWith("개념의 정의")) out.push(text.aiExamples.concept(term));
-    else if (item.startsWith("근거 자료 위치") && hasMaterials) out.push(text.aiExamples.location(term));
     else if (item.startsWith("제시문과 관계없는 일반 예시")) out.push(text.aiExamples.general(term));
     else if (item.startsWith("아이디어 여러 개 나열")) out.push(text.aiExamples.ideas(term));
   }

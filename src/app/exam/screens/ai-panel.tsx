@@ -152,7 +152,7 @@ export function AiPanel(props: {
           <AiAskForm
             question={question}
             setQuestion={setQuestion}
-            examples={exampleQuestions(scope.allowed, materials.length > 0, text)}
+            examples={exampleQuestions(scope.allowed, text)}
             pending={pending}
             canAsk={canAsk}
             onAsk={() => void ask()}

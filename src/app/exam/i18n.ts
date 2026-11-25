@@ -122,7 +122,6 @@ const ko = {
   aiExampleTerm: "○○",
   aiExamples: {
     concept: (x: string) => `${x}의 뜻을 설명해 줘`,
-    location: (x: string) => `${x}는 강의자료 어디에 있어?`,
     general: (x: string) => `${x}의 일반적인 예를 들어 줘`,
     ideas: (x: string) => `${x}에 대한 아이디어를 여러 개 나열해 줘`,
   },
@@ -250,7 +249,6 @@ const en: Dict = {
   aiExampleTerm: "[term]",
   aiExamples: {
     concept: (x) => `Explain what ${x} means`,
-    location: (x) => `Where is ${x} in the course materials?`,
     general: (x) => `Give a general example of ${x}`,
     ideas: (x) => `List several ideas about ${x}`,
   },
@@ -373,7 +371,6 @@ const zh: Dict = {
   aiExampleTerm: "○○",
   aiExamples: {
     concept: (x) => `请解释${x}的意思`,
-    location: (x) => `${x}在课程资料的哪里？`,
     general: (x) => `请举一个${x}的一般例子`,
     ideas: (x) => `请列出几个关于${x}的想法`,
   },
