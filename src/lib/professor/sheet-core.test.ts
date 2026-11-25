@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSheetQuestions, sumPoints, type SheetSource } from "./sheet-core";
+import { buildSheetQuestions, minutesSinceStart, sumPoints, type SheetSource } from "./sheet-core";
 
 const source: SheetSource = {
   questions: [
@@ -73,5 +73,18 @@ describe("sumPoints", () => {
     expect(sumPoints([0.7, 0.1])).toBe(0.8);
     expect(sumPoints([0.3, 0.6])).toBe(0.9);
     expect(sumPoints([])).toBe(0);
+  });
+});
+
+describe("minutesSinceStart", () => {
+  const start = "2026-11-25T06:00:00Z";
+  it("시작부터 지난 분을 내림으로", () => {
+    expect(minutesSinceStart(start, "2026-11-25T06:21:59Z")).toBe(21);
+    expect(minutesSinceStart(start, "2026-11-25T06:00:30Z")).toBe(0);
+  });
+  it("시작보다 이른 시각은 0, 시작 시각이 없거나 읽을 수 없으면 null", () => {
+    expect(minutesSinceStart(start, "2026-11-25T05:59:00Z")).toBe(0);
+    expect(minutesSinceStart(null, "2026-11-25T06:10:00Z")).toBeNull();
+    expect(minutesSinceStart(start, "없음")).toBeNull();
   });
 });

@@ -594,7 +594,9 @@ describe("소문항 순서대로 풀기", () => {
         [11, "open", "1(가)"],
         [12, "upcoming", ""],
       ]);
-      expect(q1.subquestions[1]).toMatchObject({ latestBody: "", turns: [], aiQuestionsLeft: 0, aiScope: { enabled: false, allowed: [], forbidden: [] } });
+      expect(q1.subquestions[1]).toMatchObject({ latestBody: "", turns: [], charLimit: 0 });
+      // AI 범위(묶음 규칙)와 질문 횟수는 문제 내용이 아니라 보낸다: 시작 전 안내가 소문항마다 보여 준다
+      expect(q1.subquestions[1]).toMatchObject({ aiQuestionsLeft: 3, aiScope: { enabled: true, allowed: ["개념"], forbidden: ["적용"] } });
       expect(q2.passage).toBe("");
       expect(q2.subquestions.every((s) => s.state === "upcoming" && s.prompt === "")).toBe(true);
       expect(JSON.stringify(view)).not.toContain("표"); // 2(나)의 표는 어디에도 실리지 않는다

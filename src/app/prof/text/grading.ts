@@ -2,8 +2,8 @@ import { ATTEMPT_NOT_FOUND, EXAM_NOT_FOUND, failTexts, NOT_LOGGED_IN, SAVE_FAILE
 
 /** 답안지: 점수, 하이라이트, 단서, 확인 답 일치, 직접 물어볼 학생. */
 export const gradingText = {
-  /** 소문항 순서대로 풀기에서 학생이 [이 소문항 내기]를 누른 시각. */
-  lockedAt: (time: string) => `낸 시각 ${time}`,
+  /** 소문항 순서대로 풀기에서 학생이 [이 소문항 내기]를 누른 때 (시작 후 분). 시작 시각을 모르면 "낸 시각"만. */
+  lockedAt: (minutes: number | null) => (minutes === null ? "낸 시각" : `낸 시각 · 시작 후 ${minutes}분`),
   scoreLabel: (max: number) => `점수 (0 ~ ${max})`,
   memoLabel: "메모",
   saveScore: "점수 저장",

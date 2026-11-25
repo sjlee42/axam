@@ -27,6 +27,8 @@ export type AnswerSheet = {
     language: ExamLanguage | null;
     translationCheckMissed: boolean;
     highlightsExcluded: boolean;
+    /** 응시 시작 시각 (attempts.started_at). 교수 화면 시각을 '시작 후 n분'으로 적는 기준. 시작 안 했으면 null. */
+    startedAt: string | null;
   };
   /**
    * 하이라이트 준비 (grading-core). pending: 그 시험에서 준비 안 된 완료 응시 수 (0이 아니면 채점을 시작하지 않는다).
@@ -49,7 +51,7 @@ export type AnswerSheet = {
 type HighlightsGate = { pending: number; mineReady: boolean };
 
 const SHEET_ATTEMPT_SELECT =
-  "id, pseudonym, status, language, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status), direct_asks (reason, result, result_at)" as const;
+  "id, pseudonym, status, language, started_at, translation_check_missed_at, highlights_excluded_at, exams!inner (id, title, status), direct_asks (reason, result, result_at)" as const;
 
 /** 응시 한 장의 답안지: 문항·채점 기준, 제출한 글(원문), 점수와 이력. 안 보이는 응시이거나 다른 시험의 응시면 null. */
 export async function getAnswerSheet(professor: Professor, examId: number, attemptId: number): Promise<AnswerSheet | null> {
@@ -74,6 +76,7 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
       language: attempt.language,
       translationCheckMissed: attempt.translation_check_missed_at !== null,
       highlightsExcluded: attempt.highlights_excluded_at !== null,
+      startedAt: attempt.started_at,
     },
     highlightsGate,
     questions: buildSheetQuestions(sheetSource(questionRows, answerRows, bodies)),

@@ -6,6 +6,7 @@ import { PassageMarkdown } from "@/app/passage-markdown";
 import { directAskReasons } from "@/lib/professor/direct-ask-core";
 import { canGrade } from "@/lib/professor/grading-core";
 import { getAnswerSheet } from "@/lib/professor/read/answer-sheet";
+import { minutesSinceStart } from "@/lib/professor/sheet-core";
 import type { SheetClues } from "@/lib/professor/read/answer-sheet-clues";
 import { segmentAnswer } from "@/lib/professor/signals-core";
 
@@ -16,7 +17,7 @@ import { GradingSession, ScoreForm } from "./score-form";
 import { AnswerWithSignals, DirectAskPanel } from "./signals";
 import { SentencePairs, TranslateAttemptButton } from "./translation";
 
-/** 소문항을 낸 시각 (순서대로 풀기). 시험 하나 안이라 시·분·초만. */
+/** 소문항을 낸 시계 시각 (순서대로 풀기). 화면에는 '시작 후 n분'을 적고 시계 시각은 title로만 보인다. */
 const lockedTime = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** [번역 만들기]가 답안 칸마다 번역을 기다린다 (Claude 30초, 실패하면 한 번 더). */
@@ -98,17 +99,24 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                 <article key={s.subquestionId} className="flex flex-col gap-4 card">
                   <div className="flex flex-col gap-1">
                     <h3>{profText.subquestion(s.position)}</h3>
-                    <PassageMarkdown text={s.prompt} className="text-sm text-zinc-700" />
+                    <PassageMarkdown text={s.prompt} className="text-[0.9375rem] leading-7 text-zinc-700" />
                   </div>
                   <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
                     <div className="flex flex-col gap-2">
                       <div className="flex items-baseline justify-between text-sm">
                         <span className="font-medium text-zinc-600">{profText.answerTitle}</span>
-                        {s.answer?.lockedAt && <span className="text-xs text-zinc-500">{profText.lockedAt(lockedTime.format(new Date(s.answer.lockedAt)))}</span>}
+                        {/* 오른쪽은 한 덩어리: '낸 시각 · 시작 후 21분 · 194 / 300자'. 분량을 넘으면 그 부분만 빨강 */}
                         {s.answer && (
-                          <span className={s.overLimit ? "text-red-700" : "text-zinc-500"}>
-                            {profText.charCount([...s.answer.body].length, s.charLimit)}
-                            {s.overLimit && ` · ${profText.overLimit(s.charLimit)}`}
+                          <span className="text-xs text-zinc-600 tabular-nums">
+                            {s.answer.lockedAt && (
+                              <span title={lockedTime.format(new Date(s.answer.lockedAt))}>
+                                {profText.lockedAt(minutesSinceStart(attempt.startedAt, s.answer.lockedAt))} ·{" "}
+                              </span>
+                            )}
+                            <span className={s.overLimit ? "text-red-700" : undefined}>
+                              {profText.charCount([...s.answer.body].length, s.charLimit)}
+                              {s.overLimit && ` · ${profText.overLimit(s.charLimit)}`}
+                            </span>
                           </span>
                         )}
                       </div>

@@ -62,3 +62,14 @@ export function buildSheetQuestions(source: SheetSource): SheetQuestion[] {
     }),
   }));
 }
+
+/**
+ * 교수 화면의 시각 표기: 응시 시작(attempts.started_at)부터 지난 분, 내림. 시작 전 시각이면 0.
+ * 시작 시각이 없으면(시작 안 한 응시) null. 시계 시각은 title로만 보인다.
+ */
+export function minutesSinceStart(startedAt: string | null, at: string): number | null {
+  if (!startedAt) return null;
+  const ms = Date.parse(at) - Date.parse(startedAt);
+  if (!Number.isFinite(ms)) return null;
+  return Math.max(0, Math.floor(ms / 60_000));
+}

@@ -247,12 +247,12 @@
     @apply max-w-full overflow-x-auto;
   }
   .passage-md-table table {
-    @apply border-collapse text-left text-sm;
+    @apply border-collapse text-left text-sm leading-6 tabular-nums;
   }
   .passage-md-table :where(th, td) {
-    @apply border border-zinc-200 px-3 py-1.5 align-top;
+    @apply border border-zinc-200 px-3 py-2 align-top;
   }
   .passage-md-table th {
-    @apply bg-zinc-50 font-medium;
+    @apply bg-zinc-100 font-semibold text-ink;
   }
 }

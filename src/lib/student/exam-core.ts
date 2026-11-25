@@ -106,7 +106,10 @@ export type StudentExamView = {
     subquestions: {
       subquestionId: number;
       position: number;
-      /** open: 쓰는 중, submitted: 내서 읽기만, upcoming: 아직 안 열림 (지시문·글·대화가 비어 온다). 꺼진 시험은 모두 open. */
+      /**
+       * open: 쓰는 중, submitted: 내서 읽기만, upcoming: 아직 안 열림. 꺼진 시험은 모두 open.
+       * upcoming은 지시문·글·대화가 비어 온다. AI 범위(묶음 규칙)와 질문 횟수는 문제 내용이 아니라서 보낸다 (시작 전 안내가 소문항마다 보여 준다).
+       */
       state: SubquestionState;
       prompt: string;
       charLimit: number;
@@ -261,23 +264,28 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
       passage: q.subquestions.some((s) => stateOf(s.id) !== "upcoming") ? pick(q.passage, q.passageTr) : "",
       subquestions: q.subquestions.map((s) => {
         const state = stateOf(s.id);
-        if (state === "upcoming") return upcomingSubquestion(s);
         const a = answers.get(s.id);
         const enabled = s.bundle !== null && s.bundle !== "A";
         const rules = s.bundle ? content.rules[s.bundle] : null;
+        const aiScope = {
+          enabled,
+          allowed: enabled && rules ? rules.allowed : [],
+          forbidden: enabled && rules ? rules.forbidden : [],
+          translatedGuide: isForeignLanguage(lang) ? (s.scopeGuideTr[lang] ?? null) : null,
+        };
+        const aiQuestionsLeft = enabled ? Math.max(0, s.aiQuestionLimit - countAnswered(a?.turns ?? [])) : 0;
+        // 아직 안 열린 소문항: 지시문·분량·글·대화는 보내지 않는다
+        if (state === "upcoming") {
+          return { subquestionId: s.id, position: s.position, state, prompt: "", charLimit: 0, aiScope, aiQuestionsLeft, latestBody: "", turns: [] };
+        }
         return {
           subquestionId: s.id,
           position: s.position,
           state,
           prompt: pick(s.prompt, s.promptTr),
           charLimit: s.charLimit,
-          aiScope: {
-            enabled,
-            allowed: enabled && rules ? rules.allowed : [],
-            forbidden: enabled && rules ? rules.forbidden : [],
-            translatedGuide: isForeignLanguage(lang) ? (s.scopeGuideTr[lang] ?? null) : null,
-          },
-          aiQuestionsLeft: enabled ? Math.max(0, s.aiQuestionLimit - countAnswered(a?.turns ?? [])) : 0,
+          aiScope,
+          aiQuestionsLeft,
           latestBody: a?.latestBody ?? "",
           turns: a?.turns ?? [],
         };
@@ -288,17 +296,3 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
   };
 }
 
-/** 아직 열리지 않은 소문항: 번호만 보낸다. 지시문·분량·AI 범위·글·대화는 비운다. */
-function upcomingSubquestion(s: { id: number; position: number }): StudentExamView["questions"][number]["subquestions"][number] {
-  return {
-    subquestionId: s.id,
-    position: s.position,
-    state: "upcoming",
-    prompt: "",
-    charLimit: 0,
-    aiScope: { enabled: false, allowed: [], forbidden: [], translatedGuide: null },
-    aiQuestionsLeft: 0,
-    latestBody: "",
-    turns: [],
-  };
-}
