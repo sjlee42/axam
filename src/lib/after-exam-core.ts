@@ -151,6 +151,7 @@ export async function processAttemptCore(attemptId: number, repo: AfterExamRepo,
       return {
         no: i + 1,
         questionPosition: a.questionPosition,
+        position: a.position,
         passage: a.passage,
         prompt: a.subquestionPrompt,
         sentences: [...a.sentences].sort((x, y) => x.position - y.position).map((x) => {

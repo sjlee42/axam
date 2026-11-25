@@ -137,8 +137,8 @@ describe("3회 전체 판정 (회차 응시)", () => {
     prompt: PROMPT,
     language: "ko",
     subquestions: [
-      { no: 1, questionPosition: 1, passage: "제시문", prompt: "정의하시오.", sentences: [{ no: 1, body: "정의 문장." }] },
-      { no: 2, questionPosition: 1, passage: "제시문", prompt: "적용하시오.", sentences: [{ no: 2, body: "적용 문장." }] },
+      { no: 1, questionPosition: 1, position: 1, passage: "제시문", prompt: "정의하시오.", sentences: [{ no: 1, body: "정의 문장." }] },
+      { no: 2, questionPosition: 1, position: 2, passage: "제시문", prompt: "적용하시오.", sentences: [{ no: 2, body: "적용 문장." }] },
     ],
     rounds: [
       { round: 1, subquestionNo: 2, quoteNo: 2, kind: "reason", question: "왜 그런가?", reply: "보상이 성과에 붙어서." },
@@ -153,9 +153,11 @@ describe("3회 전체 판정 (회차 응시)", () => {
     await judgeFollowupRounds(rounds(), SCOPE, { call: f.call });
     expect(f.call).toHaveBeenCalledOnce();
     const text = userText(f.req());
-    expect(text).toContain("회차 1 · 소문항 2 · 인용 문장 번호 2");
-    expect(text).toContain("회차 2 · 소문항 2 · 인용 문장 번호 2");
-    expect(text).toContain("회차 3 · 소문항 1 · 인용 문장 번호 없음");
+    // 소문항은 교수 화면과 같은 이름으로 보낸다
+    expect(text).toContain("회차 1 · 문항 1 · 소문항 2 · 인용 문장 번호 2");
+    expect(text).toContain("회차 2 · 문항 1 · 소문항 2 · 인용 문장 번호 2");
+    expect(text).toContain("회차 3 · 문항 1 · 소문항 1 · 인용 문장 번호 없음");
+    expect(text).toContain("[문항 1 · 소문항 2] 발문: 적용하시오.");
     expect(text).toContain("답변: (비어 있음)");
   });
 
@@ -175,6 +177,14 @@ describe("3회 전체 판정 (회차 응시)", () => {
     empty.rounds = empty.rounds.map((r) => ({ ...r, reply: "  " }));
     expect(await judgeFollowupRounds(empty, SCOPE, { call: f.call })).toEqual({ outcome: "judged", verdict: "no_answer", reason: EMPTY_ROUNDS_REASON, mismatchRounds: [] });
     expect(f.call).not.toHaveBeenCalled();
+  });
+
+  it("이유에 답안 문장 번호가 남으면 실패 (다시 판정한다). 회차·소문항 이름은 괜찮다", async () => {
+    for (const reason of ["3회차 답이 답안 7번의 정의와 반대다.", "1회차가 문장 3과 어긋난다.", "2회차가 7번 문장과 다르다.", "2회차가 [4]와 다르다.", "인용 문장 번호 2와 다르다."]) {
+      expect((await judgeFollowupRounds(rounds(), SCOPE, { call: fake(reply({ verdict: "mismatch", reason, mismatch_rounds: [1] })).call })).outcome).toBe("failed");
+    }
+    const okReason = "3회차 답이 문항 2 · 소문항 2 답안의 탄력성 정의와 반대로 쓴다.";
+    expect(await judgeFollowupRounds(rounds(), SCOPE, { call: fake(reply({ verdict: "mismatch", reason: okReason, mismatch_rounds: [3] })).call })).toMatchObject({ outcome: "judged", reason: okReason });
   });
 
   it("인용 문장 번호가 답안에 없거나, 답 모양이 틀리면 실패", async () => {

@@ -113,14 +113,16 @@ export function tallyVerdicts(verdicts: readonly Verdict[]): Record<Verdict, num
 
 // ── 시험 전체 3회 판정 (11.25) ─────────────────────────────────────────────────
 // 응시 하나에 한 번 (followup_rounds 3줄 → followup_attempt_verdicts 한 줄). 지시문은 verdict-prompt.ts VERDICT_ROUNDS_PROMPT_V2.
+//   * 소문항은 교수 화면과 같은 이름("문항 1 · 소문항 2")으로 보낸다. 답안 문장 번호([7])는 Claude가 인용 위치를 맞추는 데만 쓰고,
+//     교수 화면에는 없으므로 이유(reason)에 "답안 7번"·"문장 7"처럼 남으면 실패로 돌려 다시 판정한다.
 //   * 모든 회차의 답이 비어 있으면 Claude를 부르지 않고 "답 없음"을 돌려준다 (어긋난 회차는 비어 있는 회차 전부).
 //   * 어긋난 회차는 넘긴 회차 번호 안에서만 받는다. match·no_answer에는 붙이지 않는다.
 
 export type RoundsVerdictInput = {
   prompt: ExamAiPrompt;
   language: ExamLanguage;
-  /** 소문항마다 제시문·발문과 제출한 답안 문장. no는 시험 전체에서 이어 붙인 번호(1부터). */
-  subquestions: { no: number; questionPosition: number; passage: string; prompt: string; sentences: { no: number; body: string }[] }[];
+  /** 소문항마다 제시문·발문과 제출한 답안 문장. no는 시험 전체에서 이어 붙인 번호(1부터), position은 문항 안의 소문항 순서(화면 이름). */
+  subquestions: { no: number; questionPosition: number; position: number; passage: string; prompt: string; sentences: { no: number; body: string }[] }[];
   /** 회차 (오래된 것부터). quoteNo는 인용 문장 번호, 공통 질문이면 null. */
   rounds: { round: number; subquestionNo: number; quoteNo: number | null; kind: FollowupKind; question: string; reply: string }[];
 };
@@ -160,26 +162,34 @@ export async function judgeFollowupRounds(input: RoundsVerdictInput, scope: AiCa
   return parseRoundsOutput(result.value, input) ?? { outcome: "failed", failure: "api_error" };
 }
 
+/** 교수 화면의 소문항 이름. */
+const subName = (s: { questionPosition: number; position: number }) => `문항 ${s.questionPosition} · 소문항 ${s.position}`;
+
+/** 이유에 남으면 안 되는 답안 문장 번호 꼴: "답안 7번", "문장 7", "7번 문장", "[7]". "문항 1 · 소문항 2", "2회차"는 걸리지 않는다. */
+const SENTENCE_NO = /답안\s*\d+\s*번|문장\s*(번호\s*)?\[?\d|\d+\s*번(째)?\s*문장|\[\d+\]/;
+export const hasSentenceNo = (reason: string) => SENTENCE_NO.test(reason);
+
 function buildRoundsText(input: RoundsVerdictInput): string {
   const out: string[] = ["<문항>", `학생 응시 언어: ${LANGUAGE_NAME[input.language]}`];
+  const nameOf = new Map(input.subquestions.map((s) => [s.no, subName(s)]));
   const seen = new Set<number>();
   for (const s of input.subquestions) {
     if (!seen.has(s.questionPosition)) {
       seen.add(s.questionPosition);
       out.push(`[문항 ${s.questionPosition}] 제시문:\n${s.passage}`);
     }
-    out.push(`[소문항 ${s.no}] (문항 ${s.questionPosition}) 발문: ${s.prompt}`);
+    out.push(`[${subName(s)}] 발문: ${s.prompt}`);
   }
   out.push("</문항>", "", "<답안_문장>");
   for (const s of input.subquestions) {
-    out.push(`[소문항 ${s.no}]`);
+    out.push(`[${subName(s)}]`);
     if (s.sentences.length === 0) out.push("(빈 답안)");
     for (const x of s.sentences) out.push(`[${x.no}] ${roundsGuard(x.body)}`);
   }
   out.push("</답안_문장>", "", "<확인_문답>");
   for (const r of input.rounds) {
     out.push(
-      `회차 ${r.round} · 소문항 ${r.subquestionNo} · 인용 문장 번호 ${r.quoteNo ?? "없음"}`,
+      `회차 ${r.round} · ${nameOf.get(r.subquestionNo) ?? "소문항 없음"} · 인용 문장 번호 ${r.quoteNo ?? "없음"}`,
       `질문 (유형 ${r.kind}): ${roundsGuard(r.question)}`,
       `답변: ${r.reply.trim() ? roundsGuard(r.reply) : "(비어 있음)"}`,
       "",
@@ -198,7 +208,7 @@ function parseRoundsOutput(o: Record<string, unknown>, input: RoundsVerdictInput
   }
   const verdict = o.verdict as Verdict;
   const reason = o.reason.replace(/\s*\n\s*/g, " ").trim();
-  if (!reason) return null;
+  if (!reason || hasSentenceNo(reason)) return null;
   const known = new Set(input.rounds.map((r) => r.round));
   const rounds = [...new Set((o.mismatch_rounds as unknown[]).filter((n): n is number => typeof n === "number" && known.has(n)))].sort((a, b) => a - b);
   // 맞음·답 없음에는 어긋난 회차가 없다
