@@ -21,7 +21,7 @@ const ko = {
   followupNotice:
     "제출하면 소문항마다 확인 질문 1개에 10분 동안 답합니다. 이때는 AI를 쓸 수 없습니다. 확인 질문 답만으로 점수가 바뀌지 않습니다. 교수가 내 답안과 함께 보고, 더 확인하고 싶으면 따로 묻습니다.",
   refusalNotice:
-    "거절된 질문은 질문 횟수에 들어가지 않습니다. 다만 같은 내용을 표현만 바꿔 계속 물으면 우회 시도로 보일 수 있고, 교수도 거절된 횟수를 봅니다.",
+    "거절된 질문은 질문 횟수에 들어가지 않습니다. 거절되면 이유와 물어도 되는 예가 함께 나옵니다. 교수님은 질문과 거절 기록을 함께 봅니다.",
   translationCheckNotice: "한국어가 아닌 언어로 응시하면, 확인 질문이 끝난 뒤 번역 확인(뜻 메모)을 거칩니다.",
   startButton: "확인했습니다. 시작",
   remaining: "남은 시간",
@@ -37,7 +37,7 @@ const ko = {
   aiAskPlaceholder: "이 소문항의 AI 범위 안에서 물어보세요.",
   aiAskButton: "묻기",
   aiAsking: "시험 AI가 답하는 중…",
-  aiLeft: (n: number) => `남은 질문 ${n}회`,
+  aiLeft: (n: number, total: number) => `남은 질문 ${n} / ${total}`,
   aiYou: "나",
   aiName: "시험 AI",
   aiCited: (pages: string) => `강의자료 ${pages}`,
@@ -110,6 +110,23 @@ const ko = {
   lockFailed: "내지 못했습니다. 다시 눌러 주세요.",
   lockLastNote: "마지막 소문항입니다. 내면 시험 답안이 모두 제출되고 확인 질문으로 넘어갑니다.",
   subquestionClosed: "이 소문항은 지금 쓸 수 없습니다. 화면을 다시 불러옵니다.",
+  barSaved: (time: string) => `저장됨 ${time}`,
+  barSaveFailed: "저장 못 함 — 다시 시도 중",
+  fiveMinutesLeft: "5분 남았습니다",
+  unopenedLeft: (n: number) => `안 연 소문항 ${n}개`,
+  aiWaiting: "답을 만드는 중… 보통 5~10초",
+  aiSlowFailed: "30초가 넘도록 답이 오지 않았습니다. 이 질문은 횟수에 들어가지 않습니다. 다시 물어 주세요.",
+  aiFailedLabel: "실패",
+  aiExamplesLabel: "예시 질문",
+  /** 예시 질문의 빈자리. 누르면 입력칸에 채우고 이 부분을 골라 두어 바로 고쳐 쓰게 한다. */
+  aiExampleTerm: "○○",
+  aiExamples: {
+    concept: (x: string) => `${x}의 뜻을 설명해 줘`,
+    location: (x: string) => `${x}는 강의자료 어디에 있어?`,
+    general: (x: string) => `${x}의 일반적인 예를 들어 줘`,
+    ideas: (x: string) => `${x}에 대한 아이디어를 여러 개 나열해 줘`,
+  },
+  aiCanAsk: (items: string) => `이 소문항에서 물을 수 있는 것: ${items}`,
 };
 
 type Dict = typeof ko;
@@ -132,7 +149,7 @@ const en: Dict = {
   followupNotice:
     "After you submit, you will answer one follow-up question per question within 10 minutes, without AI. Your follow-up answers alone do not change your score. The professor reads them together with your answer and asks you separately if more checking is needed.",
   refusalNotice:
-    "Refused questions do not count toward your limit. However, asking the same thing again in different words may look like an attempt to get around the rules, and the professor can see how many questions were refused.",
+    "Declined questions do not count toward your limit. When a question is declined, you see the reason and an example of what you can ask. Your professor sees your questions and the declined ones together.",
   translationCheckNotice:
     "If you take the exam in a language other than Korean, you will do a translation check (meaning notes) after the follow-up questions.",
   startButton: "I understand. Start",
@@ -149,7 +166,7 @@ const en: Dict = {
   aiAskPlaceholder: "Ask within the AI scope for this subquestion.",
   aiAskButton: "Ask",
   aiAsking: "The exam AI is answering…",
-  aiLeft: (n) => `${n} question${n === 1 ? "" : "s"} left`,
+  aiLeft: (n, total) => `Questions left ${n} / ${total}`,
   aiYou: "You",
   aiName: "Exam AI",
   aiCited: (pages) => `Course materials: ${pages}`,
@@ -222,6 +239,22 @@ const en: Dict = {
   lockFailed: "Could not submit. Please press again.",
   lockLastNote: "This is the last part. Submitting it submits all your exam answers and moves on to the follow-up questions.",
   subquestionClosed: "This part cannot be edited now. Reloading the page.",
+  barSaved: (time) => `Saved ${time}`,
+  barSaveFailed: "Not saved — retrying",
+  fiveMinutesLeft: "5 minutes left",
+  unopenedLeft: (n) => `${n} unopened part${n === 1 ? "" : "s"}`,
+  aiWaiting: "Writing an answer… usually 5–10 seconds",
+  aiSlowFailed: "No answer came within 30 seconds. This question is not counted. Please ask again.",
+  aiFailedLabel: "Failed",
+  aiExamplesLabel: "Example questions",
+  aiExampleTerm: "[term]",
+  aiExamples: {
+    concept: (x) => `Explain what ${x} means`,
+    location: (x) => `Where is ${x} in the course materials?`,
+    general: (x) => `Give a general example of ${x}`,
+    ideas: (x) => `List several ideas about ${x}`,
+  },
+  aiCanAsk: (items) => `What you can ask in this part: ${items}`,
 };
 
 const zh: Dict = {
@@ -240,7 +273,7 @@ const zh: Dict = {
   aiLimit: (n) => `本小题最多可以向考试AI提问${n}次。`,
   followupNotice:
     "提交后，每个小题需要在10分钟内回答1个确认问题，期间不能使用AI。仅凭确认问题的回答不会改变分数。教授会将其与你的答案一起查看，如需进一步确认会另行询问。",
-  refusalNotice: "被拒绝的提问不计入提问次数。但如果只是换个说法反复问同样的内容，可能被视为规避行为，教授也能看到被拒绝的次数。",
+  refusalNotice: "被拒绝的提问不计入提问次数。被拒绝时会同时显示原因和可以提问的示例。教授会同时看到提问和被拒绝的记录。",
   translationCheckNotice: "如果用韩语以外的语言应试，确认问题结束后还需要进行翻译确认（意思备注）。",
   startButton: "我已确认，开始",
   remaining: "剩余时间",
@@ -256,7 +289,7 @@ const zh: Dict = {
   aiAskPlaceholder: "请在本小题的AI使用范围内提问。",
   aiAskButton: "提问",
   aiAsking: "考试AI正在回答…",
-  aiLeft: (n) => `剩余提问 ${n} 次`,
+  aiLeft: (n, total) => `剩余提问 ${n} / ${total}`,
   aiYou: "我",
   aiName: "考试AI",
   aiCited: (pages) => `课程资料 ${pages}`,
@@ -329,6 +362,22 @@ const zh: Dict = {
   lockFailed: "未能提交，请再按一次。",
   lockLastNote: "这是最后一道小题。提交后全部考试答案即被提交，并进入确认问题。",
   subquestionClosed: "现在无法编辑本小题。正在重新加载页面。",
+  barSaved: (time) => `已保存 ${time}`,
+  barSaveFailed: "未能保存 — 正在重试",
+  fiveMinutesLeft: "还剩5分钟",
+  unopenedLeft: (n) => `未打开的小题 ${n}个`,
+  aiWaiting: "正在生成回答… 通常需要5~10秒",
+  aiSlowFailed: "超过30秒仍未收到回答。本次提问不计入次数，请重新提问。",
+  aiFailedLabel: "失败",
+  aiExamplesLabel: "示例提问",
+  aiExampleTerm: "○○",
+  aiExamples: {
+    concept: (x) => `请解释${x}的意思`,
+    location: (x) => `${x}在课程资料的哪里？`,
+    general: (x) => `请举一个${x}的一般例子`,
+    ideas: (x) => `请列出几个关于${x}的想法`,
+  },
+  aiCanAsk: (items) => `本小题可以问的内容：${items}`,
 };
 
 export const dict: Record<Lang, Dict> = { ko, en, zh };

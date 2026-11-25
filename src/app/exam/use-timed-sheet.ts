@@ -49,6 +49,8 @@ export function useTimedSheet(opts: {
   const [problem, setProblem] = useState<SessionProblem | null>(null);
   const [timeUp, setTimeUp] = useState(opts.remainingSeconds <= 0);
   const [submitState, setSubmitState] = useState<SubmitState>("idle");
+  /** 마지막으로 서버에 저장된 시각 (이 화면에서). 맨 위 바의 '저장됨 14:02'가 쓴다. */
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
   // 시간 끝 다시 보내기. 시간 끝 잠금이 풀리면(아래) 걸어 둔 다시 보내기를 지운다.
   // 콜백은 timeUpRef로 아직 시간 끝 상태인지 보고, 풀렸으면 아무것도 하지 않는다 (풀린 뒤 다시 잠그지 않게).
@@ -122,6 +124,7 @@ export function useTimedSheet(opts: {
         if (r.ok) {
           lastSaved.current[id] = sent.body;
           saveFailed.current.delete(id);
+          setLastSavedAt(new Date());
           setFields((prev) => {
             const cur = prev[id];
             const changed = cur.body !== sent.body;
@@ -217,6 +220,16 @@ export function useTimedSheet(opts: {
     return () => Object.values(pending).forEach(clearTimeout);
   }, []);
 
+  // 저장 전인 칸이 있는데 창을 닫거나 새로 고치려 하면 브라우저가 한 번 묻는다 (교수 설정 화면과 같은 방식).
+  // 앱 안 링크 이동(Next.js Link)은 이 이벤트가 나지 않아 막지 못한다. 세션 문제로 잠긴 뒤에는 묻지 않는다.
+  const hasUnsaved = Object.values(fields).some((f) => f.state !== "saved");
+  useEffect(() => {
+    if (!hasUnsaved || problem !== null) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsaved, problem]);
+
   /**
    * 한 칸의 저장 전 글을 먼저 보낸 뒤(같은 줄에 차례로) run을 부른다. [이 소문항 내기]가 쓴다: 잠그고 나면 DB가 그 칸의 줄을 받지 않는다.
    * 그 칸의 저장이 실패했으면 run을 부르지 않고 false.
@@ -245,5 +258,21 @@ export function useTimedSheet(opts: {
     setFields((prev) => ({ ...prev, [id]: { ...prev[id], pasted: true } }));
   }
 
-  return { fields, edit, markPasted, save, flushThen, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState };
+  return {
+    fields,
+    edit,
+    markPasted,
+    save,
+    flushThen,
+    submit,
+    left,
+    locked,
+    setLocked,
+    problem,
+    setProblem,
+    timeUp,
+    submitState,
+    setSubmitState,
+    lastSavedAt,
+  };
 }

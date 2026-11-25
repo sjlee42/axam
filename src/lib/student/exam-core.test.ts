@@ -389,13 +389,13 @@ describe("화면 내용 만들기", () => {
 
   it("남은 AI 질문 = 횟수 - 답을 받은 질문만 (거절·장애는 세지 않는다), 쓴 답은 이어 보여 준다", () => {
     const subs = buildExamView(inProgress(), content, now).questions[0].subquestions;
-    expect(subs[0]).toMatchObject({ aiQuestionsLeft: 7, latestBody: "쓴 답", charLimit: 400 });
+    expect(subs[0]).toMatchObject({ aiQuestionLimit: 10, aiQuestionsLeft: 7, latestBody: "쓴 답", charLimit: 400 });
     expect(subs[0].turns.map((t) => t.turnNo)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("A 묶음은 횟수가 10으로 적혀 있어도 AI 꺼짐, 남은 질문 0", () => {
     const subs = buildExamView(inProgress(), content, now).questions[0].subquestions;
-    expect(subs[1]).toMatchObject({ aiQuestionsLeft: 0, latestBody: "" });
+    expect(subs[1]).toMatchObject({ aiQuestionLimit: 0, aiQuestionsLeft: 0, latestBody: "" });
     expect(subs[1].aiScope.enabled).toBe(false);
   });
 

@@ -115,6 +115,8 @@ export type StudentExamView = {
       charLimit: number;
       /** AI에 물어도 되는 것·안 되는 것. 외국어 응시는 범위 안내 번역(translatedGuide)을 보여 준다. A 묶음이면 꺼짐. */
       aiScope: { enabled: boolean; allowed: string[]; forbidden: string[]; translatedGuide: string | null };
+      /** 이 소문항의 시험 AI 질문 횟수 (AI가 꺼졌으면 0). 화면은 '남은 질문 n / 이것'으로 보인다. */
+      aiQuestionLimit: number;
       aiQuestionsLeft: number;
       latestBody: string;
       turns: TurnView[];
@@ -273,10 +275,11 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
           forbidden: enabled && rules ? rules.forbidden : [],
           translatedGuide: isForeignLanguage(lang) ? (s.scopeGuideTr[lang] ?? null) : null,
         };
-        const aiQuestionsLeft = enabled ? Math.max(0, s.aiQuestionLimit - countAnswered(a?.turns ?? [])) : 0;
+        const aiQuestionLimit = enabled ? s.aiQuestionLimit : 0;
+        const aiQuestionsLeft = Math.max(0, aiQuestionLimit - countAnswered(a?.turns ?? []));
         // 아직 안 열린 소문항: 지시문·분량·글·대화는 보내지 않는다
         if (state === "upcoming") {
-          return { subquestionId: s.id, position: s.position, state, prompt: "", charLimit: 0, aiScope, aiQuestionsLeft, latestBody: "", turns: [] };
+          return { subquestionId: s.id, position: s.position, state, prompt: "", charLimit: 0, aiScope, aiQuestionLimit, aiQuestionsLeft, latestBody: "", turns: [] };
         }
         return {
           subquestionId: s.id,
@@ -285,6 +288,7 @@ export function buildExamView(session: StudentSession, content: ExamContent, now
           prompt: pick(s.prompt, s.promptTr),
           charLimit: s.charLimit,
           aiScope,
+          aiQuestionLimit,
           aiQuestionsLeft,
           latestBody: a?.latestBody ?? "",
           turns: a?.turns ?? [],

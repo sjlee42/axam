@@ -73,7 +73,7 @@ export function FollowupSheet({ view }: { view: StudentExamView }) {
 
   return (
     <div className="flex flex-col">
-      <StudentBar language={view.language} left={left} />
+      <StudentBar language={view.language} left={left} warnTen={false} />
 
       <div className="page max-w-3xl gap-8">
         <div className="flex flex-col gap-1">

@@ -14,7 +14,7 @@ import { saveAnswerAction, submitAction, submitSubquestionAction } from "../acti
 import { t } from "../i18n";
 import { isSessionProblem, useTimedSheet, type Field, type SessionProblem } from "../use-timed-sheet";
 import { AiPanel } from "./ai-panel";
-import { SessionBanner, StudentBar, SubmitFooter, saveStateLabel, type Text } from "./common";
+import { FiveMinuteNotice, SessionBanner, StudentBar, SubmitFooter, barSave, saveStateLabel, type Text } from "./common";
 
 type Subquestion = StudentExamView["questions"][number]["subquestions"][number];
 type Sheet = ReturnType<typeof useTimedSheet>;
@@ -60,7 +60,7 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
     save: saveAnswerAction,
     submit: submitAction,
   });
-  const { fields, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState } = sheet;
+  const { fields, submit, left, locked, setLocked, problem, setProblem, timeUp, submitState, setSubmitState, lastSavedAt } = sheet;
   const onSessionProblem = (p: SessionProblem) => {
     setProblem(p);
     setLocked(true);
@@ -73,13 +73,27 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
     .filter((q) => q.subquestions.length > 0);
   const lastSubId = subs.at(-1)?.subquestionId;
   const openSub = subs.find((s) => s.state === "open");
+  // 맨 위 바의 저장 상태는 쓰는 칸만 모은다 (낸 칸은 더 저장하지 않는다)
+  const save = barSave(
+    subs.filter((s) => s.state === "open").map((s) => fields[s.subquestionId]),
+    lastSavedAt,
+  );
+  const unopened = subs.filter((s) => s.state === "upcoming").length;
 
   return (
     <div className="flex flex-col">
-      <StudentBar language={view.language} left={left} />
+      <StudentBar
+        language={view.language}
+        left={left}
+        progress={sequence && sequence.current !== null ? { current: sequence.current, total: sequence.total } : null}
+        save={save}
+        unopened={unopened}
+        timeUp={timeUp}
+      />
 
       <div className="page max-w-3xl gap-8">
         {problem && <SessionBanner problem={problem} />}
+        {!problem && <FiveMinuteNotice left={left} text={text} />}
         {timeUp && !problem && (
           <p role="alert" className="notice notice-warn">
             {text.timeUp} {text.timeUpSubmitting}
@@ -220,6 +234,8 @@ function AnswerField(props: {
           subquestionId={s.subquestionId}
           initialTurns={s.turns}
           initialLeft={s.aiQuestionsLeft}
+          limit={s.aiQuestionLimit}
+          scope={s.aiScope}
           materials={materials}
           locked={aiLocked}
           text={text}
@@ -253,6 +269,8 @@ function SubmittedField(props: { sub: Subquestion; body: string; materials: Stud
               subquestionId={s.subquestionId}
               initialTurns={s.turns}
               initialLeft={s.aiQuestionsLeft}
+              limit={s.aiQuestionLimit}
+              scope={s.aiScope}
               materials={materials}
               locked
               text={text}

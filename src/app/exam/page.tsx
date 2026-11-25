@@ -75,7 +75,7 @@ async function ExamScreen() {
                   {view.questions.length > 1 && `${text.question(q.position)} · `}
                   {text.subquestion(s.position)}
                 </h2>
-                <AiScope scope={s.aiScope} limit={s.aiQuestionsLeft} text={text} />
+                <AiScope scope={s.aiScope} limit={s.aiQuestionLimit} text={text} />
               </section>
             )),
           )}
