@@ -125,34 +125,25 @@ describe("parseSetupDoc", () => {
 
 describe("missingForSelection", () => {
   it("다 쓴 설정은 빈 배열", () => {
-    expect(missingForSelection(doc(), rules)).toEqual([]);
+    expect(missingForSelection(doc())).toEqual([]);
   });
 
   it("문항이 없으면", () => {
-    expect(missingForSelection(doc({ questions: [] }), rules)).toEqual([{ kind: "no_questions" }]);
+    expect(missingForSelection(doc({ questions: [] }))).toEqual([{ kind: "no_questions" }]);
   });
 
-  it("빈 질문·묶음 없음·기준 없음·공통 질문 없음을 소문항 번호와 함께", () => {
-    const m = missingForSelection(doc({ questions: [{ id: null, passage: "", subquestions: [sub(), sub({ prompt: "", bundle: null, rubric: [], commonFollowups: [] })] }] }), rules);
+  it("빈 질문·묶음 없음·기준 없음을 소문항 번호와 함께 (공통 확인 질문은 요구하지 않는다)", () => {
+    const m = missingForSelection(doc({ questions: [{ id: null, passage: "", subquestions: [sub(), sub({ prompt: "", bundle: null, rubric: [], commonFollowups: [] })] }] }));
     expect(m).toEqual([
       { kind: "empty_prompt", q: 1, s: 2 },
       { kind: "no_bundle", q: 1, s: 2 },
       { kind: "no_rubric", q: 1, s: 2 },
-      { kind: "no_common_followup", q: 1, s: 2 },
     ]);
   });
 
   it("기준 항목은 이름·설명이 필수", () => {
-    const m = missingForSelection(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "", description: "x", points: 1, aiSuggested: false }] })] }] }), rules);
+    const m = missingForSelection(doc({ questions: [{ id: null, passage: "", subquestions: [sub({ rubric: [{ id: null, name: "", description: "x", points: 1, aiSuggested: false }] })] }] }));
     expect(m).toEqual([{ kind: "rubric_incomplete", q: 1, s: 1, r: 1 }]);
-  });
-
-  it("A 소문항에 조건 변화 공통 질문은 안 된다", () => {
-    const m = missingForSelection(
-      doc({ questions: [{ id: null, passage: "", subquestions: [sub({ bundle: "A", commonFollowups: [{ id: null, kind: "condition_change", body: "만약…" }] })] }] }),
-      rules,
-    );
-    expect(m).toContainEqual({ kind: "followup_kind_not_allowed", q: 1, s: 1, f: 1, bundle: "A", followupKind: "condition_change" });
   });
 });
 

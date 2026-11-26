@@ -49,7 +49,7 @@ export function SetupForm({
 
   const doc = useMemo(() => fromForm(form), [form]);
   const valid = useMemo(() => parseSetupDoc(doc) !== null, [doc]);
-  const missing = useMemo(() => missingForSelection(doc, rules), [doc, rules]);
+  const missing = useMemo(() => missingForSelection(doc), [doc]);
   const dirty = JSON.stringify(doc) !== JSON.stringify(saved);
   const setupSessionId = useSetupSession(examId, status === "draft");
 

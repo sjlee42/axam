@@ -83,11 +83,7 @@ export const setupText = {
     not_logged_in: NOT_LOGGED_IN,
   },
   rubricAiBadge: "AI 제안",
-  followupLabel: "공통 확인 질문",
-  followupNote: "확인 질문을 만들지 못했을 때 이 질문을 냅니다. 소문항마다 2~3개를 넣어 주세요.",
   followupKinds: { reason: "근거 (왜 그렇게 썼는지)", condition_change: "조건 변화 (조건이 바뀌면)" },
-  followupKindNotAllowed: "이 묶음에서는 쓸 수 없는 유형입니다",
-  addFollowup: "+ 공통 확인 질문",
   addSubquestion: "+ 소문항",
   addQuestion: "+ 문항",
   remove: "지우기",
@@ -104,7 +100,7 @@ export const setupText = {
     locked: "지금 상태에서는 바꿀 수 없습니다. 점검 중에는 묶음만 바꿀 수 있고, 준비 완료 뒤에는 잠깁니다.",
     stale: "다른 곳에서 이 시험이 바뀌었습니다. 새로 고친 뒤 다시 저장해 주세요 (지금 고친 내용은 사라집니다).",
     leak_checked: "누수 점검을 한 소문항은 지울 수 없습니다. 고치기만 할 수 있습니다.",
-    followup_kind: "바꾼 묶음에서 쓸 수 없는 공통 확인 질문 유형이 있습니다. [다시 고치기]로 작성 중에 돌아가 질문을 고친 뒤 묶음을 바꿔 주세요.",
+    followup_kind: "이 시험에 예전에 넣어 둔 확인 질문이 있어, 그 질문을 쓸 수 없는 묶음으로는 바꿀 수 없습니다.",
     not_logged_in: "로그인이 끊겼습니다. 다시 로그인해 주세요 (지금 고친 내용은 저장되지 않았습니다).",
     error: SAVE_FAILED,
   },
@@ -119,9 +115,6 @@ export const setupText = {
     no_bundle: (q: number, s: number) => `문항 ${q}-${s}: 묶음을 고르지 않았습니다.`,
     no_rubric: (q: number, s: number) => `문항 ${q}-${s}: 채점 기준 항목이 없습니다.`,
     rubric_incomplete: (q: number, s: number, r: number) => `문항 ${q}-${s}: 기준 항목 ${r}의 이름이나 설명이 비어 있습니다.`,
-    no_common_followup: (q: number, s: number) => `문항 ${q}-${s}: 공통 확인 질문이 없습니다.`,
-    followup_kind_not_allowed: (q: number, s: number, f: number, bundle: string, kind: string) =>
-      `문항 ${q}-${s}: 공통 확인 질문 ${f}의 유형(${kind})은 ${bundle} 묶음에서 쓸 수 없습니다.`,
   },
 
   // 시험ID (학생이 학번·이름과 함께 친다)
@@ -147,8 +140,6 @@ export const setupText = {
         return M.no_subquestions(m.q);
       case "rubric_incomplete":
         return M.rubric_incomplete(m.q, m.s, m.r);
-      case "followup_kind_not_allowed":
-        return M.followup_kind_not_allowed(m.q, m.s, m.f, setupText.bundleNames[m.bundle], setupText.followupKinds[m.followupKind]);
       default:
         return M[m.kind](m.q, m.s);
     }

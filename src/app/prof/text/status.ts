@@ -58,7 +58,7 @@ export const statusText = {
   blockers: {
     material_without_pages: (f: string) => `강의자료 ${f}에 쪽 정보가 없습니다. 지우고 다시 올려 주세요.`,
     materials_not_converted: "글자로 다 옮기지 않은 강의자료가 있습니다. 강의자료 칸에서 옮기기를 끝내 주세요.",
-    translations_missing: (lang: string, n: number) => `${lang} 번역이 ${n}개 빠졌습니다 (제시문·질문·범위 안내·공통 확인 질문).`,
+    translations_missing: (lang: string, n: number) => `${lang} 번역이 ${n}개 빠졌습니다 (제시문·질문·범위 안내).`,
     unfinished_attempts: (n: number) => `끝나지 않은 응시가 ${n}개 있습니다. [응시 닫기]를 다시 눌러 마저 끝내 주세요.`,
     unscored_attempts: (n: number) => `점수를 다 넣지 않은 응시가 ${n}개 있습니다.`,
     attempt_records: "들어온 학생이 있어 되돌릴 수 없습니다. 문항이 풀리면 그 학생이 본 시험 조건이 남지 않습니다.",

@@ -1,16 +1,15 @@
 "use client";
 
-import { FOLLOWUP_KINDS, SETUP_LIMITS as L, type Rulebook } from "@/lib/professor/setup-core";
-import type { FollowupKind } from "@/lib/db-enums";
+import { SETUP_LIMITS as L, type Rulebook } from "@/lib/professor/setup-core";
 
 import { profText } from "../../../text";
 import { BundlePicker } from "./bundle-picker";
 import { PassageField, PROMPT_TEXT } from "./passage-field";
 import { addBtn, inputCls, removeBtn, smallBtn } from "./form-classes";
 import { RubricSplit } from "./rubric-split";
-import { emptyFollowup, emptyRubric, intOk, pointsOk, pointsTotal, type SubF } from "./setup-form-model";
+import { emptyRubric, intOk, pointsOk, pointsTotal, type SubF } from "./setup-form-model";
 
-/** 소문항 하나: 질문·분량·질문 횟수·묶음·채점 기준·공통 확인 질문. */
+/** 소문항 하나: 질문·분량·질문 횟수·묶음·채점 기준. 확인 질문은 AI가 답안을 보고 만든다. */
 export function Subquestion({
   anchorId,
   examId,
@@ -41,7 +40,6 @@ export function Subquestion({
   onRemove: () => void;
 }) {
   const total = pointsTotal(s.rubric);
-  const allowedKinds = s.bundle ? rules[s.bundle].followup_kinds : FOLLOWUP_KINDS;
 
   return (
     <div id={anchorId} className="card-inset flex flex-col gap-4">
@@ -159,53 +157,6 @@ export function Subquestion({
         )}
       </fieldset>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="label mb-1">{profText.followupLabel}</legend>
-        <p className="text-xs text-zinc-500">{profText.followupNote}</p>
-        {s.commonFollowups.map((f, fi) => {
-          const kindOk = allowedKinds.includes(f.kind);
-          return (
-            <div key={f.key} className="flex flex-col gap-2 rounded-md border border-zinc-200 bg-white p-3 sm:flex-row sm:items-start">
-              <select
-                aria-label={`${profText.followupLabel} ${fi + 1}`}
-                value={f.kind}
-                disabled={!canEditAll}
-                onChange={(e) => edit((d) => void (d.commonFollowups[fi].kind = e.target.value as FollowupKind))}
-                className={`${inputCls(kindOk)} text-sm sm:w-56`}
-              >
-                {FOLLOWUP_KINDS.map((k) => (
-                  <option key={k} value={k} disabled={!allowedKinds.includes(k)}>
-                    {profText.followupKinds[k]}
-                  </option>
-                ))}
-              </select>
-              <textarea
-                rows={2}
-                value={f.body}
-                maxLength={L.followupBody}
-                disabled={!canEditAll}
-                onChange={(e) => edit((d) => void (d.commonFollowups[fi].body = e.target.value))}
-                className={`${inputCls()} flex-1 text-sm`}
-              />
-              {canEditAll && (
-                <button type="button" className={removeBtn} onClick={() => edit((d) => void d.commonFollowups.splice(fi, 1))}>
-                  {profText.remove}
-                </button>
-              )}
-              {!kindOk && <p className="text-xs text-red-700">{profText.followupKindNotAllowed}</p>}
-            </div>
-          );
-        })}
-        {canEditAll && s.commonFollowups.length < L.followupsPerSubquestion && (
-          <button
-            type="button"
-            className={addBtn}
-            onClick={() => edit((d) => void d.commonFollowups.push(emptyFollowup(allowedKinds[0] ?? "reason")))}
-          >
-            {profText.addFollowup}
-          </button>
-        )}
-      </fieldset>
     </div>
   );
 }

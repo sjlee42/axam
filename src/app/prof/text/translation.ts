@@ -18,7 +18,7 @@ export const translationText = {
   // 문항 번역 (준비 완료)
   translationsTitle: "문항 번역",
   translationsNote:
-    "외국어로 응시하는 학생이 볼 제시문·질문·AI 범위 안내·공통 확인 질문을 AI가 옮깁니다. 모든 학생이 같은 번역을 봅니다. 켠 응시 언어의 번역이 다 있어야 [응시 열기]를 할 수 있습니다.",
+    "외국어로 응시하는 학생이 볼 제시문·질문·AI 범위 안내를 AI가 옮깁니다. 모든 학생이 같은 번역을 봅니다. 켠 응시 언어의 번역이 다 있어야 [응시 열기]를 할 수 있습니다.",
   /** 켠 응시 언어마다 빠진 번역 수. */
   translationsMissing: (rows: { name: string; count: number }[]) =>
     rows.every((r) => r.count === 0)

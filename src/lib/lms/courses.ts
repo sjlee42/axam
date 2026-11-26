@@ -17,7 +17,7 @@ export const DEMO_COURSES: readonly DemoCourse[] = [
   { id: "fin-data", name: "재무데이터분석", code: "FIN3021_01", semester: "2026-2", professor: "시범 교수" },
   { id: "bigdata-stat", name: "빅데이터통계", code: "STA2140_02", semester: "2026-2", professor: "시범 교수" },
   { id: "data-mining", name: "데이터마이닝과분석", code: "DSC3310_01", semester: "2026-2", professor: "시범 교수" },
-  { id: "econometrics", name: "계량경제학", code: "ECO3105_01", semester: "2026-2", professor: "시범 교수" },
+  { id: "labor-econ", name: "노동경제학", code: "ECO3105_01", semester: "2026-2", professor: "시범 교수" },
 ];
 
 export function findCourse(id: string): DemoCourse | null {

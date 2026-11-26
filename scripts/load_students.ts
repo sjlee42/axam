@@ -222,12 +222,12 @@ async function main() {
         return timed("lms_login", s, () => callAction(s, loginIds, "lmsLoginAction", "/lms/login", [{ error: null, email: "" }, form]));
       }),
     );
-    const enterIds = await actionIds("/lms/courses/econometrics/exam", students[0]);
+    const enterIds = await actionIds("/lms/courses/labor-econ/exam", students[0]);
     await Promise.all(
       students.map((s) => {
         const form = new FormData();
         form.set("examCode", exam.data.exam_code);
-        return timed("enter", s, () => callAction(s, enterIds, "enterByCodeAction", "/lms/courses/econometrics/exam", [{ error: null, examCode: "" }, form]));
+        return timed("enter", s, () => callAction(s, enterIds, "enterByCodeAction", "/lms/courses/labor-econ/exam", [{ error: null, examCode: "" }, form]));
       }),
     );
     ok = students.filter((s) => s.cookies.has(STUDENT_COOKIE));

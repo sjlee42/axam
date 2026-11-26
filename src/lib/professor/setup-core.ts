@@ -176,19 +176,15 @@ export type Missing =
   | { kind: "empty_prompt"; q: number; s: number }
   | { kind: "no_bundle"; q: number; s: number }
   | { kind: "no_rubric"; q: number; s: number }
-  | { kind: "rubric_incomplete"; q: number; s: number; r: number }
-  | { kind: "followup_kind_not_allowed"; q: number; s: number; f: number; bundle: Bundle; followupKind: FollowupKind }
-  | { kind: "no_common_followup"; q: number; s: number };
+  | { kind: "rubric_incomplete"; q: number; s: number; r: number };
 
 /**
  * [선택 완료] 전에 채울 것 (번호는 1부터, 화면에 보이는 번호). 빈 배열이면 다 썼다.
  * - 소문항마다: 질문, 묶음, 채점 기준 항목 1개 이상(이름·설명 필수).
- * - 공통 확인 질문: 점검 화면이 준비되기 전에는 교수가 S1에서 직접 넣는다. 생성이 실패하면 이것을 낸다.
- *   A가 아닌 소문항은 하나 이상. A 소문항도 확인 질문을 받으므로 같다.
- * - 공통 확인 질문의 유형은 그 묶음의 규칙표가 허용하는 것만 (A는 조건 변화 안 됨).
+ * - 확인 질문은 AI가 답안을 보고 만들므로 교수가 넣을 것이 없다.
  * 제시문은 비어도 된다 (제시문 없이 소문항만 있는 문항).
  */
-export function missingForSelection(doc: SetupDoc, rules: Rulebook): Missing[] {
+export function missingForSelection(doc: SetupDoc): Missing[] {
   const out: Missing[] = [];
   if (doc.questions.length === 0) out.push({ kind: "no_questions" });
   doc.questions.forEach((question, qi) => {
@@ -202,19 +198,16 @@ export function missingForSelection(doc: SetupDoc, rules: Rulebook): Missing[] {
       sub.rubric.forEach((r, ri) => {
         if (r.name === "" || r.description === "") out.push({ kind: "rubric_incomplete", q, s, r: ri + 1 });
       });
-      const followups = sub.commonFollowups.filter((f) => f.body !== "");
-      if (followups.length === 0) out.push({ kind: "no_common_followup", q, s });
-      if (sub.bundle !== null) {
-        const allowed = rules[sub.bundle].followup_kinds;
-        sub.commonFollowups.forEach((f, fi) => {
-          if (f.body !== "" && !allowed.includes(f.kind)) {
-            out.push({ kind: "followup_kind_not_allowed", q, s, f: fi + 1, bundle: sub.bundle as Bundle, followupKind: f.kind });
-          }
-        });
-      }
     });
   });
   return out;
+}
+
+/** 남아 있는 공통 확인 질문(예전 시험) 중 그 소문항 묶음의 규칙표가 허용하지 않는 유형이 있나 (A는 조건 변화 안 됨). */
+function followupKindConflict(doc: SetupDoc, rules: Rulebook): boolean {
+  return doc.questions.some((q) =>
+    q.subquestions.some((s) => s.bundle !== null && s.commonFollowups.some((f) => f.body !== "" && !rules[s.bundle as Bundle].followup_kinds.includes(f.kind))),
+  );
 }
 
 export type SetupSaveFailure = "not_found" | "invalid" | "locked" | "stale" | "leak_checked" | "followup_kind";
@@ -245,9 +238,8 @@ export async function saveSetupCore(input: { examId: unknown; doc: unknown }, re
     if (doc.questions.some((q) => q.subquestions.some((s) => s.bundle === null))) return { ok: false, reason: "invalid" };
     const current = await repo.loadDoc(examId);
     if (!sameExceptBundles(current, doc)) return { ok: false, reason: "locked" };
-    // 점검 중에는 공통 확인 질문을 고칠 수 없다. 새 묶음이 이미 저장된 질문의 유형을 허용하지 않으면(B → A인데 조건 변화 질문)
-    // 교수가 바로잡을 길이 없으므로 받지 않는다. [다시 고치기]로 돌아가 질문을 고친 뒤 바꾼다.
-    if (missingForSelection(doc, exam.rules).some((m) => m.kind === "followup_kind_not_allowed")) return { ok: false, reason: "followup_kind" };
+    // 예전에 넣어 둔 공통 확인 질문이 남은 시험: 새 묶음이 그 질문의 유형을 허용하지 않으면(B → A인데 조건 변화 질문) 받지 않는다.
+    if (followupKindConflict(doc, exam.rules)) return { ok: false, reason: "followup_kind" };
     return repo.save(examId, doc, true);
   }
   return { ok: false, reason: "locked" };

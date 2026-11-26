@@ -97,7 +97,7 @@ export function blockersFor(action: ExamAction, r: Readiness): Blocker[] {
     case "select_done":
     case "finalize": {
       // [최종 완료]도 다시 본다: 점검 중에 묶음을 바꿨을 수 있다 (A로 바꾸면 조건 변화 공통 질문이 안 맞는다).
-      const out: Blocker[] = missingForSelection(r.doc, r.rules).map((missing) => ({ kind: "setup", missing }));
+      const out: Blocker[] = missingForSelection(r.doc).map((missing) => ({ kind: "setup", missing }));
       // 강의자료는 없어도 된다 (11.21): 팀 프로젝트 회고처럼 근거 자료가 없는 시험은 시험 AI가 제시문만으로 답한다.
       for (const m of r.materials) if (m.pages === 0) out.push({ kind: "material_without_pages", fileName: m.fileName });
       if (r.materials.some((m) => m.pages > 0 && m.converted < m.pages)) out.push({ kind: "materials_not_converted" });

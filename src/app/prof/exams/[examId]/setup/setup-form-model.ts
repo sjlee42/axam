@@ -102,7 +102,6 @@ export const suggestionRow = (it: RubricSuggestion): RubricF => ({
   aiSuggested: true,
 });
 
-export const emptyFollowup = (kind: FollowupKind = "reason"): FollowupF => ({ key: newKey(), id: null, kind, body: "" });
 export const emptySub = (): SubF => ({
   key: newKey(),
   id: null,
@@ -111,7 +110,7 @@ export const emptySub = (): SubF => ({
   bundle: null,
   aiQuestionLimit: String(SUBQUESTION_DEFAULTS.aiQuestionLimit),
   rubric: [emptyRubric()],
-  commonFollowups: [emptyFollowup()],
+  commonFollowups: [],
 });
 export const emptyQuestion = (): QuestionF => ({ key: newKey(), id: null, passage: "", subquestions: [emptySub()] });
 
