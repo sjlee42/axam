@@ -6,7 +6,16 @@ export const gradingText = {
   lockedAt: (minutes: number | null) => (minutes === null ? "낸 시각" : `낸 시각 · 시작 후 ${minutes}분`),
   scoreLabel: (max: number) => `점수 (0 ~ ${max})`,
   memoLabel: "메모",
-  saveScore: "점수 저장",
+  // 답안지 오른쪽 점수 칸 (소문항마다 한 줄)
+  gradingPanelTitle: "점수",
+  gradingPanelNote: "하이라이트·확인 답 일치는 참고입니다. 점수는 직접 넣습니다.",
+  memoToggle: "메모",
+  saveScores: "저장",
+  saveAndNextUnscored: "저장하고 다음 미채점 학생 →",
+  saveAndToRoster: "저장하고 학생 목록으로",
+  blankScores: (labels: string[]) => `점수를 넣지 않은 소문항: ${labels.join(", ")}`,
+  scoresFailed: "저장하지 못한 칸이 있습니다. 그 칸을 확인해 주세요.",
+  noScoreChanges: "바뀐 점수가 없습니다.",
   saved: "저장함",
   unsaved: "저장 안 됨",
   currentScore: (p: number) => `지금 점수 ${p}점`,
@@ -16,15 +25,15 @@ export const gradingText = {
     conflict: "지금은 점수를 넣을 수 없습니다 (시험이 채점 중이고 응시가 완료일 때만).",
     invalid: "점수는 0부터 배점 합까지, 소수 한 자리까지 넣을 수 있습니다.",
     highlights_pending: "하이라이트가 아직 다 만들어지지 않아 점수를 넣을 수 없습니다. 화면을 새로 고쳐 주세요.",
+    /** 요청 모양이 틀렸거나 여러 응시의 칸이 섞였다 (화면이 보내지 않는 요청). 일반 저장 실패로 알린다. */
+    bad_request: SAVE_FAILED,
     not_logged_in: NOT_LOGGED_IN,
     error: SAVE_FAILED,
   },
   // 하이라이트 준비 (보안 점검 중요 7): 다 준비되기 전에는 채점을 시작하지 않는다
   highlightsPendingNote: (pending: number, mineReady: boolean) =>
-    `하이라이트가 아직 다 만들어지지 않아 채점을 시작하지 않습니다 (준비 안 된 응시 ${pending}명). 원문만 보여 줍니다. 학생 목록의 [하이라이트 만들기]를 먼저 눌러 주세요. ` +
-    (mineReady
-      ? "계속 실패하는 응시는 그 학생의 답안지에서 [하이라이트 없이 채점]을 누를 수 있습니다."
-      : "이 응시가 계속 실패하면 아래 [하이라이트 없이 채점]을 누를 수 있습니다."),
+    `하이라이트가 덜 만들어져 채점할 수 없습니다 (준비 안 된 응시 ${pending}명). 학생 목록에서 [하이라이트 만들기]를 눌러 주세요.` +
+    (mineReady ? "" : " 이 응시만 계속 실패하면 [하이라이트 없이 채점]을 누릅니다."),
   // 학생 목록의 [하이라이트 만들기] (after-exam-run-core): 끝난 응시마다 채점 기준에 맞춘 하이라이트와 확인 답 일치
   afterExamTitle: "하이라이트 만들기",
   afterExamNote: (pending: number) =>
@@ -74,7 +83,6 @@ export const gradingText = {
   noFollowupAnswer: "(답 없음)",
   // 회차 응시 (시험 전체 3회, 11.25부터)
   followupRoundsTitle: "확인 질문 (시험 전체)",
-  followupRoundsNote: "제출 뒤 AI 없이 3회, 회차마다 5분. 앞 답에 따라 다음 질문이 정해졌습니다.",
   followupRoundLabel: (n: number) => `${n}회`,
   followupRoundCommon: "공통 질문 (인용한 문장 없음)",
   followupRoundsVerdictPending: "아직 판정하지 않았습니다. 학생 목록에서 [하이라이트 만들기]를 누르면 판정합니다.",
@@ -83,13 +91,11 @@ export const gradingText = {
   followupRoundsJump: "확인 질문 전체 보기",
   followupRoundsGoTo: "답안에서 보기",
 
-  // 확인 답 일치. 백분율로 보이지 않는다. 점수가 아니라 교수 참고다.
-  verdictTitle: "확인 답 일치 (교수 참고)",
+  // 확인 답 일치. 백분율로 보이지 않는다. 점수가 아니라 교수 참고다 (점수 칸 머리 gradingPanelNote에 한 번 적는다).
+  verdictTitle: "확인 답 일치",
   verdictNames: { match: "맞음", partial: "일부 맞음", mismatch: "안 맞음", no_answer: "답 없음" } as Record<string, string>,
   verdictUnjudged: (n: number) => `아직 판정 없음 ${n}`,
   verdictNone: "아직 판정하지 않았습니다.",
-  verdictNote: "점수가 아닙니다. 확인 답변이 인용한 답안 문장과 맞는지 AI가 본 것입니다.",
-  rosterVerdictLabel: "확인 답 일치",
   rosterRoundsUnjudged: "아직 판정 없음",
   rosterRefusedLabel: "거절 질문",
   rosterReportedLabel: "거절 신고",
@@ -98,7 +104,6 @@ export const gradingText = {
   /** 배지에 넣는 짧은 이름 (예전 응시의 네 칸 '맞음 3 / 일부 2 / …'). '일부'는 title로 '일부 맞음'. */
   verdictShort: { match: "맞음", partial: "일부", mismatch: "안 맞음", no_answer: "답 없음" } as Record<string, string>,
   rosterDirectAskLabel: "직접 물어볼",
-  rosterSignalsNote: "신호는 점수에 반영하지 않습니다. 신호가 없는 학생도 똑같이 채점합니다.",
 
   // 하이라이트 3종과 근거. 하이라이트는 점수가 아니라 볼 곳을 알려 주는 표시다.
   legendTitle: "하이라이트",
@@ -110,7 +115,6 @@ export const gradingText = {
   hlHide: "하이라이트 끄기",
   hlShow: "하이라이트 켜기",
   hlOffNote: "하이라이트를 껐습니다. 칠하지 않은 원문입니다.",
-  hlNote: "하이라이트는 점수가 아닙니다. 칠한 문장을 누르면 근거가 열립니다. 채점 기준을 누르면 그 항목에 연결된 문장에 밑줄이 그어집니다 (충족 여부는 뜻하지 않습니다).",
   rubricHint: "눌러서 해당 문장 보기",
   rubricHits: (n: number) => `해당 문장 ${n}개`,
   rubricNoHits: "해당 문장 없음",
@@ -128,7 +132,6 @@ export const gradingText = {
 
   // 직접 물어볼 학생. 물어보는 일은 시스템 밖에서 한다.
   directAskTitle: "직접 물어볼 학생",
-  directAskNote: "따로 불러 물어볼 학생이면 이유를 골라 체크합니다. 체크와 결과는 한 번 적으면 고칠 수 없습니다.",
   directAskReasons: { followup_mismatch: "확인 답이 안 맞음", translation_doubt: "번역이 의심스러움" } as Record<string, string>,
   directAskMark: "체크",
   directAskMarkConfirm: (reason: string) => `"${reason}"(으)로 체크할까요? 체크는 풀 수 없습니다.`,
@@ -137,8 +140,10 @@ export const gradingText = {
   directAskResultConfirm: "결과를 적을까요? 한 번 적으면 고칠 수 없습니다.",
   directAskResult: (r: string) => `결과: ${r}`,
   directAskRoundsHint: (verdict: string, rounds: number[]) =>
-    `확인 답 일치: ${verdict}${rounds.length > 0 ? ` (${rounds.map((n) => `${n}회차`).join(", ")})` : ""}. 위 "확인 질문 (시험 전체)"를 보고 체크합니다.`,
+    `확인 답 일치: ${verdict}${rounds.length > 0 ? ` (${rounds.map((n) => `${n}회차`).join(", ")})` : ""}`,
   directAskLocked: "끝난 응시에서 체크합니다.",
+  /** 점수 칸 아래 한 줄: 체크한 이유 (없으면 '없음'). 누르면 맨 아래 직접 물어볼 학생 칸으로. */
+  directAskSummary: (reasons: string[]) => `직접 물어볼 학생: ${reasons.length > 0 ? reasons.join(", ") : "없음"}`,
   directAskErrors: {
     invalid: "결과를 한 줄(200자까지)로 적어 주세요.",
     not_found: ATTEMPT_NOT_FOUND,
@@ -151,14 +156,12 @@ export const gradingText = {
   summaryTime: (from: string, to: string | null, minutes: number | null) => (to ? `응시 ${from}~${to} (${minutes}분)` : `응시 시작 ${from}`),
   summaryTimeUp: "시간 끝 자동 제출",
   summaryAway: (n: number, ms: number) => `창 벗어남 ${n}회 · 합계 ${ms > 0 && ms < 60_000 ? "1분 미만" : `${Math.round(ms / 60_000)}분`}`,
-  summaryCols: { sub: "소문항", ai: "AI 질문 (답함·거절)", copied: "옮긴 문장 (사람의 몫)", paste: "붙여넣기", away: "창 벗어남", score: "점수" },
+  summaryCols: { sub: "소문항", ai: "AI 질문 (답함·거절)", copied: "옮긴 문장 (사람의 몫)", paste: "붙여넣기", away: "창 벗어남" },
   summaryAi: (a: { answered: number; refused: number; failed: number }) =>
     `${a.answered + a.refused + a.failed} (${a.answered}·${a.refused})${a.failed > 0 ? ` · 실패 ${a.failed}` : ""}`,
   summaryCopied: (n: number, human: number) => `${n} (${human})`,
-  summaryNote: "기록입니다. 점수에 반영하지 않습니다. 소문항을 누르면 그 답안으로 갑니다.",
   // 작성 과정 (3-D)
   processTitle: (pastes: number, away: number) => `작성 과정 · 붙여넣기 ${pastes} · 창 벗어남 ${away}`,
-  processNote: "시각은 시험 시작 후 지난 시간입니다.",
   processMinutes: (from: number | null, to: number | null) => (from === null ? "—" : to === null || to === from ? `${from}분` : `${from}~${to}분`),
   processOpened: "소문항 열림",
   processWrite: (delta: number) => `작성 (${delta >= 0 ? "+" : "−"}${Math.abs(delta)}자)`,
@@ -168,11 +171,15 @@ export const gradingText = {
   processAway: (returned: boolean) => (returned ? "창 벗어남 ~ 돌아옴" : "창 벗어남 (돌아옴 기록 없음)"),
   processSubmitted: "낸 시각",
   processEmpty: "기록이 없습니다.",
-  // 답안지 사이 이동 (가명 순)
+  // 답안지 사이 이동 (가명 순). left: 미채점 수 (이 학생 포함). 채점 중이 아니면 null (세지 않는다).
   prevStudent: "← 이전 학생",
   nextStudent: "다음 학생 →",
-  studentPosition: (i: number, n: number) => `${i} / ${n}`,
-  unsavedScoreConfirm: "저장하지 않은 점수가 있습니다. 이동할까요?",
+  studentPosition: (i: number, n: number, left: number | null) =>
+    left === null ? `${i} / ${n}` : left > 0 ? `${i} / ${n} · 미채점 ${left}명` : `${i} / ${n} · 모두 채점했습니다`,
+  // 학생 목록의 주 버튼 (채점 중)
+  rosterGradeNext: (n: number) => `다음 미채점 학생 채점하기 (${n}명 남음)`,
+  rosterAllScored: "모두 채점했습니다",
+  unsavedScoreConfirm: "저장하지 않은 점수가 있습니다. 이 답안지에 남겨 두고 이동할까요?",
 
   gradingLocked: (examStatus: string, attemptStatus: string) =>
     `점수는 시험이 채점 중이고 응시가 완료일 때 넣습니다. (지금: 시험 ${examStatus}, 응시 ${attemptStatus})`,

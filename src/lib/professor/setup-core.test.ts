@@ -4,6 +4,7 @@ import {
   buildSetupDoc,
   classifySetupError,
   examCodeEditable,
+  examCodeShown,
   missingForSelection,
   parseExamBasics,
   parseNewExam,
@@ -71,6 +72,10 @@ describe("parseNewExam (새 시험의 시험ID)", () => {
     expect(examCodeEditable("draft")).toBe(true);
     expect(examCodeEditable("checking")).toBe(true);
     for (const s of ["ready", "open", "grading", "graded"] as const) expect(examCodeEditable(s)).toBe(false);
+  });
+  it("학생 목록의 시험ID 칸은 채점 중·채점 완료에 숨긴다", () => {
+    for (const s of ["draft", "checking", "ready", "open"] as const) expect(examCodeShown(s)).toBe(true);
+    for (const s of ["grading", "graded"] as const) expect(examCodeShown(s)).toBe(false);
   });
 });
 

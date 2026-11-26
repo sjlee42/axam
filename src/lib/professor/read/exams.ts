@@ -6,6 +6,7 @@ import { extensionTotalSeconds } from "../../rules";
 import { must } from "../../supabase/must";
 import type { DirectAskReason } from "../direct-ask-core";
 import { afterExamPending } from "../after-exam-run-core";
+import { pendingCount, readyRow } from "../grading-core";
 import { rosterSignals, verdictRows, type RosterSignals } from "../signals-core";
 import type { Professor } from "./auth";
 
@@ -55,8 +56,16 @@ export type RosterRow = {
   extensions: { seconds: number; reason: string }[];
 };
 
-/** afterExamPending: 하이라이트나 확인 답 일치가 아직 빠진 끝난 응시 수 ([하이라이트 만들기], after-exam-run-core). */
-export type ExamRoster = { exam: { id: number; title: string; status: ExamStatus; examCode: string }; attempts: RosterRow[]; afterExamPending: number };
+/**
+ * afterExamPending: 하이라이트나 확인 답 일치가 아직 빠진 끝난 응시 수 ([하이라이트 만들기], after-exam-run-core).
+ * highlightsPending: 하이라이트가 준비 안 된 완료 응시 수 (grading-core pendingCount). 0이 아니면 답안지에서 채점을 시작하지 않는다.
+ */
+export type ExamRoster = {
+  exam: { id: number; title: string; status: ExamStatus; examCode: string };
+  attempts: RosterRow[];
+  afterExamPending: number;
+  highlightsPending: number;
+};
 
 const ROSTER_SELECT =
   "id, pseudonym, status, language, highlights_excluded_at, direct_asks (reason), time_extensions (id, seconds, reason), answers (id, scores (id), highlight_runs (answer_id), ai_turns (outcome, ai_refusal_reports (ai_turn_id)), followup_questions (followup_verdicts (id, verdict)), followup_rounds!followup_rounds_answer_id_attempt_id_fkey (id), answer_revisions (id)), followup_attempt_verdicts (id, verdict), away_events (id)" as const;
@@ -85,6 +94,7 @@ export async function getExamRoster(professor: Professor, examId: number): Promi
   return {
     exam,
     afterExamPending: afterExamPending(attempts.map(pendingRow)),
+    highlightsPending: pendingCount(attempts.map(readyRow)),
     attempts: attempts.map(toRosterRow),
   };
 }

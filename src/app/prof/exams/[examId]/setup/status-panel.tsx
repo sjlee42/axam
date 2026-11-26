@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 
-import { actionsFor, isBackStep, type Blocker, type ExamAction } from "@/lib/professor/status-core";
+import { actionEmphasis, actionsFor, type Blocker, type ExamAction } from "@/lib/professor/status-core";
 import type { ExamStatus } from "@/lib/db-enums";
 
 import { changeExamStatusAction } from "../../../actions";
@@ -14,6 +14,7 @@ type Outcome = { kind: "error"; message: string } | { kind: "blockers"; blockers
 /**
  * 상태 버튼 (status-core). 단계 줄은 화면 맨 위(exam-header.tsx)에 있다. 문항 설정·누수 점검·학생 목록이 모두 이 칸을 맨 위에 둔다. 잠그거나 지우는 버튼은 한 번 더 묻는다. 되돌리기 버튼은 회색으로 둔다. 넘어가기 전에 갖출 것은 서버가 센 목록을 그대로 보여 준다.
  * 저장하지 않은 고침이 있으면 [선택 완료]를 막는다 (서버는 저장된 내용으로 판단한다).
+ * 버튼 아래 한 줄은 확인 대화상자와 겹치지 않는 것만 (없는 버튼은 비운다).
  */
 export function StatusPanel({
   examId,
@@ -21,6 +22,7 @@ export function StatusPanel({
   unfinishedAttempts,
   dirty,
   setupSessionId,
+  unscoredAttempts,
 }: {
   examId: number;
   status: ExamStatus;
@@ -28,6 +30,8 @@ export function StatusPanel({
   dirty: boolean;
   /** 문항 설정 화면만 넘긴다 ([선택 완료]에 작업 시간 기록을 붙인다). 다른 화면은 서버 컴포넌트라 함수를 넘길 수 없다. */
   setupSessionId?: () => number | null;
+  /** 학생 목록만 넘긴다: 미채점 응시가 남았으면 [채점 완료]를 회색으로 (status-core actionEmphasis). 다른 화면은 지금처럼. */
+  unscoredAttempts?: number;
 }) {
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [pending, startTransition] = useTransition();
@@ -58,19 +62,18 @@ export function StatusPanel({
           {actions.map((action) => {
             const blockedByDirty = action === "select_done" && dirty;
             const closeAgain = action === "close" && status === "grading";
+            const note = blockedByDirty ? profText.saveFirst : closeAgain ? profText.closeAgain(unfinishedAttempts) : profText.actions[action].note;
             return (
               <div key={action} className="flex max-w-xs flex-col gap-1">
                 <button
                   type="button"
                   disabled={pending || blockedByDirty}
                   onClick={() => run(action)}
-                  className={`btn ${isBackStep(action) ? "btn-secondary" : "btn-primary"}`}
+                  className={`btn ${actionEmphasis(action, unscoredAttempts) === "secondary" ? "btn-secondary" : "btn-primary"}`}
                 >
                   {profText.actions[action].label}
                 </button>
-                <p className="text-xs text-zinc-500">
-                  {blockedByDirty ? profText.saveFirst : closeAgain ? profText.closeAgain(unfinishedAttempts) : profText.actions[action].note}
-                </p>
+                {note && <p className="text-xs text-zinc-500">{note}</p>}
               </div>
             );
           })}

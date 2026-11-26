@@ -5,7 +5,7 @@ import { useState } from "react";
 import { type CitedMaterial, citedLabel } from "@/app/exam/cited";
 import type { DirectAsk, DirectAskReason } from "@/lib/professor/direct-ask-core";
 import type { SheetClues } from "@/lib/professor/read/answer-sheet-clues";
-import type { PageRef, SentenceSignal } from "@/lib/professor/signals-core";
+import type { LegendKind, PageRef, SentenceSignal } from "@/lib/professor/signals-core";
 
 import { markDirectAskAction, writeDirectAskResultAction } from "../../../../actions";
 import { MessageLine } from "../../../../message-line";
@@ -33,23 +33,30 @@ export function markClass(s: SentenceSignal, active: number | null = null): stri
   return out.join(" ");
 }
 
-/** 하이라이트 범례: 답안지에 한 번만 (요약 카드 아래). 바탕 칠은 칩 뒤에 설명 글. */
-export function Legend() {
+/** 하이라이트 범례: 답안지에 한 번만. 이 답안지에서 실제로 칠한 종류만 (signals-core legendKinds). 칠한 것이 없으면 그리지 않는다. */
+export function Legend({ kinds }: { kinds: LegendKind[] }) {
+  if (kinds.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-zinc-700">
       <span className="text-xs font-semibold text-zinc-600">{profText.legendTitle}</span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden className="size-3 rounded-sm bg-amber-400/70" />
-        {profText.hlLegendCopiedStrong}
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden className="size-3 rounded-sm bg-amber-200" />
-        {profText.hlLegendCopiedLight}
-      </span>
-      <span className="underline decoration-wavy decoration-red-600 underline-offset-4">{profText.hlLegendMismatch}</span>
-      <span>
-        <FirstLookBadge /> {profText.hlLegendFirst}
-      </span>
+      {kinds.includes("copied_strong") && (
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="size-3 rounded-sm bg-amber-400/70" />
+          {profText.hlLegendCopiedStrong}
+        </span>
+      )}
+      {kinds.includes("copied_light") && (
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="size-3 rounded-sm bg-amber-200" />
+          {profText.hlLegendCopiedLight}
+        </span>
+      )}
+      {kinds.includes("mismatch") && <span className="underline decoration-wavy decoration-red-600 underline-offset-4">{profText.hlLegendMismatch}</span>}
+      {kinds.includes("first_look") && (
+        <span>
+          <FirstLookBadge /> {profText.hlLegendFirst}
+        </span>
+      )}
     </div>
   );
 }
@@ -144,13 +151,9 @@ export function AnswerWithSignals({
               );
             })}
           </p>
-          {showMarks && <p className="text-xs text-zinc-600">{profText.hlNote}</p>}
         </div>
         <div className="flex flex-col gap-2 text-sm">
-          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-xs font-semibold text-zinc-600">{profText.rubricTitle}</span>
-            {made && <span className="text-xs text-zinc-600">{profText.rubricHint}</span>}
-          </p>
+          <span className="text-xs font-semibold text-zinc-600">{profText.rubricTitle}</span>
           <ul className="flex flex-col gap-2">
             {rubric.map((r, i) => {
               const pressed = showMarks && active === i;
@@ -174,6 +177,7 @@ export function AnswerWithSignals({
                     <button
                       type="button"
                       aria-pressed={pressed}
+                      title={profText.rubricHint}
                       onClick={() => pressRubric(i)}
                       className={`w-full rounded-md border p-3 text-left ${pressed ? "border-sky-600 bg-sky-50 ring-2 ring-sky-600/20" : "border-zinc-200 hover:border-sky-300"}`}
                     >
@@ -191,6 +195,15 @@ export function AnswerWithSignals({
       {current && <Evidence sentence={current} clues={clues} materials={materials} onClose={() => setSelected(null)} />}
     </div>
   );
+}
+
+/** 답안지 위쪽의 접힌 "확인 질문 (시험 전체)" (page.tsx FollowupRounds의 details id와 같다). */
+const FOLLOWUP_ROUNDS_ID = "followup-rounds";
+
+/** "확인 질문 전체 보기": 접힌 칸을 먼저 펼친다 (그다음 링크가 그 칸으로 건너뛴다). */
+function openFollowupRounds() {
+  const d = document.getElementById(FOLLOWUP_ROUNDS_ID);
+  if (d instanceof HTMLDetailsElement) d.open = true;
 }
 
 function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceSignal; clues: SheetClues; materials: Materials; onClose: () => void }) {
@@ -264,7 +277,7 @@ function Evidence({ sentence, clues, materials, onClose }: { sentence: SentenceS
                 <span className="mr-2 text-xs text-zinc-600">{profText.verdictTitle}</span>
                 {r.reason}
               </p>
-              <a href="#followup-rounds" className="self-start text-xs font-medium text-brand-700 underline underline-offset-2">
+              <a href={`#${FOLLOWUP_ROUNDS_ID}`} onClick={openFollowupRounds} className="self-start text-xs font-medium text-brand-700 underline underline-offset-2">
                 {profText.followupRoundsJump}
               </a>
             </div>
@@ -296,7 +309,7 @@ export function DirectAskPanel({
   return (
     <section id="direct-ask" className="flex flex-col gap-3 card text-sm">
       <h2>{profText.directAskTitle}</h2>
-      <p className="text-zinc-600">{enabled ? profText.directAskNote : profText.directAskLocked}</p>
+      {!enabled && <p className="text-zinc-600">{profText.directAskLocked}</p>}
       <ul className="flex flex-col gap-3">
         {shown.map((reason) => {
           const ask = asks.find((a) => a.reason === reason);

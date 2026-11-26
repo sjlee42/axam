@@ -4,11 +4,13 @@ import { latestById, latestByKey } from "../latest";
 import {
   buildAnswerSignals,
   latestRoundsVerdict,
+  legendKinds,
   rosterSignals,
   roundMismatchSentences,
   segmentAnswer,
   tallyAttempt,
   type AnswerSignalSource,
+  type SentenceSignal,
 } from "./signals-core";
 
 const base = (over: Partial<AnswerSignalSource> = {}): AnswerSignalSource => ({
@@ -178,5 +180,38 @@ describe("회차 응시 (시험 전체 3회)", () => {
     const legacy = rosterSignals({ followups: [{ verdicts: [{ id: 1, verdict: "match" }] }], turns });
     expect(legacy.rounds).toBeNull();
     expect(legacy.verdicts).toMatchObject({ match: 1 });
+  });
+});
+
+describe("legendKinds", () => {
+  const sentence = (over: Partial<SentenceSignal> = {}): SentenceSignal => ({
+    position: 1,
+    body: "문장.",
+    rubric: [],
+    rubricIndex: [],
+    copiedTurns: [],
+    mismatch: false,
+    firstLook: false,
+    humanPart: null,
+    ...over,
+  });
+
+  it("칠한 종류만 고정 순서로, 칠한 것이 없으면 빈 배열", () => {
+    expect(legendKinds([{ highlights: "made", sentences: [sentence({ rubricIndex: [0] })] }])).toEqual([]);
+    expect(legendKinds([])).toEqual([]);
+    expect(
+      legendKinds([
+        { highlights: "made", sentences: [sentence({ mismatch: true, copiedTurns: [1], firstLook: true, humanPart: true })] },
+        { highlights: "made", sentences: [sentence({ copiedTurns: [2], humanPart: false })] },
+      ]),
+    ).toEqual(["copied_strong", "copied_light", "mismatch", "first_look"]);
+  });
+
+  it("사람의 몫을 아직 나누지 않은 옮김(null)은 옅게 (화면 칠하기와 같다)", () => {
+    expect(legendKinds([{ highlights: "made", sentences: [sentence({ copiedTurns: [1] })] }])).toEqual(["copied_light"]);
+  });
+
+  it("하이라이트를 만들지 않은 칸은 보지 않는다", () => {
+    expect(legendKinds([{ highlights: "not_made", sentences: [sentence({ mismatch: true })] }])).toEqual([]);
   });
 });

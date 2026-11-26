@@ -7,7 +7,8 @@ import { stepParamOf, STUDENTS_ANCHOR, viewingStep, type SearchParams } from "@/
 import { AFTER_EXAM_STATUSES } from "@/lib/professor/after-exam-run-core";
 import { getExamRoster } from "@/lib/professor/read/exams";
 import { UNFINISHED } from "@/lib/professor/status-core";
-import { examCodeEditable } from "@/lib/professor/setup-core";
+import { examCodeEditable, examCodeShown } from "@/lib/professor/setup-core";
+import { firstUnscored, needsScore } from "@/lib/professor/sheet-core";
 
 import { attemptHasRecords } from "@/lib/professor/exam-delete-core";
 
@@ -27,9 +28,9 @@ import { TimeExtension } from "./time-extension";
 const EXTENSION_FORM_ID = "time-extension-form";
 
 // S5 학생 목록: 가명으로. 신호로 정렬하지 않는다 (가명 순. 들어온 순서로 누구인지 짐작되지 않게, read/exams.ts).
-// 학생은 학번·이름·시험ID로 들어온다. 시험ID는 여기서 보이고, 작성 중·점검 중에는 바꿀 수 있다. 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시.
+// 학생은 학번·이름·시험ID로 들어온다. 시험ID는 여기서 보이고(채점 중·채점 완료에는 숨긴다), 작성 중·점검 중에는 바꿀 수 있다. 신호 개수(확인 답 일치 네 칸·거절된 질문·AI 거절 신고)와 직접 물어볼 학생 표시.
 // 신호는 점수에 반영하지 않는다. AI 옮김 문장 수는 세지 않는다.
-// 응시 중·채점 중에는 [하이라이트 만들기](끝난 응시의 하이라이트·확인 답 일치), 채점 중에는 점수 CSV. 하이라이트는 늘 켠다 (답안지에서 교수가 잠깐 끌 수 있다).
+// 응시 중·채점 중에는 [하이라이트 만들기](끝난 응시의 하이라이트·확인 답 일치), 채점 중에는 점수 CSV와 [다음 미채점 학생 채점하기](하이라이트가 다 준비된 뒤). 하이라이트는 늘 켠다 (답안지에서 교수가 잠깐 끌 수 있다).
 // 시간 연장: 준비 완료·응시 중에 제출 전 응시를 골라 넣는다. 연장 합은 늘 보인다 (넣은 줄은 칸에 마우스를 올리면).
 /** [하이라이트 만들기]의 서버 액션 시간: 응시 3개씩 동시에, 응시 하나에 AI 호출(칸마다 분류·확인 답 판정)이 각각 최대 30초에 두 번까지. */
 export const maxDuration = 300;
@@ -48,12 +49,12 @@ export default function RosterPage({ params, searchParams }: PageProps<"/prof/ex
 const ROSTER_ANCHORS = { code: "exam-code", extension: "exam-extension" } as const;
 
 
-/** 목차: 시험 상태 · 학생 목록 · 시험ID · (시간 연장). 화면에 있는 칸만. */
-function outlineItems({ extendable }: { extendable: boolean }): OutlineItem[] {
+/** 목차: 시험 상태 · 학생 목록 · (시험ID) · (시간 연장). 화면에 있는 칸만. */
+function outlineItems({ extendable, codeShown }: { extendable: boolean; codeShown: boolean }): OutlineItem[] {
   return [
     { id: SETUP_ANCHORS.status, label: profText.statusTitle },
     { id: STUDENTS_ANCHOR, label: profText.rosterTitle },
-    { id: ROSTER_ANCHORS.code, label: profText.examCodeLabel },
+    ...(codeShown ? [{ id: ROSTER_ANCHORS.code, label: profText.examCodeLabel }] : []),
     ...(extendable ? [{ id: ROSTER_ANCHORS.extension, label: profText.extensionTitle }] : []),
   ];
 }
@@ -64,10 +65,12 @@ async function Roster({ params, searchParams }: { params: Promise<{ examId: stri
   const examId = Number((await params).examId);
   const roster = await getExamRoster(professor, examId);
   if (!roster) return <NotFound name={professor.name} />;
-  const { exam, attempts, afterExamPending } = roster;
+  const { exam, attempts, afterExamPending, highlightsPending } = roster;
   const extendable = examAllowsExtension(exam.status) && attempts.some((a) => attemptAllowsExtension(a.status));
   const viewing = viewingStep("roster", exam.status, stepParamOf(await searchParams));
   const unfinished = attempts.filter((a) => UNFINISHED.includes(a.status)).length;
+  const unscored = attempts.filter(needsScore).length;
+  const codeShown = examCodeShown(exam.status);
 
   return (
     <>
@@ -81,13 +84,22 @@ async function Roster({ params, searchParams }: { params: Promise<{ examId: stri
       />
       <div className="page">
         <div className="grid items-start gap-8 lg:grid-cols-[12.5rem_minmax(0,1fr)]">
-          <SimpleOutline items={outlineItems({ extendable })} />
+          <SimpleOutline items={outlineItems({ extendable, codeShown })} />
           <div className="flex min-w-0 flex-col gap-6">
-            <StatusPanel examId={exam.id} status={exam.status} unfinishedAttempts={unfinished} dirty={false} />
-            <Students examId={exam.id} status={exam.status} attempts={attempts} extendable={extendable} afterExamPending={afterExamPending} />
-            <div id={ROSTER_ANCHORS.code}>
-              <ExamCode examId={exam.id} examCode={exam.examCode} editable={examCodeEditable(exam.status)} />
-            </div>
+            <StatusPanel examId={exam.id} status={exam.status} unfinishedAttempts={unfinished} unscoredAttempts={unscored} dirty={false} />
+            <Students
+              examId={exam.id}
+              status={exam.status}
+              attempts={attempts}
+              extendable={extendable}
+              afterExamPending={afterExamPending}
+              highlightsPending={highlightsPending}
+            />
+            {codeShown && (
+              <div id={ROSTER_ANCHORS.code}>
+                <ExamCode examId={exam.id} examCode={exam.examCode} editable={examCodeEditable(exam.status)} />
+              </div>
+            )}
             {extendable && (
               <div id={ROSTER_ANCHORS.extension}>
                 <TimeExtension examId={exam.id} formId={EXTENSION_FORM_ID} />
@@ -102,30 +114,47 @@ async function Roster({ params, searchParams }: { params: Promise<{ examId: stri
 
 type RosterAttempts = NonNullable<Awaited<ReturnType<typeof getExamRoster>>>["attempts"];
 
-/** 학생 목록 칸 (단계 줄의 응시 중·채점이 바로 이 칸으로 온다). */
+/**
+ * 학생 목록 칸 (단계 줄의 응시 중·채점이 바로 이 칸으로 온다).
+ * 채점 중이고 하이라이트가 다 준비됐으면 주 버튼 [다음 미채점 학생 채점하기]: 가명 순으로 처음 만나는 미채점 응시로 간다.
+ */
 function Students({
   examId,
   status,
   attempts,
   extendable,
   afterExamPending,
+  highlightsPending,
 }: {
   examId: number;
   status: ExamStatus;
   attempts: RosterAttempts;
   extendable: boolean;
   afterExamPending: number;
+  highlightsPending: number;
 }) {
   const exam = { id: examId, status };
+  const gradeNext = exam.status === "grading" && highlightsPending === 0 && attempts.some((a) => a.status === "completed");
+  const next = gradeNext ? firstUnscored(attempts) : null;
   return (
     <section id={STUDENTS_ANCHOR} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2>{profText.rosterTitle}</h2>
-        {(exam.status === "grading" || exam.status === "graded") && (
-          <a href={`/prof/exams/${exam.id}/scores.csv`} className="btn btn-secondary btn-sm" title={profText.scoresCsvNote}>
-            {profText.scoresCsv}
-          </a>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {(exam.status === "grading" || exam.status === "graded") && (
+            <a href={`/prof/exams/${exam.id}/scores.csv`} className="btn btn-secondary btn-sm" title={profText.scoresCsvNote}>
+              {profText.scoresCsv}
+            </a>
+          )}
+          {gradeNext &&
+            (next !== null ? (
+              <Link href={`/prof/exams/${exam.id}/attempts/${next}`} className="btn btn-primary">
+                {profText.rosterGradeNext(attempts.filter(needsScore).length)}
+              </Link>
+            ) : (
+              <span className="text-sm font-medium text-emerald-700">{profText.rosterAllScored}</span>
+            ))}
+        </div>
       </div>
       {afterExamPending > 0 && (AFTER_EXAM_STATUSES as readonly ExamStatus[]).includes(exam.status) && <AfterExam examId={exam.id} pending={afterExamPending} />}
       {attempts.length === 0 ? (
@@ -141,7 +170,7 @@ function Students({
                 <th>{profText.languageLabel}</th>
                 <th>{profText.extensionColumn}</th>
                 <th>{profText.scoredLabel}</th>
-                <th>{profText.rosterVerdictLabel}</th>
+                <th>{profText.verdictTitle}</th>
                 <th>{profText.rosterRefusedLabel}</th>
                 <th>{profText.rosterReportedLabel}</th>
                 <th>{profText.rosterPasteLabel}</th>
@@ -192,9 +221,6 @@ function Students({
             </tbody>
           </table>
         </div>
-      )}
-      {attempts.length > 0 && (
-        <p className="text-xs text-zinc-600">{profText.rosterSignalsNote}</p>
       )}
     </section>
   );

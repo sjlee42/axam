@@ -4,7 +4,7 @@ import { createAdminClient } from "../../supabase/admin";
 import { isScoreRefused, isUniqueViolation } from "../../db-errors";
 import { isPositiveInt } from "../../ids";
 import { markDirectAskCore, writeDirectAskResultCore, type DirectAskRepo, type DirectAskResult } from "../direct-ask-core";
-import { readyRow, saveScoreCore, startGradingCore, type GradingRepo, type GradingWriteResult } from "../grading-core";
+import { readyRow, saveScoresCore, startGradingCore, type GradingRepo, type GradingWriteResult, type SaveScoresResult } from "../grading-core";
 import { requireProfessor, type Professor } from "../read/auth";
 import { sumPoints } from "../sheet-core";
 import { endedAtNotBefore } from "./shared";
@@ -13,9 +13,12 @@ import { must } from "../../supabase/must";
 // 답안지 채점: 점수·채점 시간(grading-core), 직접 물어보기(direct-ask-core), 점수 CSV의 실명.
 // 쓰기 순서는 shared.ts 머리말.
 
-/** 점수 넣기 (넣을 때마다 한 줄, 가장 최근 줄이 지금 점수). workSessionId를 주면 그 응시의 점수가 다 찼을 때 채점 시간을 끝낸다. */
-export async function saveScore(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<GradingWriteResult> {
-  return saveScoreCore(input, gradingRepo(await requireProfessor()));
+/**
+ * 한 응시의 여러 칸에 점수 넣기 (칸마다 한 줄, 가장 최근 줄이 지금 점수). 결과는 칸마다.
+ * workSessionId를 주면 그 응시의 점수가 다 찼을 때 채점 시간을 끝낸다.
+ */
+export async function saveScores(input: unknown): Promise<SaveScoresResult> {
+  return saveScoresCore(input, gradingRepo(await requireProfessor()));
 }
 
 /** 답안지를 열었을 때 채점 시간 시작. 채점할 수 없는 응시이거나 하이라이트가 다 준비되기 전이면 열지 않는다. */
@@ -52,23 +55,21 @@ function gradingRepo(professor: Professor): GradingRepo {
   const db = professor.client;
   const admin = createAdminClient();
   return {
-    async findAnswer(answerId) {
-      const answer = must(
+    async findAnswers(answerIds) {
+      const answers = must(
         await db
           .from("answers")
           .select("id, attempt_id, attempts!inner (exam_id, status, exams!inner (status)), subquestions!inner (rubric_items (points))")
-          .eq("id", answerId)
-          .maybeSingle(),
+          .in("id", [...answerIds]),
       );
-      if (!answer) return null;
-      return {
+      return answers.map((answer) => ({
         answerId: answer.id,
         attemptId: answer.attempt_id,
         examId: answer.attempts.exam_id,
         examStatus: answer.attempts.exams.status,
         attemptStatus: answer.attempts.status,
         maxPoints: sumPoints(answer.subquestions.rubric_items.map((r) => Number(r.points))),
-      };
+      }));
     },
     async insertScore(row) {
       const { error } = await admin.from("scores").insert({ answer_id: row.answerId, points: row.points, memo: row.memo });

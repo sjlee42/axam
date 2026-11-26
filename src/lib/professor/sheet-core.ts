@@ -1,4 +1,5 @@
 // 교수용 답안지 모양 만들기. next/*·server-only에 기대지 않는다. DB 읽기는 read/answer-sheet.ts.
+import type { AttemptStatus } from "../db-enums";
 
 export type SheetSource = {
   questions: {
@@ -72,4 +73,41 @@ export function minutesSinceStart(startedAt: string | null, at: string): number 
   const ms = Date.parse(at) - Date.parse(startedAt);
   if (!Number.isFinite(ms)) return null;
   return Math.max(0, Math.floor(ms / 60_000));
+}
+
+/** 응시 한 줄의 채점 진행: 답안 칸 수와 점수가 한 줄이라도 있는 칸 수. */
+export type ScoreProgress = { attemptId: number; status: AttemptStatus; answers: number; scored: number };
+
+/** 미채점 응시: 응시가 완료이고 점수 받은 칸이 답안 칸보다 적다 (status-core의 [채점 완료] 막기와 같은 정의). 답안 칸이 없는 응시는 아니다. */
+export const needsScore = (r: Pick<ScoreProgress, "status" | "answers" | "scored">): boolean => r.status === "completed" && r.scored < r.answers;
+
+/** 학생 목록 순서(가명 순)에서 처음 만나는 미채점 응시. 없으면 null. */
+export function firstUnscored(rows: readonly ScoreProgress[]): number | null {
+  return rows.find(needsScore)?.attemptId ?? null;
+}
+
+export type SheetNeighbors = {
+  prev: number | null;
+  next: number | null;
+  /** 이 응시의 자리 (1부터). 목록에 없으면 0. */
+  index: number;
+  total: number;
+  /** 이 응시 뒤에서 처음 만나는 미채점 응시. 끝까지 없으면 처음부터 다시 찾는다. 이 응시는 빼고, 없으면 null. */
+  nextUnscored: number | null;
+  /** 미채점 응시 수 (이 응시가 미채점이면 이 응시도 센다). */
+  unscoredLeft: number;
+};
+
+/** 답안지 사이 이동 (가명 순으로 놓은 rows에서): 앞뒤 응시와 다음 미채점 응시. */
+export function sheetNeighbors(rows: readonly ScoreProgress[], attemptId: number): SheetNeighbors {
+  const i = rows.findIndex((r) => r.attemptId === attemptId);
+  const order = i < 0 ? rows : [...rows.slice(i + 1), ...rows.slice(0, i)];
+  return {
+    prev: i > 0 ? rows[i - 1].attemptId : null,
+    next: i >= 0 && i < rows.length - 1 ? rows[i + 1].attemptId : null,
+    index: i + 1,
+    total: rows.length,
+    nextUnscored: order.find((r) => r.attemptId !== attemptId && needsScore(r))?.attemptId ?? null,
+    unscoredLeft: rows.filter(needsScore).length,
+  };
 }

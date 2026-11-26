@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSheetQuestions, minutesSinceStart, sumPoints, type SheetSource } from "./sheet-core";
+import { buildSheetQuestions, firstUnscored, minutesSinceStart, needsScore, sheetNeighbors, sumPoints, type ScoreProgress, type SheetSource } from "./sheet-core";
 
 const source: SheetSource = {
   questions: [
@@ -86,5 +86,51 @@ describe("minutesSinceStart", () => {
     expect(minutesSinceStart(start, "2026-11-25T05:59:00Z")).toBe(0);
     expect(minutesSinceStart(null, "2026-11-25T06:10:00Z")).toBeNull();
     expect(minutesSinceStart(start, "없음")).toBeNull();
+  });
+});
+
+describe("미채점 응시와 답안지 사이 이동", () => {
+  const row = (attemptId: number, over: Partial<ScoreProgress> = {}): ScoreProgress => ({ attemptId, status: "completed", answers: 2, scored: 0, ...over });
+  // 가명 순: 1(다 채점) 2(미채점) 3(응시 중) 4(미채점) 5(답안 칸 없음) 6(일부만 채점)
+  const rows = [row(1, { scored: 2 }), row(2), row(3, { status: "in_progress" }), row(4), row(5, { answers: 0 }), row(6, { scored: 1 })];
+
+  it("needsScore: 완료이고 점수 받은 칸이 답안 칸보다 적을 때만", () => {
+    expect(rows.map(needsScore)).toEqual([false, true, false, true, false, true]);
+    expect(needsScore({ status: "translation_check", answers: 2, scored: 0 })).toBe(false);
+  });
+
+  it("firstUnscored: 목록 순으로 처음 만나는 미채점, 없으면 null", () => {
+    expect(firstUnscored(rows)).toBe(2);
+    expect(firstUnscored([row(1, { scored: 2 }), row(3, { status: "issued" })])).toBeNull();
+    expect(firstUnscored([])).toBeNull();
+  });
+
+  it("앞뒤·자리는 가명 순 그대로 (처음·끝은 null)", () => {
+    expect(sheetNeighbors(rows, 3)).toMatchObject({ prev: 2, next: 4, index: 3, total: 6 });
+    expect(sheetNeighbors(rows, 1)).toMatchObject({ prev: null, next: 2, index: 1 });
+    expect(sheetNeighbors(rows, 6)).toMatchObject({ prev: 5, next: null, index: 6 });
+  });
+
+  it("다음 미채점은 지금 학생 뒤에서 찾고, 응시 중·다 채점함·답안 칸 없는 응시는 건너뛴다", () => {
+    expect(sheetNeighbors(rows, 2).nextUnscored).toBe(4);
+    expect(sheetNeighbors(rows, 4).nextUnscored).toBe(6);
+    expect(sheetNeighbors(rows, 3).nextUnscored).toBe(4);
+  });
+
+  it("끝까지 없으면 처음부터 다시 찾고, 지금 학생은 뺀다", () => {
+    expect(sheetNeighbors(rows, 6).nextUnscored).toBe(2);
+    expect(sheetNeighbors([row(1), row(2, { scored: 2 })], 1).nextUnscored).toBeNull();
+  });
+
+  it("남은 미채점이 없으면 null, 미채점 수는 지금 학생도 센다", () => {
+    const done = [row(1, { scored: 2 }), row(2, { scored: 2 })];
+    expect(sheetNeighbors(done, 1)).toMatchObject({ nextUnscored: null, unscoredLeft: 0 });
+    expect(sheetNeighbors(rows, 2).unscoredLeft).toBe(3);
+    expect(sheetNeighbors(rows, 1).unscoredLeft).toBe(3);
+    expect(sheetNeighbors([row(1)], 1)).toMatchObject({ prev: null, next: null, index: 1, total: 1, nextUnscored: null, unscoredLeft: 1 });
+  });
+
+  it("지금 학생이 목록에 없으면 자리 0, 앞뒤 없음, 다음 미채점은 처음부터", () => {
+    expect(sheetNeighbors(rows, 99)).toEqual({ prev: null, next: null, index: 0, total: 6, nextUnscored: 2, unscoredLeft: 3 });
   });
 });

@@ -22,7 +22,7 @@ import type { SetExamSequentialResult } from "@/lib/professor/exam-sequential-co
 import { setExamSequential } from "@/lib/professor/write/exam-sequential";
 import { addTimeExtensions } from "@/lib/professor/write/extension";
 import { makeFollowupSamples, setFollowupCommon } from "@/lib/professor/write/followup-samples";
-import { markDirectAsk, saveScore, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
+import { markDirectAsk, saveScores, startGrading, writeDirectAskResult } from "@/lib/professor/write/grading";
 import { excludeHighlights } from "@/lib/professor/write/highlights";
 import type { AfterExamRunResult } from "@/lib/professor/after-exam-run-core";
 import { runAfterExam } from "@/lib/professor/write/after-exam";
@@ -35,7 +35,7 @@ import { changeExamStatus, startSetupSession } from "@/lib/professor/write/statu
 import { retranslateSentence, translateAttempt, translateExamContent } from "@/lib/professor/write/translation";
 import { createProfessorClient } from "@/lib/supabase/professor";
 import type { CommonResult, MakeSamplesResult } from "@/lib/professor/followup-samples-core";
-import type { GradingWriteResult } from "@/lib/professor/grading-core";
+import { parseScoreNext, scoreNextPath, type SaveScoresResult, type ScoreItemInput, type ScoreNext } from "@/lib/professor/grading-core";
 
 /** 교수 쓰기가 예외로 끝났을 때의 결과: 로그인이 끊겼거나(not_logged_in) 모르는 오류(error). */
 type Failed = { ok: false; reason: "not_logged_in" | "error" };
@@ -93,13 +93,26 @@ export async function logoutAction(): Promise<void> {
   redirect("/prof/login");
 }
 
-export type ScoreActionResult = GradingWriteResult | Failed;
+export type ScoresActionResult = SaveScoresResult | Failed;
 
-/** 점수 저장. 교수 확인·대상 확인은 professor/write/*가 매번 한다 (서버 액션은 proxy를 믿지 않는다). */
-export async function saveScoreAction(input: { answerId: number; points: number; memo: string; workSessionId?: number }): Promise<ScoreActionResult> {
-  // 답안지 전체가 오류 화면으로 바뀌면 다른 칸에 넣어 둔 값이 사라진다. 그 칸에만 알린다.
-  // 성공하면 지금 점수·이력·학생 목록의 개수를 다시 그린다.
-  return guarded("saveScoreAction", () => saveScore(input), refreshIfOk);
+/**
+ * 점수 칸 [저장]: 한 응시의 바뀐 칸들을 한 번에 넣는다. 교수 확인·대상 확인은 professor/write/*가 매번 한다 (서버 액션은 proxy를 믿지 않는다).
+ * 답안지 전체가 오류 화면으로 바뀌면 넣어 둔 값이 사라진다. 결과는 칸마다 돌려주고 화면이 그 칸에 알린다.
+ * 한 칸이라도 넣었으면 지금 화면(점수·이력·이동 줄)을 다시 그린다. 모두 넣었고 next가 있으면 그다음 그 화면으로 간다:
+ * refresh를 redirect 앞에 둔다 (뒤로 가기로 돌아왔을 때 이 답안지가 저장 전 모습으로 보이지 않게). redirect는 guarded 밖에서 (예외로 동작한다).
+ */
+export async function saveScoresAction(input: { items: ScoreItemInput[]; workSessionId?: number; next?: ScoreNext }): Promise<ScoresActionResult> {
+  const next = parseScoreNext(input?.next);
+  if (next === "invalid") return { ok: false, reason: "bad_request" };
+  const r = await guarded(
+    "saveScoresAction",
+    () => saveScores({ items: input?.items, workSessionId: input?.workSessionId }),
+    (r) => {
+      if ("results" in r && r.results.some((x) => x.ok)) refresh();
+    },
+  );
+  if (r.ok && next) redirect(scoreNextPath(r.examId, next));
+  return r;
 }
 
 /** 답안지를 열면 화면이 부른다: 채점 시간 시작. 채점할 수 없는 응시면 기록하지 않는다. */

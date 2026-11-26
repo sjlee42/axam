@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ExamStatus } from "../db-enums";
 import type { Rulebook, SetupDoc } from "./setup-core";
-import { actionsFor, blockersFor, changeExamStatusCore, EXAM_ACTIONS, finishAttemptOnClose, isBackStep, type ExamAction, type FinishRepo, type Readiness, type StatusRepo } from "./status-core";
+import { actionEmphasis, actionsFor, blockersFor, changeExamStatusCore, EXAM_ACTIONS, finishAttemptOnClose, isBackStep, type ExamAction, type FinishRepo, type Readiness, type StatusRepo } from "./status-core";
 
 const rules: Rulebook = {
   A: { allowed: [], forbidden: ["전부"], followup_kinds: ["reason"] },
@@ -320,5 +320,20 @@ describe("finishAttemptOnClose", () => {
     const f = finishRepo("in_progress", { raceTo: "followup" });
     await finishAttemptOnClose(1, f.repo);
     expect(f.status).toBe("completed");
+  });
+});
+
+describe("actionEmphasis", () => {
+  it("되돌리기는 회색, 나머지는 주 버튼", () => {
+    expect(actionEmphasis("back_to_open")).toBe("secondary");
+    expect(actionEmphasis("reopen")).toBe("secondary");
+    expect(actionEmphasis("close")).toBe("primary");
+    expect(actionEmphasis("open", 3)).toBe("primary");
+  });
+
+  it("[채점 완료]는 미채점 수를 넘긴 화면에서 남았을 때만 회색. 넘기지 않으면 지금처럼 주 버튼", () => {
+    expect(actionEmphasis("finish_grading", 2)).toBe("secondary");
+    expect(actionEmphasis("finish_grading", 0)).toBe("primary");
+    expect(actionEmphasis("finish_grading")).toBe("primary");
   });
 });

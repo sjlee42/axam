@@ -93,6 +93,23 @@ export function buildAnswerSignals(src: AnswerSignalSource): AnswerSignals {
   return { verdict, hasFollowup: src.followup !== null, highlights: state, sentences };
 }
 
+export type LegendKind = "copied_strong" | "copied_light" | "mismatch" | "first_look";
+
+/**
+ * 답안지 범례에 넣을 종류: 하이라이트를 만든 칸에서 실제로 칠한 것만 (화면 칠하기 markClass와 같은 나눔: 사람의 몫이면 진하게, 아니면 옅게).
+ * 칠한 것이 없으면 빈 배열 (범례를 숨긴다). 순서는 고정.
+ */
+export function legendKinds(answers: readonly Pick<AnswerSignals, "highlights" | "sentences">[]): LegendKind[] {
+  const shown = answers.filter((a) => a.highlights === "made").flatMap((a) => a.sentences);
+  const has: Record<LegendKind, boolean> = {
+    copied_strong: shown.some((s) => s.copiedTurns.length > 0 && s.humanPart === true),
+    copied_light: shown.some((s) => s.copiedTurns.length > 0 && s.humanPart !== true),
+    mismatch: shown.some((s) => s.mismatch),
+    first_look: shown.some((s) => s.firstLook),
+  };
+  return (["copied_strong", "copied_light", "mismatch", "first_look"] as const).filter((k) => has[k]);
+}
+
 export type VerdictTally = Record<Verdict, number> & { /** 확인 질문은 있는데 아직 판정이 없는 수. */ unjudged: number };
 
 /** 응시 하나의 확인 답 일치 네 칸 개수 (가장 최근 판정만, tallyVerdicts). 백분율은 내지 않는다. */

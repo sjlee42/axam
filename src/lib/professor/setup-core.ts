@@ -91,6 +91,9 @@ export function parseNewExam(input: { title: unknown; durationMinutes: unknown; 
 /** 시험ID는 작성 중·점검 중에만 바꾼다 (준비 완료부터는 학생에게 알려 준 값이다. DB 트리거도 막는다). */
 export const examCodeEditable = (status: ExamStatus): boolean => status === "draft" || status === "checking";
 
+/** 학생 목록에 시험ID 칸을 둘지: 학생이 들어오는 동안까지만 (채점 중·채점 완료에는 숨긴다). */
+export const examCodeShown = (status: ExamStatus): boolean => status !== "grading" && status !== "graded";
+
 /**
  * 화면이 보낸 설정 읽기. 모양·타입·길이·범위가 맞지 않으면 null (화면은 이미 같은 한계로 막으므로, 여기서 걸리면 조작된 요청이다).
  * 글은 앞뒤 공백을 지운다 (제시문·질문은 줄바꿈을 그대로 둔다: 앞뒤만 지운다).

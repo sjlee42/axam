@@ -42,6 +42,16 @@ export function isBackStep(action: ExamAction): boolean {
   return STATUS_ORDER.indexOf(to) < STATUS_ORDER.indexOf(from);
 }
 
+/**
+ * 버튼 모양: 되돌리기는 회색. [채점 완료]는 미채점 응시가 남았으면 회색 (다음 미채점 학생 채점이 먼저다).
+ * unscoredAttempts는 미채점 수를 아는 화면(학생 목록)만 넘긴다. 넘기지 않으면 [채점 완료]는 지금처럼 주 버튼이다.
+ */
+export function actionEmphasis(action: ExamAction, unscoredAttempts?: number): "primary" | "secondary" {
+  if (isBackStep(action)) return "secondary";
+  if (action === "finish_grading" && unscoredAttempts !== undefined && unscoredAttempts > 0) return "secondary";
+  return "primary";
+}
+
 /** 지금 상태에서 누를 수 있는 버튼 (화면 순서). 채점 중의 [응시 닫기]는 남은 응시 마저 끝내기다. */
 export function actionsFor(status: ExamStatus, unfinishedAttempts = 0): ExamAction[] {
   switch (status) {

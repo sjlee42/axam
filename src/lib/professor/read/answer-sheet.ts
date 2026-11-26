@@ -10,7 +10,7 @@ import { must } from "../../supabase/must";
 import type { DirectAsk, DirectAskReason } from "../direct-ask-core";
 import { attemptReady, pendingCount, readyRow } from "../grading-core";
 import type { ProcessAwayEvent, ProcessRevision } from "../process-core";
-import { buildSheetQuestions, type SheetQuestion, type SheetSource } from "../sheet-core";
+import { buildSheetQuestions, sheetNeighbors, type SheetNeighbors, type SheetQuestion, type SheetSource } from "../sheet-core";
 import type { VerdictTally } from "../signals-core";
 import { loadClues, pageRefs, type RubricRef, type SheetClues, type SheetRounds } from "./answer-sheet-clues";
 import { loadTranslation, type SheetTranslation } from "./answer-sheet-translation";
@@ -57,8 +57,8 @@ export type AnswerSheet = {
   process: { revisions: ProcessRevision[]; away: ProcessAwayEvent[] } | null;
   /** 시험 답안을 낸 때 (응시 중 → 다음 단계로 넘어간 상태 변경). system이면 시간 끝 자동 제출. 아직이면 null. */
   submitted: { at: string; bySystem: boolean } | null;
-  /** 답안지 사이 이동: 그 시험의 응시를 가명 순으로 놓았을 때 앞뒤 응시와 이 응시의 자리(1부터). */
-  neighbors: { prev: number | null; next: number | null; index: number; total: number };
+  /** 답안지 사이 이동: 그 시험의 응시를 가명 순으로 놓았을 때 앞뒤 응시, 이 응시의 자리(1부터), 다음 미채점 응시와 미채점 수 (sheet-core). */
+  neighbors: SheetNeighbors;
 };
 
 type HighlightsGate = { pending: number; mineReady: boolean };
@@ -73,15 +73,16 @@ export async function getAnswerSheet(professor: Professor, examId: number, attem
   const attempt = must(await db.from("attempts").select(SHEET_ATTEMPT_SELECT).eq("id", attemptId).eq("exam_id", examId).maybeSingle());
   if (!attempt) return null;
 
-  const { questionRows, answerRows, materialRows } = await readSheetRows(db, examId, attemptId);
-  const bodies = await readSubmittedBodies(db, answerRows);
-  const highlightsGate = await readHighlightsGate(db, examId, attemptId, attempt.exams.status);
+  // 그 시험의 응시 읽기(이동·하이라이트 준비)는 시험 상태만 있으면 되므로 문항·답안 읽기와 같이 돌린다.
+  const [{ questionRows, answerRows, materialRows, bodies }, { highlightsGate, neighbors }] = await Promise.all([
+    readSheetRows(db, examId, attemptId).then(async (rows) => ({ ...rows, bodies: await readSubmittedBodies(db, rows.answerRows) })),
+    readExamAttempts(db, examId, attemptId, attempt.exams.status),
+  ]);
   // 하이라이트가 다 준비되기 전에는 단서를 보내지 않는다 (원문만 읽기로, grading-core).
   const open = highlightsGate.pending === 0;
-  const [clues, process, neighbors] = await Promise.all([
+  const [clues, process] = await Promise.all([
     open ? loadClues(db, attemptId, answerRows, rubricBySubquestion(questionRows)) : null,
     open ? readProcessRows(db, attemptId, answerRows) : null,
-    readNeighbors(db, examId, attemptId),
   ]);
   const submit = attempt.state_changes.filter((c) => c.from_status === "in_progress").sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
 
@@ -123,13 +124,6 @@ async function readProcessRows(db: ProfessorClient, attemptId: number, answers: 
     revisions: must(revisions).map((r) => ({ id: r.id, answerId: r.answer_id, body: r.body, pasted: r.pasted, createdAt: r.created_at })),
     away: must(away).map((e) => ({ id: e.id, attemptId: e.attempt_id, kind: e.kind, stage: e.stage, subquestionId: e.subquestion_id, round: e.followup_round, createdAt: e.created_at })),
   };
-}
-
-/** 가명 순(학생 목록과 같은 순서)으로 앞뒤 응시. */
-async function readNeighbors(db: ProfessorClient, examId: number, attemptId: number) {
-  const all = must(await db.from("attempts").select("id").eq("exam_id", examId).order("pseudonym"));
-  const i = all.findIndex((a) => a.id === attemptId);
-  return { prev: i > 0 ? all[i - 1].id : null, next: i >= 0 && i < all.length - 1 ? all[i + 1].id : null, index: i + 1, total: all.length };
 }
 
 type QuestionRow = {
@@ -176,12 +170,27 @@ async function readSubmittedBodies(db: ProfessorClient, answers: readonly { id: 
   );
 }
 
-/** 하이라이트 준비 (grading-core). 채점 중일 때만 그 시험의 응시를 다 읽는다. */
-async function readHighlightsGate(db: ProfessorClient, examId: number, attemptId: number, examStatus: ExamStatus): Promise<HighlightsGate> {
-  if (examStatus !== "grading") return { pending: 0, mineReady: true };
-  const all = must(await db.from("attempts").select("id, status, highlights_excluded_at, answers (highlight_runs (answer_id))").eq("exam_id", examId));
+/**
+ * 그 시험의 응시를 한 번에 읽어 (가명 순, 학생 목록과 같은 순서) 두 가지를 낸다.
+ * - 답안지 사이 이동: 앞뒤 응시, 다음 미채점 응시 (sheet-core).
+ * - 하이라이트 준비 (grading-core): 채점 중일 때만 센다. 아니면 pending 0.
+ */
+async function readExamAttempts(
+  db: ProfessorClient,
+  examId: number,
+  attemptId: number,
+  examStatus: ExamStatus,
+): Promise<{ highlightsGate: HighlightsGate; neighbors: SheetNeighbors }> {
+  const all = must(
+    await db.from("attempts").select("id, status, highlights_excluded_at, answers (id, scores (id), highlight_runs (answer_id))").eq("exam_id", examId).order("pseudonym"),
+  );
+  const neighbors = sheetNeighbors(
+    all.map((a) => ({ attemptId: a.id, status: a.status, answers: a.answers.length, scored: a.answers.filter((w) => w.scores.length > 0).length })),
+    attemptId,
+  );
+  if (examStatus !== "grading") return { highlightsGate: { pending: 0, mineReady: true }, neighbors };
   const mine = all.find((a) => a.id === attemptId);
-  return { pending: pendingCount(all.map(readyRow)), mineReady: mine ? attemptReady(readyRow(mine)) : true };
+  return { highlightsGate: { pending: pendingCount(all.map(readyRow)), mineReady: mine ? attemptReady(readyRow(mine)) : true }, neighbors };
 }
 
 function sheetSource(questions: readonly QuestionRow[], answers: readonly AnswerRow[], bodies: readonly string[]): SheetSource {
