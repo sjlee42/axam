@@ -121,6 +121,22 @@
     @apply rounded-lg border border-zinc-200 bg-paper/50 p-5;
   }
 
+  /* 교수 답안지 (prof/exams/[examId]/attempts/[attemptId]): 답안 머리 줄 · 채점 기준 상자 · 배점 배지.
+     머리 줄(44px)과 기준 상자의 띠(44px)를 같은 높이로 두어 답안 상자와 첫 기준 카드의 윗선을 맞춘다.
+     md 이상은 한 줄 (answer-head.tsx가 글은 자르지 않고 오른쪽 글자 수만 두 줄까지 접는다). md 아래는 넘치면 다음 줄로. */
+  .answer-head {
+    @apply flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-200 pb-2 md:flex-nowrap;
+  }
+  .rubric-box {
+    @apply flex flex-col rounded-lg border border-zinc-200 bg-white text-sm;
+  }
+  .rubric-head {
+    @apply rounded-t-lg bg-brand-50 px-4 py-2 text-lg font-bold text-ink;
+  }
+  .points-badge {
+    @apply shrink-0 rounded-md bg-brand-50 px-2 py-0.5 font-bold text-brand-700 tabular-nums;
+  }
+
   /* 버튼 */
   .btn {
     @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-[background-color,border-color,box-shadow,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 disabled:active:translate-y-0;

@@ -127,11 +127,11 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
               s.state === "submitted" ? (
                 <SubmittedField key={s.subquestionId} sub={s} body={fields[s.subquestionId].body} materials={view.materials} text={text} onSessionProblem={onSessionProblem} />
               ) : (
-                // 순서대로 풀기의 지금 소문항은 카드로 감싸 눈에 띄게 한다
+                // 소문항마다 카드 하나로 경계를 준다. 순서대로 풀기의 지금 소문항은 왼쪽 띠로 더 눈에 띄게 한다.
                 <div
                   key={s.subquestionId}
                   id={`sub-${s.subquestionId}`}
-                  className={sequence ? "card flex scroll-mt-20 flex-col gap-4 border-l-4 border-l-brand-600" : "flex flex-col gap-4"}
+                  className={`card flex scroll-mt-20 flex-col gap-4${sequence ? " border-l-4 border-l-brand-600" : ""}`}
                 >
                   <AnswerField
                     sub={s}
@@ -139,7 +139,6 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
                     sheet={sheet}
                     materials={view.materials}
                     aiLocked={locked || problem !== null}
-                    emphasize={sequence !== null}
                     text={text}
                     onSessionProblem={onSessionProblem}
                   />
@@ -175,10 +174,10 @@ export function AnswerSheet({ view }: { view: StudentExamView }) {
 }
 
 /** 지시문 머리: 소문항 번호(+ 낸 표시)와 마크다운 지시문. 블록이 들어가므로 label 대신 aria-labelledby로 답안 칸과 묶는다. */
-function PromptHead({ sub: s, emphasize, submitted, text }: { sub: Subquestion; emphasize: boolean; submitted: boolean; text: Text }) {
+function PromptHead({ sub: s, submitted, text }: { sub: Subquestion; submitted: boolean; text: Text }) {
   return (
     <div id={`prompt-${s.subquestionId}`} className="flex scroll-mt-20 flex-col gap-1">
-      <p className={submitted ? "flex items-center gap-2 text-base font-semibold text-zinc-600" : emphasize ? "text-lg font-semibold" : "font-semibold"}>
+      <p className={submitted ? "flex items-center gap-2 text-base font-semibold text-zinc-600" : "text-lg font-semibold"}>
         {text.subquestion(s.position)}
         {submitted && <span className="badge">{text.sequenceSubmitted}</span>}
       </p>
@@ -199,16 +198,15 @@ function AnswerField(props: {
   sheet: Sheet;
   materials: StudentExamView["materials"];
   aiLocked: boolean;
-  emphasize: boolean;
   text: Text;
   onSessionProblem: (p: SessionProblem) => void;
 }) {
-  const { sub: s, field: f, sheet, materials, aiLocked, emphasize, text, onSessionProblem } = props;
+  const { sub: s, field: f, sheet, materials, aiLocked, text, onSessionProblem } = props;
   const count = [...f.body].length;
   const stateLabel = saveStateLabel(text);
   return (
     <section className="flex flex-col gap-2">
-      <PromptHead sub={s} emphasize={emphasize} submitted={false} text={text} />
+      <PromptHead sub={s} submitted={false} text={text} />
       <textarea
         id={`answer-${s.subquestionId}`}
         aria-labelledby={`prompt-${s.subquestionId}`}
@@ -223,7 +221,7 @@ function AnswerField(props: {
         className="input w-full p-3 text-base leading-7 read-only:bg-zinc-100"
       />
       <div className="flex justify-between text-sm">
-        <span className={`tabular-nums ${count > s.charLimit ? "text-red-700" : "text-zinc-600"}`}>
+        <span className={`tabular-nums ${count > s.charLimit ? "font-semibold text-red-700" : "text-zinc-600"}`}>
           {text.charCount(count, s.charLimit)}
           {count > s.charLimit && ` · ${text.overLimit}`}
         </span>
@@ -255,7 +253,7 @@ function SubmittedField(props: { sub: Subquestion; body: string; materials: Stud
   const { sub: s, body, materials, text, onSessionProblem } = props;
   return (
     <section className="flex flex-col gap-2">
-      <PromptHead sub={s} emphasize={false} submitted text={text} />
+      <PromptHead sub={s} submitted text={text} />
       <p
         id={`answer-${s.subquestionId}`}
         aria-labelledby={`prompt-${s.subquestionId}`}

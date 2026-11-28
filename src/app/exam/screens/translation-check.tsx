@@ -174,7 +174,7 @@ function TermsTable({ terms, text }: { terms: TermPair[]; text: Text }) {
       <h2 className="font-medium">{text.tcTermsTitle}</h2>
       <p className="text-zinc-600">{text.tcTermsNote}</p>
       <table className="w-full text-left">
-        <thead className="text-xs text-zinc-500">
+        <thead className="text-xs text-zinc-600">
           <tr>
             <th className="py-1 pr-4 font-medium">{text.tcTermsSource}</th>
             <th className="py-1 font-medium">{text.tcTermsKo}</th>
@@ -211,11 +211,11 @@ function CheckRow(props: {
     <li className="flex flex-col gap-3 card">
       {item.isFollowup && <span className="w-fit rounded bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">{text.tcFollowupTag}</span>}
       <div>
-        <p className="text-sm font-medium text-zinc-500">{text.tcOriginal}</p>
+        <p className="text-sm font-medium text-zinc-600">{text.tcOriginal}</p>
         <p className="whitespace-pre-wrap">{item.original}</p>
       </div>
       <div>
-        <p className="text-sm font-medium text-zinc-500">{text.tcBack}</p>
+        <p className="text-sm font-medium text-zinc-600">{text.tcBack}</p>
         <p className="whitespace-pre-wrap">{item.backTranslation}</p>
       </div>
       <div className="flex flex-wrap gap-4">
@@ -229,7 +229,7 @@ function CheckRow(props: {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-zinc-600">{text.tcMemo(TRANSLATION_MEMO_MAX)}</span>
         <textarea className="input" rows={2} value={memo} disabled={pending} onChange={(e) => onMemo(e.target.value)} />
-        <span className="self-end text-xs text-zinc-500">
+        <span className="self-end text-xs text-zinc-600">
           {[...memo].length}/{TRANSLATION_MEMO_MAX}
         </span>
       </label>

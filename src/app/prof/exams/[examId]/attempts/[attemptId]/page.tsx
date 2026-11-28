@@ -14,6 +14,7 @@ import { legendKinds, segmentAnswer, type VerdictTally } from "@/lib/professor/s
 import { NotFound, ProfBar, ProfLoading, professorOrProblem } from "../../../../parts";
 import { profText } from "../../../../text";
 import { VerdictBadge, VerdictTallyBadges } from "../../../../verdict-badge";
+import { AnswerHead } from "./answer-head";
 import { ExcludeHighlights } from "./exclude-highlights";
 import { GradingPanel, type PanelRow } from "./grading-panel";
 import { GradingSession, SheetNav } from "./score-form";
@@ -195,18 +196,18 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                   </details>
                   {q.subquestions.map((s) => {
                     const c = clues?.get(s.subquestionId);
-                    const header = <AnswerHeader sub={s} startedAt={attempt.startedAt} />;
+                    const meta = <AnswerMeta sub={s} startedAt={attempt.startedAt} />;
                     const tr = translation?.bySubquestion.get(s.subquestionId);
                     const sum = summaries.get(s.subquestionId);
                     return (
                       <article key={s.subquestionId} id={`sq-${s.subquestionId}`} className="flex flex-col gap-4 card">
-                        <div className="flex flex-col gap-1">
-                          <h3 className="text-base font-semibold">{profText.subquestion(s.position)}</h3>
+                        <div className="flex flex-col gap-1 rounded-lg border border-brand-100 bg-brand-50/60 p-4">
+                          <h3 className="text-xl font-bold">{profText.subquestion(s.position)}</h3>
                           <PassageMarkdown text={s.prompt} className="text-[0.9375rem] leading-7 text-ink" />
                         </div>
                         {s.answer && s.answer.body && c && c.signals.sentences.length > 0 ? (
                           <AnswerWithSignals
-                            header={header}
+                            meta={meta}
                             segments={segmentAnswer(s.answer.body, c.signals.sentences)}
                             sentences={c.signals.sentences}
                             state={c.signals.highlights}
@@ -215,7 +216,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                             rubric={s.rubric}
                           />
                         ) : (
-                          <PlainAnswer sub={s} header={header} />
+                          <PlainAnswer sub={s} meta={meta} />
                         )}
                         {s.answer && tr && (
                           <SentencePairs title={profText.sheetTranslationTitle} sentences={tr.answer} marks={c?.signals.sentences} terms={tr.answerTerms} retranslate={retranslate} />
@@ -261,48 +262,45 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
   );
 }
 
-/** 답안 칸 머리: 왼쪽 라벨, 오른쪽 한 덩어리 '낸 시각 · 시작 후 21분 · 194 / 300자'. 분량을 넘으면 그 부분만 빨강. */
-function AnswerHeader({ sub: s, startedAt }: { sub: SheetSubquestion; startedAt: string | null }) {
+/** 답안 칸 머리(AnswerHead)의 오른쪽 한 덩어리: '낸 시각 · 시작 후 21분 · 194 / 300자'. 분량을 넘으면 그 부분만 빨강. 답이 없으면 그리지 않는다. */
+function AnswerMeta({ sub: s, startedAt }: { sub: SheetSubquestion; startedAt: string | null }) {
+  if (!s.answer) return null;
   return (
-    <div className="flex items-baseline justify-between gap-2">
-      <span className="text-xs font-semibold text-zinc-600">{profText.answerTitle}</span>
-      {s.answer && (
-        <span className="text-xs text-zinc-600 tabular-nums">
-          {s.answer.lockedAt && (
-            <span title={clock.format(new Date(s.answer.lockedAt))}>
-              {profText.lockedAt(minutesSinceStart(startedAt, s.answer.lockedAt))} ·{" "}
-            </span>
-          )}
-          <span className={s.overLimit ? "text-red-700" : undefined}>
-            {profText.charCount([...s.answer.body].length, s.charLimit)}
-            {s.overLimit && ` · ${profText.overLimit(s.charLimit)}`}
-          </span>
+    <>
+      {s.answer.lockedAt && (
+        <span title={clock.format(new Date(s.answer.lockedAt))}>
+          {profText.lockedAt(minutesSinceStart(startedAt, s.answer.lockedAt))} ·{" "}
         </span>
       )}
-    </div>
+      <span className={s.overLimit ? "font-semibold text-red-700" : undefined}>
+        {profText.charCount([...s.answer.body].length, s.charLimit)}
+        {s.overLimit && ` · ${profText.overLimit(s.charLimit)}`}
+      </span>
+    </>
   );
 }
 
 /** 하이라이트가 없을 때(단서가 닫혔거나 빈 답안): 원문과 채점 기준을 나란히. */
-function PlainAnswer({ sub: s, header }: { sub: SheetSubquestion; header: React.ReactNode }) {
+function PlainAnswer({ sub: s, meta }: { sub: SheetSubquestion; meta: React.ReactNode }) {
   return (
     <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
-      <div className="flex flex-col gap-2">
-        {header}
-        <p className="min-h-24 whitespace-pre-wrap rounded-md border border-zinc-200 bg-white p-4 text-base leading-7">
+      {/* md:pt-px: 기준 상자의 윗테두리(1px)만큼 내려 답안 상자와 첫 기준 카드의 윗선을 맞춘다 (signals.tsx AnswerWithSignals와 같다). */}
+      <div className="flex flex-col gap-3 md:pt-px">
+        <AnswerHead meta={s.answer ? meta : null} />
+        <p className="min-h-24 whitespace-pre-wrap rounded-lg border border-zinc-200 bg-white p-5 text-base leading-7">
           {s.answer ? s.answer.body || <span className="text-zinc-600">{profText.emptyAnswer}</span> : <span className="text-zinc-600">{profText.noAnswer}</span>}
         </p>
       </div>
-      <div className="flex flex-col gap-2 text-sm">
-        <span className="text-xs font-semibold text-zinc-600">{profText.rubricTitle}</span>
-        <ul className="flex flex-col gap-2">
+      <div className="rubric-box self-start">
+        <div className="rubric-head">{profText.rubricTitle}</div>
+        <ul className="flex flex-col gap-2 p-3">
           {s.rubric.map((r, i) => (
-            <li key={i} className="rounded-md border border-zinc-200 p-3">
-              <div className="flex justify-between gap-2 font-medium">
+            <li key={i} className="rounded-lg border border-zinc-200 p-4">
+              <div className="flex items-start justify-between gap-2 font-semibold">
                 <span>{r.name}</span>
-                <span className="shrink-0 text-zinc-600 tabular-nums">{profText.points(r.points)}</span>
+                <span className="points-badge">{profText.points(r.points)}</span>
               </div>
-              {r.description && <p className="mt-1 text-zinc-600">{r.description}</p>}
+              {r.description && <p className="mt-1 leading-6 text-zinc-600">{r.description}</p>}
             </li>
           ))}
         </ul>
