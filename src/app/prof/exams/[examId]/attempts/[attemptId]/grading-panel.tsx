@@ -1,7 +1,7 @@
 "use client";
 
 import { unstable_rethrow, useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 
 import { parsePointsText, parseScoreInput, scoreChanged, scoreNextPath, type ScoreItemFailure, type ScoreNext } from "@/lib/professor/grading-core";
 import type { SheetScore } from "@/lib/professor/sheet-core";
@@ -187,11 +187,11 @@ export function GradingPanel({ examId, rows, editable, next }: { examId: number;
         {editable && (
           <p className="text-[0.6875rem] leading-relaxed text-zinc-500">
             {/* 좁은 점수 칸에서 "저장·다음"처럼 항목 중간이 끊기지 않게 ' · ' 단위로만 줄을 바꾼다. */}
-            {profText.gradingShortcutHint.split(" · ").map((part, i, all) => (
-              <span key={part} className="whitespace-nowrap">
-                {part}
-                {i < all.length - 1 ? " · " : ""}
-              </span>
+            {profText.gradingShortcutHint.split(" · ").map((part, i) => (
+              <Fragment key={part}>
+                {i > 0 && " · "}
+                <span className="whitespace-nowrap">{part}</span>
+              </Fragment>
             ))}
           </p>
         )}
