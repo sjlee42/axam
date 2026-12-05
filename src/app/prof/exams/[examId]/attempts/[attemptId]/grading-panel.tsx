@@ -184,7 +184,17 @@ export function GradingPanel({ examId, rows, editable, next }: { examId: number;
       <div className="flex flex-col gap-1">
         <h2 id="grading-panel-title">{profText.gradingPanelTitle}</h2>
         {editable && <p className="text-xs text-zinc-600">{profText.gradingPanelNote}</p>}
-        {editable && <p className="text-[0.6875rem] text-zinc-500">{profText.gradingShortcutHint}</p>}
+        {editable && (
+          <p className="text-[0.6875rem] leading-relaxed text-zinc-500">
+            {/* 좁은 점수 칸에서 "저장·다음"처럼 항목 중간이 끊기지 않게 ' · ' 단위로만 줄을 바꾼다. */}
+            {profText.gradingShortcutHint.split(" · ").map((part, i, all) => (
+              <span key={part} className="whitespace-nowrap">
+                {part}
+                {i < all.length - 1 ? " · " : ""}
+              </span>
+            ))}
+          </p>
+        )}
       </div>
       <ul className="flex flex-col">
         {rows.map((r) => {
