@@ -193,7 +193,7 @@ export function AnswerWithSignals({
                   }}
                   aria-expanded={selected === s.position}
                   title={profText.hlClickHint}
-                  className={`cursor-pointer transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-sky-600 ${markClass(s, on)} ${selected === s.position ? "ring-2 ring-zinc-900/70" : ""}`}
+                  className={`cursor-pointer transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-sky-600 ${markClass(s, on)} ${selected === s.position ? "ring-1 ring-zinc-700/70" : ""}`}
                 >
                   {s.firstLook && <FirstLookBadge />}
                   {p.text}
