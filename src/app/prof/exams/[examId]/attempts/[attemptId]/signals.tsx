@@ -22,15 +22,20 @@ const pagesLabel = (pages: PageRef[], materials: Materials) =>
 const marked = (s: SentenceSignal, active: number | null) => s.copiedTurns.length > 0 || s.mismatch || (active !== null && s.rubricIndex.includes(active));
 
 /**
- * 하이라이트 칠하기 (signals-core). AI 옮김은 바탕(사람의 몫이면 진하게), 켠 채점 기준은 밑줄, 어긋남은 물결 밑줄. 여러 개가 겹칠 수 있다.
+ * 하이라이트 칠하기 (signals-core). AI 옮김은 글자 대비를 해치지 않는 연한 바탕 + 점선 밑줄(사람의 몫은 약간 더 선명),
+ * 켠 채점 기준은 파란 밑줄과 연한 하늘 바탕, 어긋남은 빨간 물결 밑줄. 여러 개가 겹칠 수 있다.
  * 기준 밑줄은 기본으로 숨기고, 교수가 오른쪽 기준 카드를 누른 동안만 그 기준의 문장에 긋는다.
  */
 export function markClass(s: SentenceSignal, active: number | null = null): string {
   const out: string[] = [];
-  if (s.copiedTurns.length > 0) out.push(s.humanPart ? "bg-amber-400/70" : "bg-amber-200");
-  if (active !== null && s.rubricIndex.includes(active)) out.push("border-b-2 border-sky-600");
+  if (s.copiedTurns.length > 0) {
+    out.push(s.humanPart ? "bg-amber-200/70 border-b border-dashed border-amber-600" : "bg-amber-100/80 border-b border-dotted border-amber-400");
+  }
+  if (active !== null && s.rubricIndex.includes(active)) {
+    out.push("border-b-2 border-sky-600 bg-sky-50/70");
+  }
   if (s.mismatch) out.push("underline decoration-wavy decoration-red-600 underline-offset-4");
-  if (out.length > 0) out.push("rounded-sm [box-decoration-break:clone]");
+  if (out.length > 0) out.push("rounded-sm px-0.5 [box-decoration-break:clone]");
   return out.join(" ");
 }
 
@@ -42,13 +47,13 @@ export function Legend({ kinds }: { kinds: LegendKind[] }) {
       <span className="text-xs font-semibold text-zinc-600">{profText.legendTitle}</span>
       {kinds.includes("copied_strong") && (
         <span className="flex items-center gap-1.5">
-          <span aria-hidden className="size-3 rounded-sm bg-amber-400/70" />
+          <span aria-hidden className="size-3 rounded-sm border-b border-dashed border-amber-600 bg-amber-200/70" />
           {profText.hlLegendCopiedStrong}
         </span>
       )}
       {kinds.includes("copied_light") && (
         <span className="flex items-center gap-1.5">
-          <span aria-hidden className="size-3 rounded-sm bg-amber-200" />
+          <span aria-hidden className="size-3 rounded-sm border-b border-dotted border-amber-400 bg-amber-100/80" />
           {profText.hlLegendCopiedLight}
         </span>
       )}
@@ -187,7 +192,8 @@ export function AnswerWithSignals({
                     }
                   }}
                   aria-expanded={selected === s.position}
-                  className={`cursor-pointer ${markClass(s, on)} ${selected === s.position ? "outline-2 outline-zinc-900" : ""}`}
+                  title={profText.hlClickHint}
+                  className={`cursor-pointer transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-sky-600 ${markClass(s, on)} ${selected === s.position ? "ring-2 ring-zinc-900/70" : ""}`}
                 >
                   {s.firstLook && <FirstLookBadge />}
                   {p.text}
@@ -195,6 +201,10 @@ export function AnswerWithSignals({
               );
             })}
           </p>
+          {showMarks && !current && sentences.some((s) => marked(s, on)) && (
+            <p className="text-xs text-zinc-500">{profText.hlInteractHint}</p>
+          )}
+          {current && <Evidence ref={evidenceRef} sentence={current} clues={clues} materials={materials} onClose={() => setSelected(null)} />}
           {made && !shown && <p className="text-xs text-zinc-600">{profText.hlOffNote}</p>}
           {state === "not_made" && <p className="text-xs text-zinc-600">{profText.hlNotMade}</p>}
         </div>
@@ -238,7 +248,6 @@ export function AnswerWithSignals({
           </ul>
         </div>
       </div>
-      {current && <Evidence ref={evidenceRef} sentence={current} clues={clues} materials={materials} onClose={() => setSelected(null)} />}
     </div>
   );
 }

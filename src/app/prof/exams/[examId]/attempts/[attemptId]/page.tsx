@@ -18,6 +18,7 @@ import { AnswerHead } from "./answer-head";
 import { ExcludeHighlights } from "./exclude-highlights";
 import { GradingPanel, type PanelRow } from "./grading-panel";
 import { GradingSession, SheetNav } from "./score-form";
+import { SheetWorkspaceProvider, SubquestionSlot, SubquestionViewBar } from "./sheet-workspace";
 import { AnswerWithSignals, DirectAskPanel, Legend } from "./signals";
 import { SentencePairs, TranslateAttemptButton } from "./translation";
 
@@ -128,12 +129,18 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
           </span>
         </header>
         <GradingSession attemptId={attempt.attemptId} enabled={grading}>
-          {/*
-            두 칸 배치는 머리 바로 아래에서 시작한다: 왼쪽 열 = [안내·접힌 줄·범례](1행) + [소문항들](2행), 오른쪽 = 점수 칸(두 행에 걸쳐 붙는다).
-            접힌 요약·확인 질문을 펼쳐도 점수 칸이 밀려 내려가지 않는다. 2행을 1fr로 두어 점수 칸이 길어도 1행이 늘지 않게 한다.
-            xl 미만에서는 DOM 순서대로 [안내·접힌 줄] → 점수 칸 → 소문항들.
-          */}
-          <div className={`grid items-start gap-6 ${panelShown ? "xl:grid-cols-[minmax(0,1fr)_18rem] xl:grid-rows-[auto_1fr]" : ""}`}>
+          <SheetWorkspaceProvider
+            examId={exam.id}
+            prevAttemptId={neighbors.prev}
+            nextAttemptId={neighbors.next}
+            items={panelRows.map((r) => ({ subquestionId: r.subquestionId, label: r.label }))}
+          >
+            {/*
+              두 칸 배치는 머리 바로 아래에서 시작한다: 왼쪽 열 = [안내·접힌 줄·범례](1행) + [소문항들](2행), 오른쪽 = 점수 칸(두 행에 걸쳐 붙는다).
+              접힌 요약·확인 질문을 펼쳐도 점수 칸이 밀려 내려가지 않는다. 2행을 1fr로 두어 점수 칸이 길어도 1행이 늘지 않게 한다.
+              xl 미만에서는 DOM 순서대로 [안내·접힌 줄] → 점수 칸 → 소문항들.
+            */}
+            <div className={`grid items-start gap-6 ${panelShown ? "xl:grid-cols-[minmax(0,1fr)_18rem] xl:grid-rows-[auto_1fr]" : ""}`}>
             <div className="flex min-w-0 flex-col gap-6 empty:hidden xl:col-start-1 xl:row-start-1">
               {!gradable && (
                 <p className="notice notice-warn">
@@ -187,6 +194,7 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
               </aside>
             )}
             <div className="flex min-w-0 flex-col gap-6 xl:col-start-1 xl:row-start-2">
+              <SubquestionViewBar />
               {questions.map((q) => (
                 <section key={q.position} className="flex flex-col gap-4">
                   {questions.length > 1 && <h2>{profText.question(q.position)}</h2>}
@@ -200,7 +208,8 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                     const tr = translation?.bySubquestion.get(s.subquestionId);
                     const sum = summaries.get(s.subquestionId);
                     return (
-                      <article key={s.subquestionId} id={`sq-${s.subquestionId}`} className="flex flex-col gap-4 card">
+                      <SubquestionSlot key={s.subquestionId} subquestionId={s.subquestionId}>
+                        <article id={`sq-${s.subquestionId}`} className="flex flex-col gap-4 card">
                         <div className="flex flex-col gap-1 rounded-lg border border-brand-100 bg-brand-50/60 p-4">
                           <h3 className="text-xl font-bold">{profText.subquestion(s.position)}</h3>
                           <PassageMarkdown text={s.prompt} className="text-[0.9375rem] leading-7 text-ink" />
@@ -242,13 +251,15 @@ async function Sheet({ params }: { params: Promise<{ examId: string; attemptId: 
                         {c && tr?.followup?.length ? (
                           <SentencePairs title={profText.sheetFollowupTranslation} sentences={tr.followup} terms={tr.followupTerms ?? undefined} retranslate={retranslate} />
                         ) : null}
-                      </article>
+                        </article>
+                      </SubquestionSlot>
                     );
                   })}
                 </section>
               ))}
             </div>
           </div>
+          </SheetWorkspaceProvider>
         </GradingSession>
         <DirectAskPanel
           attemptId={attempt.attemptId}

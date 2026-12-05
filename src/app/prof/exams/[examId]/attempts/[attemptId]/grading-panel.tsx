@@ -9,6 +9,7 @@ import type { SheetScore } from "@/lib/professor/sheet-core";
 import { saveScoresAction, type ScoresActionResult } from "../../../../actions";
 import { profText } from "../../../../text";
 import { unsavedScores, useGradingSession } from "./score-form";
+import { useSheetWorkspace } from "./sheet-workspace";
 
 /** 점수 칸 한 줄 = 소문항 하나. answerId가 null이면 답안 칸이 없는 소문항 (점수를 넣지 않고, 빈 칸 검사에서도 뺀다). */
 export type PanelRow = {
@@ -44,12 +45,14 @@ const serverValue = (r: PanelRow) => ({ points: r.current ? String(r.current.poi
 export function GradingPanel({ examId, rows, editable, next }: { examId: number; rows: PanelRow[]; editable: boolean; next: ScoreNext }) {
   const router = useRouter();
   const session = useGradingSession();
+  const workspace = useSheetWorkspace();
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [results, setResults] = useState<Record<number, ScoreItemFailure | "ok">>({});
   const [memoOpen, setMemoOpen] = useState<Record<number, boolean>>({});
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const inputs = useRef(new Map<number, HTMLInputElement>());
+  const saveNextRef = useRef<() => void>(() => {});
 
   const answered = rows.filter((r): r is AnsweredRow => r.answerId !== null);
   const valueOf = (r: AnsweredRow) => {
@@ -92,10 +95,14 @@ export function GradingPanel({ examId, rows, editable, next }: { examId: number;
     setNotice(null);
   };
 
-  /** 라벨을 누르면 그 소문항 카드로 가고, 그 줄의 점수 칸에 커서를 둔다. */
+  /** 라벨을 누르면 그 소문항 카드로 가고(한 소문항씩이면 전환), 그 줄의 점수 칸에 커서를 둔다. */
   const goTo = (r: PanelRow) => {
+    if (workspace) {
+      workspace.selectBySubId(r.subquestionId, { focusScore: false, scroll: true });
+    } else {
+      document.getElementById(`sq-${r.subquestionId}`)?.scrollIntoView({ block: "start" });
+    }
     if (r.answerId !== null) inputs.current.get(r.answerId)?.focus({ preventScroll: true });
-    document.getElementById(`sq-${r.subquestionId}`)?.scrollIntoView({ block: "start" });
   };
 
   const save = (goNext: boolean) => {
@@ -148,6 +155,23 @@ export function GradingPanel({ examId, rows, editable, next }: { examId: number;
     });
   };
 
+  useEffect(() => {
+    saveNextRef.current = () => save(true);
+  });
+
+  useEffect(() => {
+    if (!workspace) return;
+    workspace.registerScoreFocus((subId) => {
+      const row = rows.find((x) => x.subquestionId === subId);
+      if (row && row.answerId !== null) inputs.current.get(row.answerId)?.focus({ preventScroll: true });
+    });
+    workspace.registerSaveNext(editable ? () => saveNextRef.current() : null);
+    return () => {
+      workspace.registerScoreFocus(null);
+      workspace.registerSaveNext(null);
+    };
+  }, [workspace, editable, rows]);
+
   return (
     <form
       onSubmit={(e) => {
@@ -160,6 +184,7 @@ export function GradingPanel({ examId, rows, editable, next }: { examId: number;
       <div className="flex flex-col gap-1">
         <h2 id="grading-panel-title">{profText.gradingPanelTitle}</h2>
         {editable && <p className="text-xs text-zinc-600">{profText.gradingPanelNote}</p>}
+        {editable && <p className="text-[0.6875rem] text-zinc-500">{profText.gradingShortcutHint}</p>}
       </div>
       <ul className="flex flex-col">
         {rows.map((r) => {
@@ -182,8 +207,12 @@ export function GradingPanel({ examId, rows, editable, next }: { examId: number;
           const memoShown = memoOpen[row.answerId] ?? serverValue(row).memo !== "";
           const errorId = `score-error-${row.answerId}`;
           const memoId = `score-memo-${row.answerId}`;
+          const isActiveSub = workspace?.viewMode === "single" && workspace.activeSubId === row.subquestionId;
           return (
-            <li key={row.subquestionId} className="flex flex-col gap-1.5 border-t border-zinc-200 py-2.5 first:border-t-0">
+            <li
+              key={row.subquestionId}
+              className={`flex flex-col gap-1.5 border-t border-zinc-200 py-2.5 first:border-t-0 ${isActiveSub ? "-mx-2 rounded-md bg-brand-50/60 px-2" : ""}`}
+            >
               <div className="flex items-baseline justify-between gap-2">
                 <button type="button" tabIndex={-1} onClick={() => goTo(row)} className="link text-left font-medium">
                   {row.label}
