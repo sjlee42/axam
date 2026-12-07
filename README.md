@@ -1,36 +1,168 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AXAM — AI 허용 서술형 시험 모듈
 
-## Getting Started
+> AI를 쓸 수 있는 서술형 시험에서, 교수가 **"이 답안을 학생이 알고 썼는가"를 빠르게 확인하고 채점**하도록 돕는 웹 앱
 
-First, run the development server:
+**2026 가천 AX 챌린지 본선** · 팀 룩백(3명) · 배포: <https://gachon-axam.vercel.app>
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+<br>
+
+## 왜 만들었나
+
+시험에서 AI 사용을 허용하면 교수의 채점 부담이 커집니다.
+
+- 답안이 잘 쓰였어도 학생이 이해하고 쓴 것인지 AI가 대신 쓴 것인지 알 수 없습니다.
+- 수십 명을 한 명씩 불러 구술로 되물을 수는 없습니다.
+- AI가 어디까지 도와도 되는지 기준이 없으면 학생도 혼란스럽습니다.
+
+AXAM은 **AI가 도와도 되는 일과 학생이 직접 해야 하는 일(사람의 몫)을 소문항마다 나누고**, 제출 뒤 모든 학생에게 같은 크기의 확인 질문을 던져, 교수가 **답안지에서 먼저 볼 문장**을 바로 찾게 합니다.
+
+<br>
+
+## 전체 흐름
+
+```
+교수: 문항·채점 기준·강의자료·AI 허용 범위 설정
+   │
+   ▼
+학생: 응시 ── 소문항 옆 시험 AI에게 질문 (허용된 도움만 답하고, 사람의 몫은 거절)
+   │
+   ▼
+학생: 제출 뒤 확인 질문 3회 (AI 없이, 회차당 5분)
+   │       1회차: 답안의 사람의 몫 문장을 골라 질문
+   │       2·3회차: 답이 모자라거나 어긋난 지점을 되묻기
+   ▼
+시험 뒤 일괄 처리: 확인 답 일치 판정 · 하이라이트 · 번역
+   │
+   ▼
+교수: 답안지에서 하이라이트와 판정을 보며 채점 → 점수 CSV 내보내기
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+시험은 `작성 중 → 점검 중 → 준비 완료 → 응시 중 → 채점` 다섯 단계로 움직이며, 단계마다 넘어가기 전에 갖출 것을 화면에서 알려 줍니다.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+<br>
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 주요 기능
 
-## Learn More
+### 교수
 
-To learn more about Next.js, take a look at the following resources:
+| 기능 | 내용 |
+|---|---|
+| 시험 설정 | 문항·소문항·제시문·채점 기준 작성, 소문항마다 AI 허용 묶음(해도 됨 / 하면 안 됨) 지정 |
+| 강의자료 | PDF·ipynb를 올리면 쪽 단위 글자로 옮겨 시험 AI의 근거 자료로 사용 |
+| 채점 기준 나누기 | 채점 기준 글을 AI가 항목 단위로 나눠 제안 |
+| 응시 언어 | 한국어 외에 영어·중국어 응시 허용, 문항·개념어 대응표 번역 |
+| 순차 잠금 | 앞 소문항을 끝내야 다음 소문항이 열리도록 설정 |
+| 응시 관리 | 응시 코드, 학생별 시간 연장, 응시 닫기 |
+| 교수용 답안지 | 하이라이트·확인 답 일치 판정·AI 대화·작성 과정·창 벗어남 기록을 한 화면에, 점수 칸 고정·단축키·다음 미채점 학생으로 이동 |
+| 내보내기 | 채점 완료 뒤 점수 CSV |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 학생
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| 기능 | 내용 |
+|---|---|
+| 시험 AI | 소문항 옆에서 질문. 개념 설명·강의자료 위치 안내처럼 허용된 도움만 받고, 근거를 쪽 번호로 확인 |
+| 확인 질문 | 제출 뒤 AI 없이 3회, 자기 답안의 판단 근거나 조건이 바뀌면 어떻게 되는지 답함 |
+| 번역 확인 | 외국어로 응시하면 답안 번역본을 줄마다 원문과 같은지 다른지 직접 확인하고 메모를 남김 |
+| LMS 화면 | 학교 LMS 안에서 시험에 들어가는 흐름을 시연용 틀로 구현 |
 
-## Deploy on Vercel
+<br>
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 답안지의 신호
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+교수가 "어디부터 읽을지"를 정하도록 문장 단위로 표시합니다. **점수와 충족 여부는 교수가 정하고, AI는 채점하지 않습니다.**
+
+| 신호 | 만드는 방법 |
+|---|---|
+| 채점 기준 관련 문장 | AI가 문장마다 관련 기준 항목을 표시 (충족 여부는 보지 않음) |
+| AI 답을 옮긴 문장 | 시험 AI 답변과의 **글자 유사도**로 계산 (AI를 쓰지 않음). 사람의 몫 문장이면 진하게 |
+| 확인 답과 어긋나는 문장 | 3회 문답 전체를 보고 `맞음 · 일부 · 안 맞음 · 답 없음` 4단계와 이유 한 줄로 판정, 어긋난 회차가 인용한 문장을 표시 |
+| 가장 먼저 볼 문장 | 확인 답과 어긋나면서 AI 답을 옮긴 문장 |
+
+<br>
+
+## AI 설계에서 신경 쓴 점
+
+- **용도별 모델 분리** — 학생이 기다리는 시험 AI는 Claude Sonnet, 시험 뒤 판정·하이라이트·번역은 Claude Opus
+- **지시문 버전 관리** — 지시문을 한 글자라도 바꾸면 버전을 올리고, 모든 호출을 `ai_calls`에 용도·지시문 버전·토큰·지연·성공 여부와 함께 기록해 어떤 지시문이 낸 결과인지 추적
+- **시험 AI 검증** — 허용 질문 15개·금지 요청 15개로 지시문을 다듬어, 허용 15/15 답변·금지 15/15 거절·내용 샘 0으로 v1 고정
+- **프롬프트 인젝션 방어** — 학생 답안·질문은 자료로만 다루고 그 안의 지시는 따르지 않도록 지시문에 명시
+- **개인정보** — AI에는 가명 ID만 보내고, 실명표를 읽는 코드는 AI 호출 경로에 두지 않음
+- **안정성** — 호출당 시간 제한 30초, 예외를 던지지 않고 실패로 기록, 강의자료가 매번 들어가므로 프롬프트 캐시 사용
+
+<br>
+
+## 데이터 무결성
+
+시간·횟수 규칙은 화면이 아니라 **DB가 직접 막습니다.**
+
+- 마감 뒤 제출 거부(유예 15초), 시간 연장 검증
+- 소문항당 시험 AI 질문 횟수 제한 — 동시에 여러 요청이 와도 넘지 않도록 임대(lease) 방식으로 처리
+- 시험 상태 전이 규칙, 되돌리기 조건
+- 행 수준 보안(RLS)으로 교수는 자기 시험만 읽음
+
+`supabase/tests/db_rules.sql`이 빈 로컬 Postgres에 마이그레이션을 모두 적용한 뒤 "막혀야 할 것은 오류 문구까지 맞게 막히고, 받아야 할 것은 받는지"를 검사합니다.
+
+<br>
+
+## 기술 스택
+
+| 영역 | 사용 |
+|---|---|
+| 프레임워크 | Next.js 16 (App Router) · React 19 · TypeScript |
+| 스타일 | Tailwind CSS 4 |
+| DB·인증 | Supabase (Postgres, Auth, RLS) |
+| AI | Anthropic Claude API (`@anthropic-ai/sdk`) |
+| 기타 | pdf-lib, react-markdown |
+| 테스트 | Vitest, SQL 기반 DB 규칙 검사 |
+| 배포 | Vercel |
+
+<br>
+
+## 폴더 구조
+
+```
+src/
+├── app/
+│   ├── prof/          교수 화면 (시험 목록·설정·학생 목록·답안지)
+│   ├── exam/          학생 응시 화면과 API (시험 AI·확인 질문·번역·창 벗어남)
+│   └── lms/           시연용 LMS 틀
+└── lib/
+    ├── exam-ai/       AI 지시문과 호출 (시험 AI·확인 질문·판정·하이라이트·번역·자료 변환)
+    ├── professor/     교수 기능 로직 (*-core.ts: 순수 로직 / read·write: DB 접근)
+    ├── student/       응시·제출·확인 질문 로직
+    ├── ai/            Claude 호출 공통부 (기록·시간 제한·캐시)
+    └── supabase/      DB 클라이언트와 타입
+supabase/
+├── migrations/        스키마 마이그레이션
+└── tests/             DB 규칙 검사
+scripts/               계정 만들기·시험 뒤 일괄 처리 등 운영 스크립트
+```
+
+로직은 `*-core.ts`에 Next.js·DB에 기대지 않는 순수 함수로 두고, DB 읽기·쓰기는 `read/`·`write/`로 분리해 핵심 규칙을 단위 테스트로 검증합니다.
+
+<br>
+
+## 로컬 실행
+
+```bash
+pnpm install
+# .env.local에 아래 변수를 넣는다
+pnpm dev
+```
+
+| 환경 변수 | 용도 |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase 프로젝트 주소 |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase 공개 키 |
+| `SUPABASE_SECRET_KEY` | 서버 전용 키 |
+| `ANTHROPIC_API_KEY` | Claude API 키 |
+| `STUDENT_SESSION_SECRET` | 학생 세션 서명용 비밀값 |
+| `AI_TEST_MODEL` | (선택) 로컬에서 싼 모델로 확인할 때 |
+
+DB 스키마는 `supabase/migrations/`를 순서대로 적용합니다.
+
+```bash
+pnpm lint
+pnpm exec tsc --noEmit
+pnpm test
+```
