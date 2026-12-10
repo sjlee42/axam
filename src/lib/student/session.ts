@@ -3,10 +3,12 @@ import "server-only";
 import { randomInt } from "node:crypto";
 
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
+import { demoActive, DEMO_ATTEMPT_ID } from "../demo/config";
 import { createAdminClient } from "../supabase/admin";
 import { createAttemptRepo } from "./attempt-repo";
-import { createStudentSessions, type EnterResult, type StudentSession } from "./session-core";
+import { createStudentSessions, StudentSessionError, type EnterResult, type StudentSession } from "./session-core";
 
 // 학생 세션. 학생에게는 계정이 없다. 학번·이름·시험ID로 들어오면 서명 쿠키를 준다.
 // 판단은 session-core.ts가 하고, 이 파일은 쿠키를 읽고 쓰고 서버 열쇠 DB를 붙이기만 한다.
@@ -50,6 +52,29 @@ export async function enterExam(input: { studentNo: string; name: string; examCo
 
 /** 쿠키를 확인하고 DB의 지금 값으로 세션을 돌려준다. 없거나 끊겼으면 StudentSessionError. */
 export async function requireStudentSession(): Promise<StudentSession> {
+  if (demoActive()) return demoStudentSession();
   const value = (await cookies()).get(STUDENT_COOKIE)?.value;
   return sessions().resolve(value);
+}
+
+/**
+ * 공개 데모의 학생 세션: 끝난 응시(DEMO_ATTEMPT_ID)를 "응시 중"으로 보여 준다. 시작 20분 뒤(45분 시험이면 25분 남음).
+ * 저장은 녹화본 클라이언트가 막으므로 화면에서는 저장 실패로 보인다.
+ */
+async function demoStudentSession(): Promise<StudentSession> {
+  await connection(); // 남은 시간을 요청 시각으로 센다 (미리 그리지 않는다)
+  const row = await createAttemptRepo(createAdminClient()).findById(DEMO_ATTEMPT_ID);
+  if (!row) throw new StudentSessionError("no_session");
+  const now = Date.now();
+  return {
+    attemptId: row.id,
+    examId: row.examId,
+    sessionNo: row.sessionNo,
+    pseudonym: row.pseudonym,
+    status: "in_progress",
+    language: row.language ?? "ko",
+    startedAt: new Date(now - 20 * 60_000),
+    followupStartedAt: null,
+    deadline: new Date(now + 25 * 60_000), // 45분 시험의 20분째. 새로 열 때마다 다시 센다
+  };
 }

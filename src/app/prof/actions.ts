@@ -36,6 +36,9 @@ import { retranslateSentence, translateAttempt, translateExamContent } from "@/l
 import { createProfessorClient } from "@/lib/supabase/professor";
 import type { CommonResult, MakeSamplesResult } from "@/lib/professor/followup-samples-core";
 import { parseScoreNext, scoreNextPath, type SaveScoresResult, type ScoreItemInput, type ScoreNext } from "@/lib/professor/grading-core";
+import { demoActive } from "@/lib/demo/config";
+
+import { leaveDemo } from "../demo-actions";
 
 /** 교수 쓰기가 예외로 끝났을 때의 결과: 로그인이 끊겼거나(not_logged_in) 모르는 오류(error). */
 type Failed = { ok: false; reason: "not_logged_in" | "error" };
@@ -88,6 +91,7 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
 }
 
 export async function logoutAction(): Promise<void> {
+  if (demoActive()) await leaveDemo();
   const supabase = await createProfessorClient();
   await supabase.auth.signOut();
   redirect("/prof/login");

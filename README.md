@@ -4,7 +4,9 @@
 
 > AI 사용을 허용한 대학 서술형 시험에서, 교수가 학생의 이해 여부를 빠르게 확인하고 직접 채점하도록 돕는 웹 앱입니다.
 
-**2026 가천 AX 챌린지 본선** · 팀 룩백(3명) · 배포: <https://gachon-axam.vercel.app>
+**2026 가천 AX 챌린지 본선** · 팀 룩백(3명) · 데모: <https://gachon-axam.vercel.app>
+
+> 데모는 로그인 없이 [교수로 둘러보기]·[학생으로 둘러보기]로 들어가는 읽기 전용입니다. 본선이 끝난 뒤 배포에서 DB와 AI 열쇠를 모두 지우고, 가상 학생들이 응시한 시험 하나를 녹화해 보여 줍니다. 저장과 AI 기능은 동작하지 않습니다.
 
 **AI는 정한 범위 안에서, 설명은 AI 없이, 점수는 끝까지 교수가.**
 
@@ -157,6 +159,12 @@ pnpm dev
 | `AI_TEST_MODEL` | (선택) 로컬에서 저렴한 모델로 확인할 때 |
 
 DB 스키마는 `supabase/migrations/`를 순서대로 적용합니다.
+
+### 데모 모드
+
+`NEXT_PUBLIC_SUPABASE_URL`이 없으면 데모 모드로 돕니다. Supabase로 가는 요청은 `src/lib/demo/fixture.json`의 녹화본에서 돌려주고, 쓰기 요청은 막습니다. 로그인 대신 첫 화면에서 역할을 고릅니다(`src/lib/demo/config.ts`).
+
+녹화본을 새로 만들 때는 `.env.local`을 둔 채 `AXAM_DEMO_RECORD=1 pnpm dev`로 띄우고 데모 화면을 돈 뒤 `pnpm exec tsx scripts/demo_fixture.ts`를 실행합니다. 녹화 중에도 쓰기 요청은 DB로 보내지 않고, 스크립트가 다른 시험·이메일·실명 응답이 섞였는지 검사합니다.
 
 ```bash
 pnpm lint

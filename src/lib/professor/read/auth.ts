@@ -2,6 +2,7 @@ import "server-only";
 
 import { connection } from "next/server";
 
+import { demoActive, DEMO_PROFESSOR_ID, DEMO_PROFESSOR_NAME } from "../../demo/config";
 import { createProfessorClient, type ProfessorClient } from "../../supabase/professor";
 import { must } from "../../supabase/must";
 import { resolveProfessor, type ProfessorAuthProblem } from "../auth-core";
@@ -23,6 +24,8 @@ export async function requireProfessor(): Promise<Professor> {
   // 비교하는데, 이것을 미리 그리기(partialPrefetching)에서 돌리면 Next가 막는다.
   await connection();
   const client = await createProfessorClient();
+  // 공개 데모: 로그인 없이 데모 교수로 본다 (클라이언트는 녹화본, 저장은 막힌다).
+  if (demoActive()) return { professorId: DEMO_PROFESSOR_ID, name: DEMO_PROFESSOR_NAME, client };
   const result = await resolveProfessor({
     async getUserId() {
       const { data, error } = await client.auth.getClaims();

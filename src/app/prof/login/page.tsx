@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { demoActive } from "@/lib/demo/config";
 
 import { profText } from "../text";
 import { LoginForm } from "./login-form";
@@ -6,6 +9,7 @@ import { LoginForm } from "./login-form";
 // 교수 로그인 (S5의 입구). 이미 로그인했어도 이 화면은 그대로 보인다 (다른 계정으로 바꿔 들어올 수 있게).
 // 배치는 사이버캠퍼스 로그인과 같다: 왼쪽 소개 면 · 오른쪽 로그인 칸. 학교 로고·사진은 쓰지 않는다 (학교 계정 화면으로 보이지 않게).
 export default function LoginPage() {
+  if (demoActive()) redirect("/"); // 공개 데모에는 로그인이 없다 (첫 화면에서 교수·학생을 고른다)
   return (
     <main className="flex flex-1 flex-col lg:flex-row">
       <IntroPanel />

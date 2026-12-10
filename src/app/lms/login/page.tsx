@@ -1,4 +1,7 @@
 import "../lms.css";
+import { redirect } from "next/navigation";
+
+import { demoActive } from "@/lib/demo/config";
 
 import { lmsText } from "../text";
 import { LmsLoginForm } from "./login-form";
@@ -6,6 +9,7 @@ import { LmsLoginForm } from "./login-form";
 // 시연용 LMS 로그인. 교수·학생 모두 이메일과 비밀번호로 들어온다. 배치는 학교 LMS 로그인과 비슷하게: 왼쪽 소개 면 · 오른쪽 로그인 칸.
 // 학교 로고·사진·이름은 쓰지 않는다 (학교 계정 화면으로 보이지 않게).
 export default function LmsLoginPage() {
+  if (demoActive()) redirect("/"); // 공개 데모에는 로그인이 없다 (첫 화면에서 교수·학생을 고른다)
   return (
     <main className="lms flex flex-1 flex-col lg:flex-row">
       <section className="flex flex-col justify-between gap-6 bg-(--lms-top) px-6 py-6 text-white sm:px-12 lg:w-1/2 lg:py-12">

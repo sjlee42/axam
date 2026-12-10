@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 데모 녹화 원본 (실제 DB 응답, 커밋하지 않는다. scripts/demo_fixture.ts가 걸러서 src/lib/demo/fixture.json으로 옮긴다)
+/.demo/

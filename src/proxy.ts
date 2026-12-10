@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { demoActive } from "@/lib/demo/config";
+
 import {
   courseCookieChange,
   isPrefetchRequest,
@@ -13,6 +15,12 @@ import {
 // 여기서는 세션을 새로 고치고, 로그인 안 됐으면 로그인 화면으로 보내기만 한다. 교수인지는 화면마다 requireProfessor()가 다시 본다
 // (서버 액션은 그 화면 경로로 가는 POST라 proxy를 믿지 않는다).
 export async function proxy(request: NextRequest) {
+  // 공개 데모: 로그인이 없다 (첫 화면에서 고른 역할 쿠키로 들어온다). LMS 과목 쿠키만 그대로 적는다.
+  if (demoActive()) {
+    const demo = NextResponse.next({ request });
+    trackLmsCourse(request, demo);
+    return demo;
+  }
   let response = NextResponse.next({ request });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     cookies: {
